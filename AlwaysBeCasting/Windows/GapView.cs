@@ -28,56 +28,218 @@ internal static class GapView
     public static void Actions(GapRecord gap, GameData data, float size)
     {
         var small = size * 0.72f;
-        var raise = size * 0.3f;
         var spacing = 3 * Widgets.Scale;
-        var height = size + raise;
         var width = gap.Actions.Sum(a => a.Gcd ? size : small) + spacing * (gap.Actions.Count - 1);
 
         var start = ImGui.GetCursorScreenPos();
-        ImGui.Dummy(new Vector2(width, height));
+        ImGui.Dummy(new Vector2(width, ActionsHeight(size)));
         var drawList = ImGui.GetWindowDrawList();
 
         var x = start.X;
         foreach (var action in gap.Actions) {
             var side = action.Gcd ? size : small;
-            var min = new Vector2(x, action.Gcd ? start.Y + raise : start.Y);
+            var min = new Vector2(x, action.Gcd ? start.Y + Raise(size) : start.Y);
             var max = min + new Vector2(side, side);
-            var info = data.Action(action.Kind, action.Id);
+            ActionIcon(drawList, action, data, min, max);
+            if (ImGui.IsMouseHoveringRect(min, max)) {
+                ActionTooltip(gap, action, data);
+            }
 
+            x += side + spacing;
+        }
+    }
+
+    /// <summary>The height <see cref="Actions"/> takes for icons of <paramref name="size"/>.</summary>
+    public static float ActionsHeight(float size) => size + Raise(size);
+
+    /// <summary>How much higher the oGCDs are drawn than the GCDs.</summary>
+    private static float Raise(float size) => size * 0.3f;
+
+    /// <summary>An action's icon; a cancelled cast's faded and crossed out.</summary>
+    public static void ActionIcon(ImDrawListPtr drawList, ActionRecord action, GameData data, Vector2 min, Vector2 max)
+    {
+        var info = data.Action(action.Kind, action.Id);
+        if (info.Icon != 0) {
+            var wrap = Service.TextureProvider.GetFromGameIcon(new GameIconLookup(info.Icon)).GetWrapOrEmpty();
+            var tint = ImGui.GetColorU32(action.Cancelled ? CancelledTint : Vector4.One);
+            drawList.AddImage(wrap.Handle, min, max, Vector2.Zero, Vector2.One, tint);
+        }
+        else {
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(MissingIcon));
+        }
+
+        if (action.Cancelled) {
+            var red = ImGui.GetColorU32(ImGuiColors.DalamudRed);
+            drawList.AddLine(min, max, red, 2 * Widgets.Scale);
+            drawList.AddLine(new Vector2(min.X, max.Y), new Vector2(max.X, min.Y), red, 2 * Widgets.Scale);
+        }
+    }
+
+    /// <summary>
+    /// An action's name, then everything seen of it from the press on (<see cref="ActionTrace"/>), each moment to the
+    /// millisecond. "Server answered" is the round trip of the request sent at the use, never the cast.
+    /// </summary>
+    public static void ActionTooltip(GapRecord gap, ActionRecord action, GameData data)
+    {
+        using var tooltip = ImRaii.Tooltip();
+        ImGui.TextUnformatted(data.Action(action.Kind, action.Id).Name);
+        var kind = action.RejectedAt is not null ? "Refused by the server" : action.Cancelled ? "Cast cancelled"
+            : action.Gcd ? "GCD" : "oGCD";
+        ImGui.TextDisabled($"{kind}, {Widgets.ClockMs(action.Time)} (+{Widgets.Seconds(action.Time - gap.Time)})");
+        if (AnswerText(action) is { } answer) {
+            ImGui.TextUnformatted(answer);
+        }
+
+        ImGui.Spacing();
+        using (var table = ImRaii.Table("##trace", 2, ImGuiTableFlags.SizingFixedFit)) {
+            if (table) {
+                foreach (var moment in ActionTrace.Of(action)) {
+                    if (TraceText(action, moment) is not { } text) {
+                        continue;
+                    }
+
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    ImGui.TextDisabled(Widgets.ClockMs(moment.Time));
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(text);
+                }
+            }
+        }
+
+        // Reports from before 0.1.2.0 kept only how long after its end a cast was answered.
+        if (action is { CastTime: > 0, AnsweredAt: null, Response: { } response, Cancelled: false }) {
+            ImGui.TextDisabled($"The cast's result came {Ms(response)} after the cast bar ended.");
+        }
+    }
+
+    /// <summary>
+    /// The round trip of the request the game sent when the action was used: "Server answered in 45 ms". For an
+    /// instant action the reply is its result; for a cast, the server's message that the cast started. Null for a
+    /// cancelled cast with no such message, and for a cast whose start message wasn't seen but whose result was (the
+    /// trace shows it).
+    /// </summary>
+    public static string? AnswerText(ActionRecord action)
+    {
+        if (action.RejectedAt is not null) {
+            return action.RoundTrip is { } refused ? $"Refused by the server, {Ms(refused)} after the use" : "Refused by the server";
+        }
+
+        if (action.RoundTrip is { } roundTrip) {
+            return $"Server answered in {Ms(roundTrip)}";
+        }
+
+        if (action.Cancelled || (action.CastTime > 0 && (action.AnsweredAt is not null || action.Response is not null))) {
+            return null;
+        }
+
+        return "No answer from the server was seen";
+    }
+
+    /// <summary>One line of the trace, or null when the line before already says it.</summary>
+    private static string? TraceText(ActionRecord action, TraceEvent moment)
+    {
+        var sinceUse = moment.Time - action.Time;
+        switch (moment.Kind) {
+            case TraceKind.Pressed:
+                var wait = action.Time - moment.Time;
+                return action.Press switch
+                {
+                    PressKind.Queued => $"Pressed: waited {Ms(wait)} in the queue",
+                    PressKind.Placed => $"Pressed, then placed {Widgets.Seconds(wait)} later",
+                    _ => wait >= 0.0005 ? $"Pressed: used {Ms(wait)} later" : null,
+                };
+            case TraceKind.Used:
+                var pressedNow = action is { Press: PressKind.Direct, PressedAt: { } pressed } && action.Time - pressed < 0.0005;
+                var used = pressedNow ? "Pressed and used" : "Used";
+                return action.CastTime > 0
+                    ? $"{used}: the {Widgets.Seconds(action.CastTime)} cast starts, the request goes to the server"
+                    : $"{used}: the request goes to the server";
+            case TraceKind.CastConfirmed:
+                return $"The server replied that the cast started ({Ms(sinceUse)} round trip)";
+            case TraceKind.Answered:
+                var lockText = action.Lock is { } animationLock ? $", animation lock {Ms(animationLock)}" : "";
+                if (action.CastTime <= 0) {
+                    return $"The server answered ({Ms(sinceUse)} round trip){lockText}";
+                }
+
+                var afterCast = moment.Time - action.WaitStart;
+                return (afterCast >= 0
+                    ? $"The cast's result came, {Ms(afterCast)} after the cast bar ended"
+                    : $"The cast's result came, {Ms(-afterCast)} before the cast bar ended") + lockText;
+            case TraceKind.CastEnded:
+                return "The cast bar ended";
+            case TraceKind.Cancelled:
+                return "The cast was cancelled";
+            case TraceKind.ServerCancelled:
+                return "The server cancelled the cast";
+            case TraceKind.Rejected:
+                return $"The server refused it ({Ms(sinceUse)} after the use): it didn't happen";
+            case TraceKind.Unlocked:
+                return action.LagEffect is { } lag && lag >= 0.0005
+                    ? $"Free to act: the lock ran {Ms(lag)} past its {Ms(action.LockOrDefault)}, waiting on the server"
+                    : $"Free to act, after the {Ms(action.LockOrDefault)} lock";
+            default:
+                return null;
+        }
+    }
+
+    private static string Ms(double seconds) => Widgets.Milliseconds(seconds);
+
+    /// <summary>
+    /// The statuses that changed the cast or recast of the row's GCDs (Swiftcast, Lightspeed, Presence of Mind...), as
+    /// their icons. Hover one for what it did to which GCD. Nothing when there's none.
+    /// </summary>
+    public static void Buffs(GapRecord gap, GameData data, float height)
+    {
+        var buffs = new List<(uint Status, List<ActionRecord> On)>();
+        foreach (var action in gap.Actions) {
+            foreach (var id in action.Buffs ?? []) {
+                var index = buffs.FindIndex(b => b.Status == id);
+                if (index < 0) {
+                    buffs.Add((id, [action]));
+                }
+                else if (!buffs[index].On.Contains(action)) {
+                    buffs[index].On.Add(action);
+                }
+            }
+        }
+
+        if (buffs.Count == 0) {
+            return;
+        }
+
+        // Status icons are 3:4.
+        var width = height * 0.75f;
+        var spacing = 3 * Widgets.Scale;
+        var start = ImGui.GetCursorScreenPos();
+        ImGui.Dummy(new Vector2(buffs.Count * (width + spacing) - spacing, height));
+        var drawList = ImGui.GetWindowDrawList();
+        for (var i = 0; i < buffs.Count; i++) {
+            var (id, on) = buffs[i];
+            var info = data.Status(id);
+            var min = start + new Vector2(i * (width + spacing), 0);
+            var max = min + new Vector2(width, height);
             if (info.Icon != 0) {
                 var wrap = Service.TextureProvider.GetFromGameIcon(new GameIconLookup(info.Icon)).GetWrapOrEmpty();
-                var tint = ImGui.GetColorU32(action.Cancelled ? CancelledTint : Vector4.One);
-                drawList.AddImage(wrap.Handle, min, max, Vector2.Zero, Vector2.One, tint);
+                drawList.AddImage(wrap.Handle, min, max);
             }
             else {
                 drawList.AddRectFilled(min, max, ImGui.GetColorU32(MissingIcon));
             }
 
-            if (action.Cancelled) {
-                var red = ImGui.GetColorU32(ImGuiColors.DalamudRed);
-                drawList.AddLine(min, max, red, 2 * Widgets.Scale);
-                drawList.AddLine(new Vector2(min.X, max.Y), new Vector2(max.X, min.Y), red, 2 * Widgets.Scale);
-            }
-
             if (ImGui.IsMouseHoveringRect(min, max)) {
                 using var tooltip = ImRaii.Tooltip();
                 ImGui.TextUnformatted(info.Name);
-                var kind = action.Cancelled ? "Cast cancelled" : action.Gcd ? "GCD" : "oGCD";
-                ImGui.TextDisabled($"{kind}, {Widgets.Clock(action.Time)} (+{Widgets.Seconds(action.Time - gap.Time)})");
-                if (action.CastTime > 0) {
-                    ImGui.TextDisabled($"Cast {Widgets.Seconds(action.CastTime)}");
-                }
-
-                if (action.Response is { } response) {
-                    ImGui.TextDisabled($"Server answered in {Widgets.Milliseconds(response)}");
-                }
-
-                if (action.Lock is { } animationLock && !action.Cancelled) {
-                    ImGui.TextDisabled($"Animation lock {Widgets.Seconds(animationLock)}");
+                var haste = TimingBuffs.Haste.Contains(id);
+                ImGui.TextDisabled(haste ? "Haste: shorter casts and recasts" : "Shorter or no cast");
+                foreach (var action in on) {
+                    var effect = haste
+                        ? $"recast {Widgets.Seconds(action.Recast ?? 0)}" + (action.CastTime > 0 ? $", cast {Widgets.Seconds(action.CastTime)}" : "")
+                        : action.CastTime > 0 ? $"cast {Widgets.Seconds(action.CastTime)}" : "instant";
+                    ImGui.TextDisabled($"{data.Action(action.Kind, action.Id).Name}, {Widgets.ClockMs(action.Time)}: {effect}");
                 }
             }
-
-            x += side + spacing;
         }
     }
 
@@ -133,6 +295,11 @@ internal static class GapView
 
         if (gap.HasCancelledCast) {
             Flag(ref first, FontAwesomeIcon.Ban, ImGuiColors.DalamudRed, "A cast was cancelled: its time is in the delay.");
+        }
+
+        if (gap.HasRefusedAction) {
+            Flag(ref first, FontAwesomeIcon.Undo, ImGuiColors.DalamudRed,
+                "The server refused an action: it didn't happen, and the game took it back.");
         }
 
         if (gap.LateOnlyFromLag(margin)) {

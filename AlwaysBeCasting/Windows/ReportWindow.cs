@@ -26,6 +26,8 @@ internal sealed class ReportWindow : Window
 
     private const int MaxFilterMs = 5000;
 
+    private const int ColumnCount = 7;
+
     /// <summary>How long a report asked for by id (a chat link) may take to be written before giving up on it.</summary>
     private static readonly TimeSpan WantedWait = TimeSpan.FromSeconds(10);
 
@@ -47,6 +49,11 @@ internal sealed class ReportWindow : Window
     private bool hideLagOnly;
 
     private bool mostDelayFirst;
+
+    /// <summary>The rows whose timeline is open (by the gap's time), in the report <see cref="openRowsReport"/>.</summary>
+    private readonly HashSet<double> openRows = [];
+
+    private string? openRowsReport;
 
     public ReportWindow(Plugin plugin) : base((Plugin.IsTestingBuild ? "Always Be Casting (testing build)" : "Always Be Casting") + "###ABCReports")
     {
@@ -86,6 +93,7 @@ internal sealed class ReportWindow : Window
         marginFilterMs = null;
         lagFilterMs = 0;
         wantedMissing = false;
+        openRows.Clear();
     }
 
     public override void Draw()
@@ -234,6 +242,11 @@ internal sealed class ReportWindow : Window
 
     private void DrawReport(FightReport report, bool saved, bool live)
     {
+        if (report.Id != openRowsReport) {
+            openRows.Clear();
+            openRowsReport = report.Id;
+        }
+
         var settingsMarginMs = plugin.Configuration.Misses.MarginMs(report.Role);
         var marginMs = marginFilterMs ?? settingsMarginMs;
         var margin = marginMs / 1000.0;
@@ -381,27 +394,38 @@ internal sealed class ReportWindow : Window
 
         const ImGuiTableFlags Flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.ScrollY
             | ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.PadOuterX;
-        using var table = ImRaii.Table("##gaps", 6, Flags);
+        using var table = ImRaii.Table("##gaps", ColumnCount, Flags);
         if (!table) {
             return;
         }
 
         var scale = Widgets.Scale;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Time", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
+        ImGui.TableSetupColumn("Time", ImGuiTableColumnFlags.WidthFixed, 64 * scale, 0);
         ImGui.TableSetupColumn("GCD Delay", ImGuiTableColumnFlags.WidthFixed, 70 * scale, 0);
         ImGui.TableSetupColumn("Lag", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
-        ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthStretch, 1, 0);
-        ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
         ImGui.TableSetupColumn("Info", ImGuiTableColumnFlags.WidthFixed, 95 * scale, 0);
+        ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
+        ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthStretch, 1, 0);
+        ImGui.TableSetupColumn("Buffs", ImGuiTableColumnFlags.WidthFixed, 80 * scale, 0);
         ImGui.TableHeadersRow();
 
         var iconSize = 30 * scale;
-        foreach (var gap in rows) {
+        var rowHeight = GapView.ActionsHeight(iconSize);
+        var openColor = ImGui.GetColorU32(ImGuiCol.Header, 0.5f);
+        for (var i = 0; i < rows.Count; i++) {
+            var gap = rows[i];
+            using var id = ImRaii.PushId(i);
+            var open = openRows.Contains(gap.Time);
             ImGui.TableNextRow();
+            if (open) {
+                ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, openColor);
+            }
 
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted(Widgets.Clock(gap.Time));
+            if (RowToggle(gap, open, rowHeight) && !openRows.Remove(gap.Time)) {
+                openRows.Add(gap.Time);
+            }
 
             ImGui.TableNextColumn();
             GapView.Delay(gap, margin);
@@ -410,13 +434,65 @@ internal sealed class ReportWindow : Window
             GapView.Lag(gap);
 
             ImGui.TableNextColumn();
-            GapView.Actions(gap, plugin.Data, iconSize);
+            GapView.Flags(gap, plugin.Data, margin);
 
             ImGui.TableNextColumn();
             GapView.Total(gap);
 
             ImGui.TableNextColumn();
-            GapView.Flags(gap, plugin.Data, margin);
+            GapView.Actions(gap, plugin.Data, iconSize);
+
+            ImGui.TableNextColumn();
+            GapView.Buffs(gap, plugin.Data, iconSize);
+
+            if (open) {
+                ImGui.TableNextRow();
+                ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, openColor);
+                TimelineRow(gap, margin);
+            }
         }
+    }
+
+    /// <summary>
+    /// The row's time with an arrow; the whole row is a button (a selectable across the columns, under what the cells
+    /// draw) that opens or closes its timeline.
+    /// </summary>
+    private static bool RowToggle(GapRecord gap, bool open, float height)
+    {
+        var pos = ImGui.GetCursorScreenPos();
+        var clicked = ImGui.Selectable("##row", false,
+            ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, height));
+
+        var drawList = ImGui.GetWindowDrawList();
+        var lineHeight = ImGui.GetTextLineHeight();
+        var half = lineHeight * 0.28f;
+        var center = new Vector2(pos.X + half, pos.Y + lineHeight / 2);
+        var arrow = ImGui.GetColorU32(ImGuiCol.TextDisabled);
+        if (open) {
+            drawList.AddTriangleFilled(center + new Vector2(-half, -half * 0.6f), center + new Vector2(half, -half * 0.6f),
+                center + new Vector2(0, half * 0.8f), arrow);
+        }
+        else {
+            drawList.AddTriangleFilled(center + new Vector2(-half * 0.6f, -half), center + new Vector2(-half * 0.6f, half),
+                center + new Vector2(half * 0.8f, 0), arrow);
+        }
+
+        drawList.AddText(new Vector2(pos.X + half * 2 + 4 * Widgets.Scale, pos.Y), ImGui.GetColorU32(ImGuiCol.Text), Widgets.Clock(gap.Time));
+        return clicked;
+    }
+
+    /// <summary>
+    /// A row under the gap's row with its timeline, across the whole table: drawn from the first cell to the last cell's
+    /// right edge (ImGui tables have no cells spanning columns).
+    /// </summary>
+    private void TimelineRow(GapRecord gap, double margin)
+    {
+        ImGui.TableSetColumnIndex(ColumnCount - 1);
+        var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        ImGui.TableSetColumnIndex(0);
+        var origin = ImGui.GetCursorScreenPos();
+        var width = Math.Max(200 * Widgets.Scale, right - origin.X);
+        var height = TimelineView.Draw(gap, plugin.Data, margin, origin, width);
+        ImGui.Dummy(new Vector2(1, height));
     }
 }

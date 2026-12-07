@@ -6,19 +6,25 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV th
 your GCDs in duties ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in the
-  fight, the GCD delay, the lag, the GCDs and the oGCDs woven between them (drawn small and raised), the total time
-  between the two GCDs, and flags for out of range, a cancelled cast, late only because of lag, over weaving, and idle
-  before or slow after downtime. The header has your job, level and GCD recast. Summary per weave category, filter
-  and sort. Try another margin, show only gaps with some lag, or hide the
-  GCDs late only because of lag, right in the report (− and + change the numbers by 50 ms) without touching the
-  settings.
+  fight, the GCD delay, the lag, flags for out of range, a cancelled cast, an action the server refused, late only
+  because of lag, over weaving, and idle before or slow after downtime, the total time between the two GCDs, the GCDs
+  and the oGCDs woven between them (drawn small and raised), and the buffs that changed their cast or recast (Swiftcast,
+  Lightspeed, Presence of Mind, Ley Lines...). Hover an action for how long the server took to answer it, then
+  everything that happened to it, to the millisecond: when you pressed it (and how long it waited in the queue), when
+  the game used it and sent it to the server, the server's reply, its cast and result, and when you could act again. The
+  header has your job, level and GCD recast. Summary per weave category, filter and sort. Try another margin, show only
+  gaps with some lag, or hide the GCDs late only because of lag, right in the report (− and + change the numbers by 50
+  ms) without touching the settings. **Click a row for its timeline**, opened under it: each action's icon over its
+  stretch, then a bar with its cast, animation lock and lag in order, the wait for the GCD's cooldown, the moment the
+  GCD was ready and the delay after it, with the times in milliseconds. Hover any part to see how long it took.
 - **Weave categories**: *Pure* (two GCDs with nothing between), *single*, *double* and *multi* (three or more) weaves,
   and **over weaving**: more oGCDs than fit before the next GCD even with no lag. That is worked out from the GCD's real
   cast and each action's animation lock, so a double weave after a Swiftcast or Lightspeed is fine, and one after a
   hardcast is over weaving.
-- **Your lag is measured** from how long the server takes to answer each of your actions. A GCD that would be within
-  your margin without its lag is marked as *late only because of lag*. The overlay can leave those out of its counts
-  and lag out of its times; the report always shows everything.
+- **Your lag is measured**: how much longer than its animation lock the game held you after each action, waiting on the
+  server's answer, frame by frame. A GCD that would be within your margin without its lag is marked as *late only
+  because of lag*. The overlay can leave those out of its counts and lag out of its times; the report always shows
+  everything.
 - **A live overlay** with your last late GCD and counters (time lost and how many) per weave category. Choose which
   counters show; move, lock, resize. When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last
   fight, with a button to its report.
@@ -41,20 +47,33 @@ without the plugin. The chat summary is only shown to you.
 For two GCDs in a row, the **GCD delay** is the time between them, less the first one's recast (or its cast time
 plus the 0.1s caster tax, if longer). The GCD is **late** when the delay is over your role's margin.
 
-When you can't act (downtime), nothing is measured. A gap that downtime interrupts ends there: if the GCD had been
-ready long enough to cast one more and none came, that time is its delay (idle before downtime), with only the GCD
-before it in the row. The cast time of your last GCD is left out (a cast that couldn't finish before the downtime is
-no loss), so a cast the downtime cancels isn't idle time. When you can act again, the first GCD may take half a second (to target and start), or what's left of the
-recast if that's longer; beyond that it's late (slow after downtime).
+When you can't act (downtime), nothing is measured. A gap that downtime interrupts ends there: if the GCD had been ready
+long enough to cast one more and none came, that time is its delay (idle before downtime), with only the GCD before it
+in the row. The cast time of your last GCD is left out (a cast that couldn't finish before the downtime is no loss), so
+a cast the downtime cancels isn't idle time. When you can act again, the first GCD may take half a second (to target and
+start), or what's left of the recast if that's longer; beyond that it's late (slow after downtime).
 
-Each action locks you for a moment (its animation lock, 0.6s for most), and the lock lasts until the server answers.
-A lock is no problem while it fits before the GCD is ready. The **lag** is the part of the delay your actions spent
-waiting on the server's answers. A late GCD whose delay without the lag is within the margin is **late only because
+Each action locks you for a moment (its animation lock, 0.6s for most). A lock is no problem while it fits before the
+GCD is ready. The **lag** is how much longer than that the game kept you locked, waiting on the server's answer,
+measured frame by frame: in the unmodified game the lock only starts when the answer arrives, so it's about your ping
+(tools that take the ping out of the lock leave little or none). It counts toward the delay only where the lock ran
+past the moment the GCD was ready. A late GCD whose delay without the lag is within the margin is **late only because
 of lag**: with 70 ms of lag and a 100 ms margin, a GCD 120 ms late is, one 220 ms late is not (it would be 150 ms late
 anyway). The report splits each delay into lag, over weaving and slow (the rest: the GCD or a weave came late).
 
 **Over weaving**: the first GCD's cast and the animation locks of it and every oGCD after it (as the server gave them;
 0.6s, or 0.1s after a cast, until it answers) take longer than the first GCD's recast.
+
+**The timeline** draws each action's animation lock from the end of its cast (from its use if it's instant) and its
+lag right after, as the game counted them (in reports from before 0.1.2.0, the lag is the server's response time).
+A cast's answer can come before its cast bar ends; then there's no lock after the cast. Time
+with nothing going on is *Waiting CD* (the GCD's cooldown) until the GCD is ready and *delay* after; everything from
+the GCD ready line to the next GCD is the GCD delay, edged in red.
+
+**The server's answer** is the round trip of the request the game sends when it uses an action: for an instant action,
+until its result comes back; for a cast, until the server's reply that the cast started. It never counts the cast. The
+times are taken where the game handles them, so they include up to a frame of the game's own work. An action the server
+refuses didn't happen: the game takes it back, and the report marks it.
 
 ## Installing
 

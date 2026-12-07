@@ -666,10 +666,72 @@ public class GcdTrackerTests
         sim.Advance(3.8);
         sim.Tracker.Answered(3.8, 1, 0.6);
 
+        // The answer is the closed gap's, but it held nobody up: the lock had ended (0.5s) long before it came.
         Assert.True(sim.Tracker.Version > version);
-        Assert.True(gap.DelayWithoutLag < lostBefore - 0.1);
         Assert.Equal(0.6, gap.Actions[0].Lock!.Value, 6);
+        Assert.Equal(3.8, gap.Actions[0].AnsweredAt!.Value, 6);
+        Assert.Equal(3.8, gap.Actions[0].Response!.Value, 6);
+        Assert.Equal(0, gap.Actions[0].LagEffect!.Value, 6);
+        Assert.Equal(lostBefore, gap.DelayWithoutLag, 6);
         sim.Tracker.Answered(3.9, 0); // sequence 0: never matched
+    }
+
+    [Fact]
+    public void AnAnswerBeforeTheCastBarEndsIsKept()
+    {
+        // The server registers the cast 0.3s before the client's bar ends; with 50 ms ping its answer comes 250 ms early.
+        var sim = new TrackerSim(rtt: 0.05) { CastAnswerEarly = 0.3 };
+        var cast = sim.Gcd(0, recast: 2.5, cast: 1.5);
+        sim.Gcd(2.5);
+        sim.Advance(4);
+
+        Assert.Equal(1.25, cast.AnsweredAt!.Value, 6);
+        Assert.Equal(0, cast.Response!.Value, 6);
+        Assert.Equal(0.1, cast.Lock!.Value, 6);
+        Assert.Equal(1.35, cast.LockedUntil!.Value, 6); // the lock ran out during the cast
+        Assert.Equal(0, cast.LagEffect!.Value, 6);
+    }
+
+    [Theory]
+    [InlineData(false, 0.15)] // the unmodified game: the lock starts when the answer comes
+    [InlineData(true, 0)] // the lock counted from the use: a 150 ms answer is inside the 600 ms lock
+    public void LagIsHowMuchLongerTheGameKeptTheLock(bool compensated, double lag)
+    {
+        var sim = new TrackerSim(rtt: 0.15) { Compensated = compensated };
+        sim.Gcd(0);
+        sim.OgcdWhenFree();
+        sim.OgcdWhenFree();
+        sim.OgcdWhenFree();
+        Assert.Empty(sim.Tracker.Gaps);
+        sim.Gcd(sim.FreeAt());
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        var weave = gap.Actions[^2];
+        Assert.Equal(0.15, weave.Response!.Value, 6);
+        Assert.Equal(lag, weave.LagEffect!.Value, 6);
+        Assert.True(gap.Lag <= gap.Clipping + 1e-9);
+        if (compensated) {
+            Assert.Equal(0, gap.Lag, 6); // three weaves fit in 2.5s when the ping doesn't add to the locks
+        }
+        else {
+            Assert.True(gap.Lag > 0);
+        }
+    }
+
+    [Fact]
+    public void TheLockIsMeasuredForEveryAction()
+    {
+        var sim = new TrackerSim(rtt: 0.08);
+        var gcd = sim.Gcd(0);
+        var weave = sim.OgcdWhenFree();
+        var cast = sim.Gcd(2.5, cast: 1.5);
+        sim.Advance(5);
+
+        Assert.Equal(0.68, gcd.LockedUntil!.Value, 6);
+        Assert.Equal(weave.Time + 0.68, weave.LockedUntil!.Value, 6);
+        Assert.Equal(2.5 + 1.5 + 0.08 + 0.1, cast.LockedUntil!.Value, 6);
+        Assert.Equal(0.08, gcd.LagEffect!.Value, 6);
+        Assert.Equal(0.08, cast.LagEffect!.Value, 6);
     }
 
     [Fact]
@@ -694,5 +756,155 @@ public class GcdTrackerTests
         sim.Gcd(5.0);
         Assert.Equal(3, sim.Tracker.GcdCount);
         Assert.Equal(2, sim.Tracker.Gaps.Count);
+    }
+
+    [Fact]
+    public void ACastsRoundTripIsTheServersReplyToItsStartNotTheCast()
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        var cast = sim.Gcd(0, recast: 2.5, cast: 1.5);
+        sim.Advance(0.03);
+        sim.Tracker.CastConfirmed(0.03, 999, 999); // another action's: not this cast's
+        sim.Advance(0.048);
+        sim.Tracker.CastConfirmed(0.048, 1, 1);
+        sim.Advance(3);
+
+        Assert.Equal(0.048, cast.CastConfirmedAt!.Value, 6);
+        Assert.Equal(0.048, cast.RoundTrip!.Value, 6);
+        Assert.Equal(1.55, cast.AnsweredAt!.Value, 6); // the result, at the cast's end: not the round trip
+    }
+
+    [Fact]
+    public void AnInstantActionsRoundTripIsItsAnswer()
+    {
+        var sim = new TrackerSim(rtt: 0.07);
+        var gcd = sim.Gcd(0);
+        var weave = sim.OgcdWhenFree();
+        sim.Advance(2);
+
+        Assert.Equal(0.07, gcd.RoundTrip!.Value, 6);
+        Assert.Equal(0.07, weave.RoundTrip!.Value, 6);
+    }
+
+    [Theory]
+    [InlineData((ushort)0)]
+    [InlineData((ushort)77)] // a sequence number the plugin never saw
+    public void AnAnswerWithoutAKnownSequenceGoesToTheActionItNames(ushort sequence)
+    {
+        var sim = new TrackerSim();
+        var gcd = sim.Use(0, 5, true, 2.5, 0, answer: false);
+        sim.Advance(0.06);
+        sim.Tracker.Answered(0.06, sequence, 0.6, actionId: 5);
+
+        Assert.Equal(0.06, gcd.AnsweredAt!.Value, 6);
+        Assert.Equal(0.6, gcd.Lock!.Value, 6);
+    }
+
+    [Fact]
+    public void AFollowUpEffectDoesNotReplaceTheAnswer()
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        var gcd = sim.Gcd(0, id: 5);
+        sim.Advance(0.5);
+        sim.Tracker.Answered(0.5, 0, 0.6, actionId: 5);
+
+        Assert.Equal(0.05, gcd.AnsweredAt!.Value, 6);
+    }
+
+    [Fact]
+    public void ARefusedGcdIsWithdrawnAndTheGapGoesOn()
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0); // sequence 1
+        var refused = sim.Use(2.5, 2, true, 2.5, 0, answer: false); // sequence 2
+        sim.Advance(2.55);
+        Assert.Single(sim.Tracker.Gaps);
+
+        sim.Tracker.Rejected(2.55, 2, 2);
+        Assert.Empty(sim.Tracker.Gaps);
+        sim.Gcd(3.0);
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(3.0, gap.Between, 6);
+        Assert.Equal(0.5, gap.Delay, 6);
+        Assert.Contains(refused, gap.Actions);
+        Assert.True(refused.Cancelled);
+        Assert.Equal(2.55, refused.RejectedAt!.Value, 6);
+        Assert.Equal(0.05, refused.RoundTrip!.Value, 6);
+        Assert.True(gap.HasRefusedAction);
+        Assert.False(gap.HasCancelledCast);
+        Assert.Equal(2, sim.Tracker.GcdCount);
+    }
+
+    [Fact]
+    public void ARefusedOgcdIsNoWeave()
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0);
+        var weave = sim.Use(0.7, 100, false, 0, 0, answer: false);
+        sim.Advance(0.75);
+        sim.Tracker.Rejected(0.75, 0, 100); // no sequence: found by its action id
+        sim.Gcd(2.5);
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.True(weave.Cancelled);
+        Assert.Equal(0.75, weave.RejectedAt!.Value, 6);
+        Assert.Equal(0, gap.Weaves);
+        Assert.Equal(WeaveCategory.Pure, gap.Category);
+        Assert.True(gap.HasRefusedAction);
+    }
+
+    [Fact]
+    public void TheServersCancelWithdrawsTheCastEvenAfterItsBar()
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0);
+        var cast = sim.Use(2.5, 2, true, 2.5, 1.5, answer: false); // the bar ends at 4.0
+        sim.Advance(4.05);
+        sim.Tracker.CastCancelled(4.05); // the game's own signal this late is ignored
+        Assert.False(cast.Cancelled);
+
+        sim.Tracker.ServerCancelledCast(4.05, 2);
+        Assert.True(cast.Cancelled);
+        Assert.Equal(4.05, cast.ServerCancelledAt!.Value, 6);
+        Assert.Empty(sim.Tracker.Gaps);
+
+        sim.Gcd(4.5);
+        Assert.Contains(cast, Assert.Single(sim.Tracker.Gaps).Actions);
+    }
+
+    [Fact]
+    public void TheServersCancelAfterTheGamesIsNoted()
+    {
+        var sim = new TrackerSim();
+        sim.Gcd(0);
+        var cast = sim.Use(2.5, 2, true, 2.5, 2.0, answer: false);
+        sim.Advance(3.0);
+        sim.Tracker.CastCancelled(3.0);
+        sim.Advance(3.06);
+        sim.Tracker.ServerCancelledCast(3.06, 2);
+
+        Assert.Equal(3.0, cast.CancelledAt!.Value, 6);
+        Assert.Equal(3.06, cast.ServerCancelledAt!.Value, 6);
+        Assert.Empty(sim.Tracker.Gaps);
+        sim.Gcd(3.5);
+        Assert.Single(sim.Tracker.Gaps);
+    }
+
+    [Fact]
+    public void ThePressIsKeptWithTheAction()
+    {
+        var tracker = new GcdTracker(100);
+        tracker.Frame(100, 0, false, false);
+        var queued = tracker.ActionUsed(102.5, 1, 1, true, 1, 2.5, 0, pressedAt: 102.32, press: PressKind.Queued);
+        var direct = tracker.ActionUsed(103.2, 1, 100, false, 2, 0, 0, pressedAt: 103.21, press: PressKind.Direct);
+        var unseen = tracker.ActionUsed(103.9, 1, 101, false, 3, 0, 0);
+
+        Assert.Equal(2.32, queued.PressedAt!.Value, 6);
+        Assert.Equal(PressKind.Queued, queued.Press);
+        Assert.Equal(3.2, direct.PressedAt!.Value, 6); // never after the use
+        Assert.Equal(PressKind.Direct, direct.Press);
+        Assert.Null(unseen.PressedAt);
+        Assert.Equal(PressKind.None, unseen.Press);
     }
 }

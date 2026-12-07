@@ -64,6 +64,14 @@ public sealed class ReportStoreTests : IDisposable
         report.Gaps.Add(RulesTests.Gap(delay: 0.4, weaves: 2, time: 12));
         report.Gaps[0].Clipping = 0.3;
         report.Gaps[0].Actions[0].Response = 0.12;
+        report.Gaps[0].Actions[0].AnsweredAt = 12.12;
+        report.Gaps[0].Actions[0].LockedUntil = 12.72;
+        report.Gaps[0].Actions[0].Buffs = [167, 157];
+        report.Gaps[0].Actions[0].PressedAt = 11.9;
+        report.Gaps[0].Actions[0].Press = PressKind.Queued;
+        report.Gaps[0].Actions[0].CastConfirmedAt = 12.05;
+        report.Gaps[0].Actions[1].RejectedAt = 12.9;
+        report.Gaps[0].Actions[1].ServerCancelledAt = 12.95;
         report.Gaps[0].RangeFlags.Add(new RangeFlag { Time = 13, MessageId = 565 });
         store.Add(report);
         store.Add(Report(4));
@@ -84,6 +92,16 @@ public sealed class ReportStoreTests : IDisposable
         Assert.Equal(report.Gaps[0].Lag, gap.Lag, 9);
         Assert.Equal(565u, Assert.Single(gap.RangeFlags).MessageId);
         Assert.Equal(0.12, gap.Actions[0].Response!.Value, 9);
+        Assert.Equal(12.12, gap.Actions[0].AnsweredAt!.Value, 9);
+        Assert.Equal(12.72, gap.Actions[0].LockedUntil!.Value, 9);
+        Assert.Equal([167u, 157u], gap.Actions[0].Buffs!);
+        Assert.Null(gap.Actions[1].Buffs);
+        Assert.Equal(11.9, gap.Actions[0].PressedAt!.Value, 9);
+        Assert.Equal(PressKind.Queued, gap.Actions[0].Press);
+        Assert.Equal(12.05, gap.Actions[0].CastConfirmedAt!.Value, 9);
+        Assert.Equal(12.9, gap.Actions[1].RejectedAt!.Value, 9);
+        Assert.Equal(12.95, gap.Actions[1].ServerCancelledAt!.Value, 9);
+        Assert.Equal(PressKind.None, gap.Actions[1].Press);
     }
 
     [Fact]

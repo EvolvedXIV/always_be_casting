@@ -111,6 +111,22 @@ public static class Categories
     };
 }
 
+/// <summary>How the press that used an action went (saved by number: new values go at the end).</summary>
+public enum PressKind : byte
+{
+    /// <summary>Not seen (reports from before 0.1.2.0, or used without a press the plugin saw).</summary>
+    None,
+
+    /// <summary>Used as soon as it was pressed.</summary>
+    Direct,
+
+    /// <summary>Pressed early, it waited in the game's queue until it could be used.</summary>
+    Queued,
+
+    /// <summary>An area-targeted action: pressed, then placed.</summary>
+    Placed,
+}
+
 /// <summary>One action the player used, as kept in a gap.</summary>
 public sealed class ActionRecord
 {
@@ -136,14 +152,81 @@ public sealed class ActionRecord
     /// <summary>Cast time in seconds, 0 for an instant action.</summary>
     public double CastTime { get; set; }
 
-    /// <summary>How long the server took to answer (seconds), once it has.</summary>
+    /// <summary>
+    /// How long the player waited on the server's answer (seconds), once it came: from the use, or from the end of the
+    /// cast (0 when it came before the cast bar ended; reports from before 0.1.2.0 have no answer from then).
+    /// </summary>
     public double? Response { get; set; }
+
+    /// <summary>When the server's answer came, in seconds from the fight's start (reports from 0.1.2.0 on).</summary>
+    public double? AnsweredAt { get; set; }
+
+    /// <summary>
+    /// When the game let the player act again after it, in seconds from the fight's start: the animation lock as the
+    /// game counted it, frame by frame (reports from 0.1.2.0 on; not for actions before the fight's first frame).
+    /// </summary>
+    public double? LockedUntil { get; set; }
 
     /// <summary>The animation lock the server's answer gave (seconds), once it has answered.</summary>
     public double? Lock { get; set; }
 
     /// <summary>For a GCD, the recast it started (seconds).</summary>
     public double? Recast { get; set; }
+
+    /// <summary>
+    /// For a GCD: the player's statuses that changed its cast or recast (Swiftcast, Presence of Mind...), by Status
+    /// row (reports from 0.1.2.0 on).
+    /// </summary>
+    public List<uint>? Buffs { get; set; }
+
+    /// <summary>
+    /// For a cancelled cast: when it was seen to stop, in seconds from the fight's start (reports from before 0.1.2.0
+    /// don't have it). For an action the server refused, when it did.
+    /// </summary>
+    public double? CancelledAt { get; set; }
+
+    /// <summary>
+    /// When the player pressed the button that used it, in seconds from the fight's start: the press that put it in
+    /// the queue, or that used it at once (reports from 0.1.2.0 on, when the press was seen).
+    /// </summary>
+    public double? PressedAt { get; set; }
+
+    /// <summary>How the press went: used at once, from the queue, or placed (area-targeted).</summary>
+    public PressKind Press { get; set; }
+
+    /// <summary>
+    /// For a cast: when the server's message that the cast started came, in seconds from the fight's start. It is the
+    /// server's reply to the request sent at the use (reports from 0.1.2.0 on).
+    /// </summary>
+    public double? CastConfirmedAt { get; set; }
+
+    /// <summary>
+    /// When the server refused the action, in seconds from the fight's start: it didn't happen, and the game took it
+    /// back (also <see cref="Cancelled"/>). Reports from 0.1.2.0 on.
+    /// </summary>
+    public double? RejectedAt { get; set; }
+
+    /// <summary>For a cast the server stopped (an interrupt, or the target gone), when its message came.</summary>
+    public double? ServerCancelledAt { get; set; }
+
+    /// <summary>
+    /// How long the server took to reply to the request sent when the action was used (seconds): its result for an
+    /// instant action, its message that the cast started for a cast. Never counts the cast itself. Null when no reply
+    /// was seen (in reports from before 0.1.2.0: the response time of instant actions).
+    /// </summary>
+    [JsonIgnore]
+    public double? RoundTrip
+    {
+        get {
+            var reply = CastTime > 0 ? CastConfirmedAt : AnsweredAt;
+            if ((reply ?? RejectedAt) is { } at) {
+                return Math.Max(0, at - Time);
+            }
+
+            // Reports from before 0.1.2.0: an instant action's response time is its round trip; a cast's isn't.
+            return CastTime > 0 ? null : Response;
+        }
+    }
 
     /// <summary>When the action started waiting on the server: its use, or the end of its cast.</summary>
     [JsonIgnore]
@@ -156,7 +239,19 @@ public sealed class ActionRecord
     [JsonIgnore]
     public double LockOrDefault => Lock ?? (CastTime > 0 ? GcdTracker.CasterTax : DefaultLock);
 
-    public ActionRecord Clone() => (ActionRecord)MemberwiseClone();
+    /// <summary>
+    /// How much longer than its animation lock the player was held: the lag that held them up (seconds). Measured when
+    /// the game's lock was (<see cref="LockedUntil"/>), the server's response time otherwise.
+    /// </summary>
+    [JsonIgnore]
+    public double? LagEffect => LockedUntil is { } until ? Math.Max(0, until - WaitStart - LockOrDefault) : Response;
+
+    public ActionRecord Clone()
+    {
+        var copy = (ActionRecord)MemberwiseClone();
+        copy.Buffs = Buffs is null ? null : [.. Buffs];
+        return copy;
+    }
 }
 
 /// <summary>A message the game showed when it refused an action for range or line of sight.</summary>
@@ -293,9 +388,16 @@ public sealed class GapRecord
     public WeaveCategory Category => IsOverWoven ? WeaveCategory.OverWeaving : Categories.FromWeaves(Weaves);
 
     [JsonIgnore]
-    public bool HasCancelledCast => Actions.Any(a => a.Cancelled);
+    public bool HasCancelledCast => Actions.Any(a => a.Cancelled && a.RejectedAt is null);
 
-    /// <summary>The part of the delay that the server's answers explain (at most the clipping).</summary>
+    /// <summary>The server refused one of the gap's actions: it didn't happen.</summary>
+    [JsonIgnore]
+    public bool HasRefusedAction => Actions.Any(a => a.RejectedAt is not null);
+
+    /// <summary>
+    /// The part of the delay that the server's answers explain (at most the clipping): how much longer than their
+    /// animation locks they held the player (<see cref="ActionRecord.LagEffect"/>).
+    /// </summary>
     [JsonIgnore]
     public double Lag
     {
@@ -308,8 +410,8 @@ public sealed class GapRecord
             var waited = 0.0;
             for (var i = 0; i < Middle.End; i++) {
                 var action = Actions[i];
-                if (!action.Cancelled && action.Response is { } response && action.WaitStart >= LagFrom - 1e-9) {
-                    waited += response;
+                if (!action.Cancelled && action.LagEffect is { } lag && action.WaitStart >= LagFrom - 1e-9) {
+                    waited += lag;
                 }
             }
 
@@ -330,7 +432,8 @@ public sealed class GapRecord
     /// <summary>Whether the report lists this gap: a miss, or one with an out-of-range flag.</summary>
     public bool IsListed(double margin) => IsMiss(margin) || RangeFlags.Count > 0;
 
-    private static bool IsWeave(ActionRecord action) => !action.Gcd && !action.LimitBreak;
+    /// <summary>An oGCD that happened (not one the server refused), not a limit break.</summary>
+    private static bool IsWeave(ActionRecord action) => !action.Gcd && !action.LimitBreak && !action.Cancelled;
 
     public GapRecord Clone()
     {

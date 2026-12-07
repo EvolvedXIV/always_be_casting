@@ -53,6 +53,9 @@ public sealed class GcdTracker
     private readonly Dictionary<ushort, ActionRecord> bySequence = [];
     private readonly Queue<ushort> sequenceOrder = new();
 
+    /// <summary>The last actions used, newest last: for messages from the server that name the action, not the request.</summary>
+    private readonly List<ActionRecord> recentActions = [];
+
     /// <summary>GCDs per recast, in hundredths of a second.</summary>
     private readonly Dictionary<int, int> recasts = [];
 
@@ -68,6 +71,9 @@ public sealed class GcdTracker
 
     /// <summary>A cast that was still going when downtime started, until the game cancels it or not.</summary>
     private Interruption? interrupted;
+
+    /// <summary>The last action used: the animation lock the frames show is its (<see cref="ActionRecord.LockedUntil"/>).</summary>
+    private ActionRecord? locker;
 
     private bool hasFrame;
     private double prevTime;
@@ -105,7 +111,11 @@ public sealed class GcdTracker
     /// <summary>Records an action the game executed.</summary>
     /// <param name="recast">For a GCD, the recast the game started (seconds).</param>
     /// <param name="castTime">The cast time, 0 for an instant action.</param>
-    public ActionRecord ActionUsed(double time, byte kind, uint id, bool gcd, ushort sequence, double recast, double castTime)
+    /// <param name="pressedAt">When the player pressed the button that used it, if seen.</param>
+    /// <param name="press">How that press went.</param>
+    public ActionRecord ActionUsed(
+        double time, byte kind, uint id, bool gcd, ushort sequence, double recast, double castTime,
+        double? pressedAt = null, PressKind press = PressKind.None)
     {
         // Events come between frames; never before the last one.
         if (hasFrame && time < prevTime) {
@@ -119,8 +129,15 @@ public sealed class GcdTracker
             Gcd = gcd,
             Time = time - origin,
             CastTime = Math.Max(0, castTime),
+            PressedAt = pressedAt is { } pressed ? Math.Min(pressed, time) - origin : null,
+            Press = pressedAt is null ? PressKind.None : press,
         };
         Remember(sequence, record);
+        locker = record;
+        recentActions.Add(record);
+        if (recentActions.Count > 32) {
+            recentActions.RemoveAt(0);
+        }
 
         // Nothing can be used while casting: an action before the cast's end means the cast was cancelled.
         if (open is { Leading: { CastTime: > 0, Cancelled: false } cast } current
@@ -159,8 +176,9 @@ public sealed class GcdTracker
             open.Closed = gap;
         }
 
-        // A cast can still be cancelled: keep the gap before it until the cast is done.
-        pending = record.CastTime > 0 ? open : null;
+        // The GCD may still not happen (a cast cancelled, or the server refusing it): keep the gap before it until the
+        // server's answer.
+        pending = open;
         open = new Chain(record, time, time + Expected(recast, record.CastTime));
         Version++;
         return record;
@@ -168,15 +186,23 @@ public sealed class GcdTracker
 
     /// <summary>The server answered the action with this sequence number.</summary>
     /// <param name="animationLock">The animation lock the answer gave (seconds), if known.</param>
-    public void Answered(double time, ushort sequence, double? animationLock = null)
+    /// <param name="actionId">
+    /// The action the answer names: when its sequence number is 0 or none the plugin saw, the answer goes to the last
+    /// action with that id still waiting for one.
+    /// </param>
+    public void Answered(double time, ushort sequence, double? animationLock = null, uint actionId = 0)
     {
-        if (sequence == 0 || !bySequence.TryGetValue(sequence, out var record)) {
+        if (Find(sequence, actionId, time) is not { } record || record.RejectedAt is not null) {
             return;
         }
 
-        var response = time - origin - record.WaitStart;
-        if (response is >= 0 and <= MaxResponse && record.Response is null) {
-            record.Response = response;
+        // Kept for every action. A cast's answer can come before the client's cast bar ends (the server registers it
+        // a little early): no wait after the cast, then.
+        var at = time - origin;
+        var response = at - record.WaitStart;
+        if (record.AnsweredAt is null && at >= record.Time && response <= MaxResponse) {
+            record.AnsweredAt = at;
+            record.Response = Math.Max(0, response);
             Version++;
         }
 
@@ -212,10 +238,88 @@ public sealed class GcdTracker
             return;
         }
 
-        MarkCancelled(cast);
+        Withdraw(current, cast, time);
+    }
+
+    /// <summary>
+    /// The server's message that the player's cast started: its reply to the request sent at the use. Goes to the last
+    /// cast with that action (or spell) id.
+    /// </summary>
+    public void CastConfirmed(double time, uint actionId, uint spellId)
+    {
+        if (Latest(time, r => r.CastTime > 0 && r.CastConfirmedAt is null && (r.Id == actionId || r.Id == spellId))
+            is { } cast) {
+            cast.CastConfirmedAt = time - origin;
+            Version++;
+        }
+    }
+
+    /// <summary>
+    /// The server refused an action (by sequence number, or by action id when that is 0 or unknown): it didn't happen,
+    /// and the game took it back. A GCD's gap is withdrawn and the one before it goes on, as for a cancelled cast.
+    /// </summary>
+    public void Rejected(double time, ushort sequence, uint actionId)
+    {
+        if (Find(sequence, actionId, time) is not { } record || record.RejectedAt is not null
+            || record.AnsweredAt is not null) {
+            return;
+        }
+
+        record.RejectedAt = time - origin;
+        Version++;
+        if (record.Cancelled) {
+            return;
+        }
+
+        if (record.Gcd && open is { } current && ReferenceEquals(current.Leading, record)) {
+            Withdraw(current, record, time);
+        }
+        else if (record.Gcd) {
+            MarkCancelled(record, time);
+        }
+        else {
+            record.Cancelled = true;
+            record.CancelledAt = record.RejectedAt;
+        }
+    }
+
+    /// <summary>
+    /// The server cancelled the player's cast of this action (an interrupt, the target gone, or the player's own
+    /// cancel): the cast didn't happen, even when the client hadn't noticed.
+    /// </summary>
+    public void ServerCancelledCast(double time, uint actionId)
+    {
+        if (Latest(time, r => r.CastTime > 0 && r.Id == actionId && r.AnsweredAt is null && r.RejectedAt is null)
+            is not { } cast) {
+            return;
+        }
+
+        if (!cast.Cancelled) {
+            if (open is { } current && ReferenceEquals(current.Leading, cast)) {
+                Withdraw(current, cast, time);
+            }
+            else if (open is null && interrupted is { } stopped && ReferenceEquals(stopped.Cast.Leading, cast)) {
+                interrupted = null;
+                CancelledByDowntime(stopped, time);
+            }
+        }
+
+        if (cast.Cancelled && cast.ServerCancelledAt is null) {
+            cast.ServerCancelledAt = time - origin;
+            Version++;
+        }
+    }
+
+    /// <summary>
+    /// The GCD that opened the open chain didn't happen (a cancelled cast, or one the server refused): its gap is
+    /// withdrawn and the gap before it goes on, with the GCD shown in it.
+    /// </summary>
+    private void Withdraw(Chain current, ActionRecord gcd, double time)
+    {
+        MarkCancelled(gcd, time);
 
         if (pending is not { } previous) {
-            // The cancelled cast started the chain: there is no gap before it to reopen.
+            // The GCD started the chain: there is no gap before it to reopen.
             open = null;
             return;
         }
@@ -226,10 +330,40 @@ public sealed class GcdTracker
             previous.Closed = null;
         }
 
-        previous.Between.Add(cast);
+        previous.Between.Add(gcd);
+        if (current.Between.Count > 0) {
+            previous.Between.AddRange(current.Between);
+            previous.LastActionTime = Math.Max(previous.LastActionTime, current.LastActionTime);
+        }
+
         previous.Flags.AddRange(current.Flags);
         open = previous;
         pending = null;
+    }
+
+    /// <summary>The action a message from the server is about: by sequence number, else by action id.</summary>
+    private ActionRecord? Find(ushort sequence, uint actionId, double time)
+    {
+        if (sequence != 0 && bySequence.TryGetValue(sequence, out var record)) {
+            return record;
+        }
+
+        return actionId == 0 ? null
+            : Latest(time, r => r.Id == actionId && r.AnsweredAt is null && r.RejectedAt is null && !r.Cancelled);
+    }
+
+    /// <summary>The newest recent action that matches, used at most <see cref="MaxResponse"/> before.</summary>
+    private ActionRecord? Latest(double time, Func<ActionRecord, bool> match)
+    {
+        for (var i = recentActions.Count - 1; i >= 0; i--) {
+            var record = recentActions[i];
+            var since = time - origin - record.Time;
+            if (since >= 0 && since <= MaxResponse + record.CastTime && match(record)) {
+                return record;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The game refused an action, or cancelled a cast, for range or line of sight.</summary>
@@ -281,6 +415,14 @@ public sealed class GcdTracker
 
         if (interrupted is { } stopped && time > stopped.SeenAt + CancelAfterDowntime) {
             interrupted = null;
+        }
+
+        // When the game will let the player act again: as long as the lock lasts, the last action's.
+        if (locker is { } held && animationLock > 0 && time - origin >= held.Time) {
+            var until = time - origin + animationLock;
+            if (held.LockedUntil is not { } known || until > known) {
+                held.LockedUntil = until;
+            }
         }
 
         hasFrame = true;
@@ -370,7 +512,7 @@ public sealed class GcdTracker
             return;
         }
 
-        MarkCancelled(cast);
+        MarkCancelled(cast, time);
         if (stopped.CutGap is { } cutGap) {
             gaps.Remove(cutGap);
         }
@@ -387,9 +529,10 @@ public sealed class GcdTracker
         Cut(previous, stopped.Since);
     }
 
-    private void MarkCancelled(ActionRecord cast)
+    private void MarkCancelled(ActionRecord cast, double time)
     {
         cast.Cancelled = true;
+        cast.CancelledAt = Math.Max(cast.Time, time - origin);
         GcdCount--;
         if (cast.Recast is { } recast) {
             CountRecast(recast, -1);

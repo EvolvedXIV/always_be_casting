@@ -15,7 +15,7 @@ internal sealed class TrackerSim
 {
     private readonly double dt;
 
-    private readonly List<(double Time, ushort Sequence, double Lock)> answers = [];
+    private readonly List<(double Time, ushort Sequence, double Lock, double LockFrom)> answers = [];
     private readonly List<(double Start, double End)> downtime = [];
     private readonly List<(double Start, double End)> dead = [];
     private double frame;
@@ -38,6 +38,15 @@ internal sealed class TrackerSim
     public double ServerLock { get; set; }
 
     public double LockEnd => lockEnd;
+
+    /// <summary>
+    /// The lock from an answer is counted from the use, not from the answer (what NoClippy does): lag only holds the
+    /// player when the answer comes after the lock would have ended.
+    /// </summary>
+    public bool Compensated { get; set; }
+
+    /// <summary>How long before the client's cast bar ends the server answers a cast (0: Rtt after it).</summary>
+    public double CastAnswerEarly { get; set; }
 
     public void Downtime(double start, double end) => downtime.Add((start, end));
 
@@ -73,13 +82,13 @@ internal sealed class TrackerSim
         if (cast > 0) {
             lockEnd = time;
             if (answer) {
-                answers.Add((time + cast + Rtt, seq, GcdTracker.CasterTax));
+                answers.Add((time + cast + Rtt - CastAnswerEarly, seq, GcdTracker.CasterTax, time + cast));
             }
         }
         else {
             lockEnd = time + 0.5;
             if (answer) {
-                answers.Add((time + Rtt, seq, ServerLock));
+                answers.Add((time + Rtt, seq, ServerLock, time));
             }
         }
 
@@ -101,7 +110,7 @@ internal sealed class TrackerSim
                 var answer = answers.First(a => a.Time == nextAnswer);
                 answers.Remove(answer);
                 Tracker.Answered(answer.Time, answer.Sequence, answer.Lock);
-                lockEnd = answer.Time + answer.Lock;
+                lockEnd = Compensated ? Math.Max(answer.Time, answer.LockFrom + answer.Lock) : answer.Time + answer.Lock;
             }
             else {
                 frame = nextFrame;

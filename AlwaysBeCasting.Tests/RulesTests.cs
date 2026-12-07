@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using AlwaysBeCasting.Analysis;
 using AlwaysBeCasting.Configuration;
 using Xunit;
@@ -70,6 +71,34 @@ public class RulesTests
         Assert.True(CategorySet.All.Contains(WeaveCategory.OverWeaving));
         Assert.False((CategorySet.Pure | CategorySet.Double).Contains(WeaveCategory.Single));
         Assert.Equal(5, Categories.All.Length);
+    }
+
+    [Theory]
+    [InlineData(1.5, 0, new uint[] { 167 }, new uint[] { 167 })] // Swiftcast made a 1.5s spell instant
+    [InlineData(1.5, 1.44, new uint[] { 167 }, null)] // held, not used: the spell was hardcast
+    [InlineData(0, 0, new uint[] { 167, 841 }, null)] // an instant GCD: nothing to shorten
+    [InlineData(8, 5.3, new uint[] { 841 }, new uint[] { 841 })] // Lightspeed takes 2.5s off a raise
+    [InlineData(1.5, 1.15, new uint[] { 167 }, null)] // haste and speed alone don't make it a cast buff's
+    [InlineData(0, 0, new uint[] { 157 }, new uint[] { 157 })] // Presence of Mind: haste on every GCD
+    [InlineData(1.5, 0, new uint[] { 157, 841, 49 }, new uint[] { 157, 841 })] // another status isn't kept
+    public void BuffsThatChangedTheGcd(double baseCast, double cast, uint[] statuses, uint[]? expected)
+    {
+        var found = TimingBuffs.Of(baseCast, cast, statuses);
+        if (expected is null) {
+            Assert.Null(found);
+        }
+        else {
+            Assert.Equal(expected, found!);
+        }
+    }
+
+    [Fact]
+    public void BuffListsDontOverlap()
+    {
+        Assert.Empty(TimingBuffs.Cast.Intersect(TimingBuffs.Haste));
+        Assert.True(TimingBuffs.Contains(167));
+        Assert.True(TimingBuffs.Contains(738));
+        Assert.False(TimingBuffs.Contains(1878)); // Divination: damage, not timing
     }
 
     [Fact]
