@@ -64,16 +64,22 @@ internal static class GapView
                 ImGui.TextUnformatted(info.Name);
                 var kind = action.Cancelled ? "Cast cancelled" : action.Gcd ? "GCD" : "oGCD";
                 ImGui.TextDisabled($"{kind}, {Widgets.Clock(action.Time)} (+{Widgets.Seconds(action.Time - gap.Time)})");
-                if (action.CastTime > 0) {
-                    ImGui.TextDisabled($"Cast {Widgets.Seconds(action.CastTime)}");
+                // The lock from the server's answer: 0.1s after a hardcast, 0.6s for most instant actions.
+                var animationLock = action.Lock is { } known
+                    ? Widgets.Seconds(known)
+                    : Widgets.Seconds(action.LockOrDefault) + " (usual; no answer)";
+                if (action.Cancelled) {
+                    ImGui.TextDisabled($"{Widgets.Seconds(action.CastTime)} cast, cancelled");
+                }
+                else if (action.CastTime > 0) {
+                    ImGui.TextDisabled($"{Widgets.Seconds(action.CastTime)} cast, then {animationLock} animation lock");
+                }
+                else {
+                    ImGui.TextDisabled($"Instant: {animationLock} animation lock");
                 }
 
                 if (action.Response is { } response) {
-                    ImGui.TextDisabled($"Server answered in {Widgets.Milliseconds(response)}");
-                }
-
-                if (action.Lock is { } animationLock && !action.Cancelled) {
-                    ImGui.TextDisabled($"Animation lock {Widgets.Seconds(animationLock)}");
+                    ImGui.TextDisabled($"Server answered in {Widgets.Milliseconds(response)}; the lock ran from then");
                 }
             }
 
@@ -110,7 +116,8 @@ internal static class GapView
         Widgets.Tooltip((gap.AfterDowntime, gap.BeforeDowntime) switch
         {
             (false, false) => $"{between} between the two GCDs; the first one gives {expected}.",
-            (false, true) => $"{between} from the GCD until you couldn't act ({CouldNotAct}); it gives {expected}.",
+            (false, true) => $"{between} from the GCD until you couldn't act ({CouldNotAct}); it gives {expected}" +
+                (gap.CastNeeded >= 0.005 ? $", and the next needed {Widgets.Seconds(gap.CastNeeded)} to cast before then." : "."),
             (true, false) => $"{between} from when you could act again until the GCD. It may take {expected}: " +
                 $"{Widgets.Seconds(GcdTracker.ReturnGrace)} to target and start, or what was left of the recast.",
             _ => $"{between} between two downtimes, with no GCD.",
@@ -146,8 +153,11 @@ internal static class GapView
             var delay = Widgets.Seconds(gap.Delay);
             switch (gap.AfterDowntime, gap.BeforeDowntime) {
                 case (false, true):
-                    Flag(ref first, FontAwesomeIcon.HourglassEnd, Widgets.IdleColor,
-                        $"Idle before downtime: the GCD was ready {delay} before you couldn't act ({CouldNotAct}), and none came.");
+                    Flag(ref first, FontAwesomeIcon.HourglassEnd, Widgets.IdleColor, gap.CastNeeded >= 0.005
+                        ? $"Idle before downtime: the GCD was ready {Widgets.Seconds(gap.Delay + gap.CastNeeded)} before you " +
+                            $"couldn't act ({CouldNotAct}). Less the {Widgets.Seconds(gap.CastNeeded)} cast it needed to finish, " +
+                            $"that's {delay} in which a GCD could still have gone off, and none did."
+                        : $"Idle before downtime: the GCD was ready {delay} before you couldn't act ({CouldNotAct}), and none came.");
                     break;
                 case (true, false):
                     Flag(ref first, FontAwesomeIcon.HourglassStart, Widgets.IdleColor,

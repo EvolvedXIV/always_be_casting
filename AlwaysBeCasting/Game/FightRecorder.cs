@@ -305,11 +305,6 @@ internal sealed class FightRecorder : IDisposable
         if (GameData.RangeMessageIds.Contains(messageId)) {
             hooks.Events.Enqueue(new LogMessageEvent(clock.Elapsed.TotalSeconds, messageId));
         }
-#if TESTING
-        else {
-            Log.Add(clock.Elapsed.TotalSeconds, $"log message {messageId} (not a range message)");
-        }
-#endif
     }
 
     private void Publish(GameSnapshot snapshot)

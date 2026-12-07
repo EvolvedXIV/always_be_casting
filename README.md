@@ -42,8 +42,9 @@ For two GCDs in a row, the **GCD delay** is the time between them, less the firs
 plus the 0.1s caster tax, if longer). The GCD is **late** when the delay is over your role's margin.
 
 When you can't act (downtime), nothing is measured. A gap that downtime interrupts ends there: if the GCD had been
-ready for a while and none came, that time is its delay (idle before downtime), with only the GCD before it in the
-row. When you can act again, the first GCD may take half a second (to target and start), or what's left of the
+ready long enough to cast one more and none came, that time is its delay (idle before downtime), with only the GCD
+before it in the row. The cast time of your last GCD is left out (a cast that couldn't finish before the downtime is
+no loss), so a cast the downtime cancels isn't idle time. When you can act again, the first GCD may take half a second (to target and start), or what's left of the
 recast if that's longer; beyond that it's late (slow after downtime).
 
 Each action locks you for a moment (its animation lock, 0.6s for most), and the lock lasts until the server answers.

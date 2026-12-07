@@ -506,6 +506,71 @@ public class GcdTrackerTests
     }
 
     [Fact]
+    public void ACastThatCouldNotFinishBeforeDowntimeIsNotIdle()
+    {
+        // Fall Malefic (1.44s cast, 2.41s GCD) at 0; the next one starts 0.27s late and the boss leaves 0.3s later.
+        // Even on time it couldn't have finished: no delay. Seen in game as "ready 0.27s before" in 0.1.1.0.
+        var sim = new TrackerSim();
+        sim.Gcd(0, recast: 2.41, cast: 1.44, id: 1);
+        sim.Use(2.68, 2, true, 2.41, 1.44, answer: false);
+        sim.Advance(3.0);
+        sim.Tracker.CastCancelled(3.0);
+        sim.Downtime(3.02, 10.0);
+        sim.Advance(9.0);
+
+        Assert.DoesNotContain(sim.Tracker.Gaps, g => g.Delay > 0);
+        Assert.Equal(1, sim.Tracker.GcdCount);
+    }
+
+    [Fact]
+    public void ACastCancelledJustAfterTheDowntimeIsSeenIsNotIdle()
+    {
+        // The same, but the downtime is seen a frame before the game cancels the cast.
+        var sim = new TrackerSim();
+        sim.Gcd(0, recast: 2.41, cast: 1.44, id: 1);
+        var cast = sim.Use(2.68, 2, true, 2.41, 1.44, answer: false);
+        sim.Downtime(3.0, 10.0);
+        sim.Advance(3.05);
+        sim.Tracker.CastCancelled(3.05);
+        sim.Advance(9.0);
+
+        Assert.True(cast.Cancelled);
+        Assert.Equal(1, sim.Tracker.GcdCount);
+        Assert.DoesNotContain(sim.Tracker.Gaps, g => g.Delay > 0); // the 0.27s late start is withdrawn too
+    }
+
+    [Fact]
+    public void IdleBeforeDowntimeLeavesTimeToFinishTheCast()
+    {
+        // Ready at 2.41, boss gone at 6.0: a 1.44s cast had to start by 4.56, so 2.15s were lost.
+        var sim = new TrackerSim();
+        sim.Gcd(0, recast: 2.41, cast: 1.44, id: 1);
+        sim.Downtime(6.0, 10.0);
+        sim.Advance(9.0);
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.True(gap.BeforeDowntime);
+        Assert.Equal(1.44, gap.CastNeeded, 6);
+        Assert.Equal(6.0 - 2.41 - 1.44, gap.Delay, FrameTolerance);
+    }
+
+    [Fact]
+    public void AHealThatKeepsCastingThroughDowntimeIsNotCancelled()
+    {
+        // A heal on an ally doesn't need the boss: it finishes, and the gap before it stays.
+        var sim = new TrackerSim(rtt: 0.1);
+        sim.Gcd(0, recast: 2.5, id: 1);
+        var heal = sim.Gcd(2.7, recast: 2.5, cast: 1.5, id: 2);
+        sim.Downtime(3.0, 10.0);
+        sim.Advance(9.0);
+
+        Assert.False(heal.Cancelled);
+        Assert.Equal(2, sim.Tracker.GcdCount);
+        var gap = Assert.Single(sim.Tracker.Gaps, g => !g.BeforeDowntime && !g.AfterDowntime);
+        Assert.Equal(0.2, gap.Delay, 6);
+    }
+
+    [Fact]
     public void DowntimeSeenByAScanStartsAtTheLastScanThatSawATarget()
     {
         var tracker = new GcdTracker(0);
