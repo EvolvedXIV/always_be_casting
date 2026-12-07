@@ -69,8 +69,8 @@ the game does.
 - **Reading the game** (`Game/`): `ActionHooks` hooks `ActionManager.UseActionLocation` (every executed action,
   queued ones included; reads the GCD recast group 57, cast fields, `LastUsedActionSequence` and the player's
   statuses after the original) and `ActionEffectHandler.Receive` (the player's answers). The statuses kept are those
-  that change a cast or recast (`TimingBuffs`, tested; ids checked against the Status sheet by name and description,
-  since the Action sheet's `StatusGainSelf` is always 0); `FightRecorder` keeps on each GCD those that changed it
+  that change a cast or recast (`TimingBuffs`, tested; ids checked against the Status sheet by name and description:
+  the Action sheet's `StatusGainSelf` is 0 for these actions); `FightRecorder` keeps on each GCD those that changed it
   (`TimingBuffs.Of`: haste always, a cast buff when the cast was cut to 70% or less of the Action sheet's).
   `GameReader` reads the lock, GCD recast and cast each frame, and downtime: dead, statuses with
   `LockActions`/`LockControl`, cutscene, between areas, limit break, no targetable hostile enemy in combat.
