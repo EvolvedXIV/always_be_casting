@@ -45,10 +45,11 @@ public readonly record struct TimelineSlot(int Action, double Start, double End)
 /// between them (waiting for the GCD, or the delay once it was ready). Times are seconds from the gap's start: the
 /// leading GCD's use, or when the player could act again after downtime.
 ///
-/// Each action's animation lock is drawn from the end of its cast (its use, if instant), and its lag after it: the
-/// game starts the lock when the server's answer arrives, so the lock ends the response time later than it would
-/// with no lag. An action used before the previous one's lock and lag had ended (the times are measured to a frame)
-/// cuts them short.
+/// Each action's animation lock is drawn from the end of its cast (its use, if instant), and its lag after it. When the
+/// game's lock was measured (<see cref="ActionRecord.LockedUntil"/>), the bar shows it: the lock up to its usual
+/// length, and lag for the time it held the player beyond that (none when the answer came in time). Otherwise the lag
+/// is the server's response time: in the unmodified game the lock starts when the answer arrives. An action used
+/// before the previous one's lock and lag had ended (the times are measured to a frame) cuts them short.
 /// </summary>
 public sealed class Timeline
 {
@@ -161,6 +162,13 @@ public sealed class Timeline
         }
 
         var time = Add(TimelineKind.Cast, start, start + action.CastTime, limit, index);
+        if (action.LockedUntil is { } until) {
+            // As the game counted it: the lock up to its usual length, then lag.
+            var unlocked = Math.Max(until - origin, start + action.CastTime);
+            time = Add(TimelineKind.AnimationLock, time, Math.Min(time + action.LockOrDefault, unlocked), limit, index);
+            return Add(TimelineKind.Lag, time, unlocked, limit, index);
+        }
+
         time = Add(TimelineKind.AnimationLock, time, time + action.LockOrDefault, limit, index);
         return Add(TimelineKind.Lag, time, time + (action.Response ?? 0), limit, index);
     }

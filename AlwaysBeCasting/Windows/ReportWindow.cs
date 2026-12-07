@@ -26,7 +26,7 @@ internal sealed class ReportWindow : Window
 
     private const int MaxFilterMs = 5000;
 
-    private const int ColumnCount = 6;
+    private const int ColumnCount = 7;
 
     /// <summary>How long a report asked for by id (a chat link) may take to be written before giving up on it.</summary>
     private static readonly TimeSpan WantedWait = TimeSpan.FromSeconds(10);
@@ -404,9 +404,10 @@ internal sealed class ReportWindow : Window
         ImGui.TableSetupColumn("Time", ImGuiTableColumnFlags.WidthFixed, 64 * scale, 0);
         ImGui.TableSetupColumn("GCD Delay", ImGuiTableColumnFlags.WidthFixed, 70 * scale, 0);
         ImGui.TableSetupColumn("Lag", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
-        ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthStretch, 1, 0);
-        ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
         ImGui.TableSetupColumn("Info", ImGuiTableColumnFlags.WidthFixed, 95 * scale, 0);
+        ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
+        ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthStretch, 1, 0);
+        ImGui.TableSetupColumn("Buffs", ImGuiTableColumnFlags.WidthFixed, 80 * scale, 0);
         ImGui.TableHeadersRow();
 
         var iconSize = 30 * scale;
@@ -433,13 +434,16 @@ internal sealed class ReportWindow : Window
             GapView.Lag(gap);
 
             ImGui.TableNextColumn();
-            GapView.Actions(gap, plugin.Data, iconSize);
+            GapView.Flags(gap, plugin.Data, margin);
 
             ImGui.TableNextColumn();
             GapView.Total(gap);
 
             ImGui.TableNextColumn();
-            GapView.Flags(gap, plugin.Data, margin);
+            GapView.Actions(gap, plugin.Data, iconSize);
+
+            ImGui.TableNextColumn();
+            GapView.Buffs(gap, plugin.Data, iconSize);
 
             if (open) {
                 ImGui.TableNextRow();

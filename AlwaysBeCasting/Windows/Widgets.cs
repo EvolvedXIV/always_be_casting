@@ -122,6 +122,14 @@ internal static class Widgets
         return $"{sign}{whole / 60}:{whole % 60:00}";
     }
 
+    /// <summary>A time in the fight to the millisecond, as "0:32.185" (negative before the pull: "-0:02.345").</summary>
+    public static string ClockMs(double seconds)
+    {
+        var sign = seconds < 0 ? "-" : "";
+        var ms = (long)Math.Round(Math.Abs(seconds) * 1000);
+        return $"{sign}{ms / 60000}:{ms / 1000 % 60:00}.{ms % 1000:000}";
+    }
+
     public static string Milliseconds(double seconds) =>
         (seconds * 1000).ToString("0", CultureInfo.InvariantCulture) + " ms";
 }

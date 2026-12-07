@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
+using AlwaysBeCasting.Analysis;
 using Dalamud.Hooking;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
@@ -13,9 +15,10 @@ namespace AlwaysBeCasting.Game;
 /// <param name="Sequence">The request's sequence number, which the server's answer carries.</param>
 /// <param name="GcdTotal">The GCD recast the game had running right after (seconds).</param>
 /// <param name="CastTime">The cast the action started (seconds), 0 if instant.</param>
+/// <param name="Buffs">The player's statuses then that can change a cast or recast (<see cref="TimingBuffs"/>).</param>
 internal sealed record ActionUsedEvent(
     double Time, byte Kind, uint Id, ushort Sequence, bool GcdActive, float GcdElapsed, float GcdTotal, float CastTime,
-    uint CastActionId, float CastElapsed, float CastTotal) : GameEvent(Time);
+    uint CastActionId, float CastElapsed, float CastTotal, uint[] Buffs) : GameEvent(Time);
 
 /// <summary>The server's answer to one of the player's actions.</summary>
 internal sealed record AnswerEvent(double Time, ushort Sequence, uint ActionId, byte ActionType, float AnimationLock) : GameEvent(Time);
@@ -40,6 +43,7 @@ internal sealed unsafe class ActionHooks : IDisposable
     private readonly Hook<ActionEffectHandler.Delegates.Receive> receiveHook;
     private bool loggedUseError;
     private bool loggedReceiveError;
+    private bool loggedStatusError;
 
     public ActionHooks(Stopwatch clock)
     {
@@ -104,7 +108,39 @@ internal sealed unsafe class ActionHooks : IDisposable
 
         Events.Enqueue(new ActionUsedEvent(
             time, (byte)actionType, actionId, manager->LastUsedActionSequence, gcd.IsActive, gcd.Elapsed, gcd.Total,
-            startedCast ? castTotal : 0, castId, castElapsed, castTotal));
+            startedCast ? castTotal : 0, castId, castElapsed, castTotal, TimingStatuses()));
+    }
+
+    /// <summary>
+    /// The player's statuses that can change a cast or recast. Read as the action goes off: the server takes a
+    /// consumed one (Swiftcast) away only later.
+    /// </summary>
+    private uint[] TimingStatuses()
+    {
+        // On its own: the action is recorded even if the statuses can't be read.
+        try {
+            if (Service.ObjectTable.LocalPlayer is not { } player) {
+                return [];
+            }
+
+            List<uint>? found = null;
+            foreach (var status in player.StatusList) {
+                var id = status.StatusId;
+                if (id != 0 && TimingBuffs.Contains(id)) {
+                    (found ??= []).Add(id);
+                }
+            }
+
+            return found is null ? [] : [.. found];
+        }
+        catch (Exception e) {
+            if (!loggedStatusError) {
+                Service.Log.Error(e, "Could not read the player's statuses");
+                loggedStatusError = true;
+            }
+
+            return [];
+        }
     }
 
     /// <summary>Called by the game for every action effect it receives, anyone's.</summary>

@@ -41,8 +41,16 @@ the game does.
     downtime is seen, the cast's gap is withdrawn and the one before it is cut instead (`Interruption`; a heal that
     keeps casting is left alone). Death resets (no gap before or after); a
     GCD within 0.5 s before the end keeps its gap. Format-1 reports (0.1.0.0) drop their gaps across downtime on load;
-  - clipping = the part of the delay spent locked; lag = min(clipping, the response times of actions that started
-    waiting on the server since the player was last free before the GCD was ready);
+  - clipping = the part of the delay spent locked; lag = min(clipping, the lag of the actions that started waiting on
+    the server since the player was last free before the GCD was ready). An action's lag (`ActionRecord.LagEffect`)
+    is how much longer than its animation lock the game held the player: `LockedUntil` (the latest frame time plus
+    the `AnimationLock` left, over the frames while it was the last action used) minus its wait start (use, or cast
+    end) and its lock (`LockOrDefault`). In the unmodified game the lock restarts when the answer arrives, so that's
+    the response time; with tools that take the ping out of the lock (NoClippy-style), about 0. Reports from before
+    0.1.2.0 have no `LockedUntil` and use the response time;
+  - every answer is kept (`AnsweredAt`), a cast's even when it comes before the cast bar ends (the server registers
+    casts a little early; before 0.1.2.0 those were dropped, so hardcasts had no "Server answered" line, which the user
+    noticed); `Response` is the wait from the use or the cast's end, 0 when the answer came before;
   - late when the delay > the role's margin (`Configuration/Settings.cs`); *late only because of lag* when
     delay − lag ≤ the margin (the user's choice: lag is part of the delay, not taken out first);
   - weave category by oGCD count (3+ is Multi), or Over weaving when the leading GCD's cast plus its own and every
@@ -52,30 +60,38 @@ the game does.
     cancel signal before the cast's last 0.1 s, means cancelled (`ActionRecord.CancelledAt`, from 0.1.2.0); death
     resets the chain;
   - `Timeline` (tested) lays a gap out for the report's timeline, in seconds from its start: each action's cast, then
-    its animation lock (`LockOrDefault`), then its lag (`Response`), cut short by the next action's use (the game
-    starts the lock when the answer arrives, so lag pushes its end; the user's drawing had lock then lag). The time
-    between actions is waiting until the GCD is ready (`Expected`), delay after it (when the gap is late), and before
-    downtime, too late for the last GCD's cast (`CastNeeded`). A cancelled cast runs until `CancelledAt` (older reports:
-    until the next action). The GCD delay is the stretch from the GCD ready to the next GCD.
+    its animation lock and lag as the game counted them (`LockedUntil`: the lock up to `LockOrDefault`, lag for the
+    rest; nothing after a cast whose lock ended before its cast bar), in older reports the lock then the response time,
+    cut short by the next action's use (the user's drawing had lock then lag). The time between actions is waiting
+    until the GCD is ready (`Expected`), delay after it (when the gap is late), and before downtime, too late for the
+    last GCD's cast (`CastNeeded`). A cancelled cast runs until `CancelledAt` (older reports: until the next action).
+    The GCD delay is the stretch from the GCD ready to the next GCD.
 - **Reading the game** (`Game/`): `ActionHooks` hooks `ActionManager.UseActionLocation` (every executed action,
-  queued ones included; reads the GCD recast group 57, cast fields and `LastUsedActionSequence` after the original)
-  and `ActionEffectHandler.Receive` (the player's answers). `GameReader` reads the lock, GCD recast and cast each frame,
-  and downtime: dead, statuses with `LockActions`/`LockControl`, cutscene, between areas, limit break, no targetable
-  hostile enemy in combat. `IChatGui.LogMessage` gives the range messages (ids in `GameData.RangeMessageIds`).
-  `FightRecorder` runs a tracker per fight (in combat, in a duty, not PvP; actions from 5 s before count).
+  queued ones included; reads the GCD recast group 57, cast fields, `LastUsedActionSequence` and the player's
+  statuses after the original) and `ActionEffectHandler.Receive` (the player's answers). The statuses kept are those
+  that change a cast or recast (`TimingBuffs`, tested; ids checked against the Status sheet by name and description,
+  since the Action sheet's `StatusGainSelf` is always 0); `FightRecorder` keeps on each GCD those that changed it
+  (`TimingBuffs.Of`: haste always, a cast buff when the cast was cut to 70% or less of the Action sheet's).
+  `GameReader` reads the lock, GCD recast and cast each frame, and downtime: dead, statuses with
+  `LockActions`/`LockControl`, cutscene, between areas, limit break, no targetable hostile enemy in combat.
+  `IChatGui.LogMessage` gives the range messages (ids in `GameData.RangeMessageIds`). `FightRecorder` runs a tracker
+  per fight (in combat, in a duty, not PvP; actions from 5 s before count).
 - **Reports** (`Reports/`): `ReportStore` (tested) keeps `recent/` (20) and `saved/` JSON files under the plugin's
   config folder; `ReportService` does the file work on a background task. The chat summary has a `[Report]` link:
   `IChatGui.AddChatLinkHandler` with one command id per report (ids start at the load time in Unix seconds, so links
   from before a reload never open another report; the last 50 work).
 - **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings, and
-  `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report's table: Time | GCD Delay |
-  Lag | Actions | Total (time between the GCDs) | Info (flag icons only: out of range, cancelled cast, late only
-  because of lag, over weaving, idle before or slow after downtime); no column for the weave category (the user wants
-  only over weaving flagged; the others are filters). The user dropped the Clipping column and doesn't want the time
-  locked called clipping (the base lock is part of weaving); the delay's tooltip splits it into lag, over weaving
-  (`WeaveTime` − `Expected`) and slow. The header: job, level, GCD recast (the most common). Its filters (`GapFilter`,
-  tested): a margin and a lag minimum (−/+ in 50 ms steps, for that look only, reset when it closes), weave
-  categories, and hiding GCDs late only because of lag (they then leave the summary too).
+  `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report's table, in the user's order: Time |
+  GCD Delay | Lag | Info (flag icons only: out of range, cancelled cast, late only because of lag, over weaving, idle
+  before or slow after downtime) | Total (time between the GCDs) | Actions | Buffs (status icons of what changed the
+  row's GCDs: casts made instant or shorter, haste; the user's examples: Lightspeed, Swiftcast, Presence of Mind);
+  no column for the weave category (the user wants only over weaving flagged; the others are filters). An action's
+  tooltip gives its time to the millisecond (`Widgets.ClockMs`) and the server's answer (`GapView.AnswerText`). The
+  user dropped the Clipping column and doesn't want the time locked called clipping (the base lock is part of
+  weaving); the delay's tooltip splits it into lag, over weaving (`WeaveTime` − `Expected`) and slow. The header: job,
+  level, GCD recast (the most common). Its filters (`GapFilter`, tested): a margin and a lag minimum (−/+ in 50 ms
+  steps, for that look only, reset when it closes), weave categories, and hiding GCDs late only because of lag (they
+  then leave the summary too).
 - **The report's timeline** (the user's design: icons over brackets, the bar, times under it, hover for durations):
   each row is a `Selectable` across the columns (`SpanAllColumns | AllowItemOverlap`, drawn under the cells; the arrow
   and time are drawn on the draw list), and clicking it opens a row under it. ImGui tables can't span columns, so the
@@ -99,6 +115,8 @@ gaps cut by downtime and casts the downtime cancels.
 
 Not yet seen in game (check with `/abc debug` in a testing build): which range message ids arrive through
 `IChatGui.LogMessage`, which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`, the chat link, and the
-report's timeline (0.1.2.0: the row drawn across the table, its tooltips, the clickable rows).
+report's timeline (0.1.2.0: the row drawn across the table, its tooltips, the clickable rows), and from 0.1.2.0:
+answers before the cast bar ends (a forum claim; the likely reason hardcasts showed no answer), the lock measured from
+frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the Buffs column.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

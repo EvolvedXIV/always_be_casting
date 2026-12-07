@@ -40,7 +40,7 @@ internal sealed class DebugLog
             case ActionUsedEvent u:
                 used[u.Sequence] = u.Time;
                 Add(u.Time, string.Create(CultureInfo.InvariantCulture,
-                    $"USE type {u.Kind} id {u.Id} seq {u.Sequence} | GCD {(u.GcdActive ? "on" : "off")} {u.GcdElapsed:0.000}/{u.GcdTotal:0.000} | cast {u.CastTime:0.000} (id {u.CastActionId} {u.CastElapsed:0.000}/{u.CastTotal:0.000})"));
+                    $"USE type {u.Kind} id {u.Id} seq {u.Sequence} | GCD {(u.GcdActive ? "on" : "off")} {u.GcdElapsed:0.000}/{u.GcdTotal:0.000} | cast {u.CastTime:0.000} (id {u.CastActionId} {u.CastElapsed:0.000}/{u.CastTotal:0.000}){(u.Buffs.Length > 0 ? " | statuses " + string.Join(",", u.Buffs) : "")}"));
                 break;
             case AnswerEvent a:
                 var response = used.TryGetValue(a.Sequence, out var at) ? $"{(a.Time - at) * 1000:0} ms after use" : "use not seen";

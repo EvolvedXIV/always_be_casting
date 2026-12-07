@@ -81,17 +81,102 @@ internal static class GapView
         using var tooltip = ImRaii.Tooltip();
         ImGui.TextUnformatted(data.Action(action.Kind, action.Id).Name);
         var kind = action.Cancelled ? "Cast cancelled" : action.Gcd ? "GCD" : "oGCD";
-        ImGui.TextDisabled($"{kind}, {Widgets.Clock(action.Time)} (+{Widgets.Seconds(action.Time - gap.Time)})");
+        ImGui.TextDisabled($"{kind}, {Widgets.ClockMs(action.Time)} (+{Widgets.Seconds(action.Time - gap.Time)})");
         if (action.CastTime > 0) {
             ImGui.TextDisabled($"Cast {Widgets.Seconds(action.CastTime)}");
         }
 
-        if (action.Response is { } response) {
-            ImGui.TextDisabled($"Server answered in {Widgets.Milliseconds(response)}");
+        if (AnswerText(action) is { } answer) {
+            ImGui.TextDisabled(answer);
         }
 
         if (action.Lock is { } animationLock && !action.Cancelled) {
             ImGui.TextDisabled($"Animation lock {Widgets.Seconds(animationLock)}");
+        }
+    }
+
+    /// <summary>
+    /// When the server answered: "Server answered in 45 ms" (from the use); for a cast also how that compares with the
+    /// end of its cast bar. Null for a cancelled cast.
+    /// </summary>
+    public static string? AnswerText(ActionRecord action)
+    {
+        if (action.Cancelled) {
+            return null;
+        }
+
+        if (action.AnsweredAt is not { } answered) {
+            // Reports from before 0.1.2.0 kept only the wait after the use or the cast.
+            return action.Response is not { } response ? "No answer from the server was seen"
+                : action.CastTime > 0 ? $"Server answered {Widgets.Milliseconds(response)} after the cast ended"
+                : $"Server answered in {Widgets.Milliseconds(response)}";
+        }
+
+        var text = $"Server answered in {Widgets.Milliseconds(answered - action.Time)}";
+        if (action.CastTime <= 0) {
+            return text;
+        }
+
+        var afterCast = answered - action.WaitStart;
+        return afterCast >= 0
+            ? $"{text}, {Widgets.Milliseconds(afterCast)} after the cast ended"
+            : $"{text}, {Widgets.Milliseconds(-afterCast)} before the cast bar ended";
+    }
+
+    /// <summary>
+    /// The statuses that changed the cast or recast of the row's GCDs (Swiftcast, Lightspeed, Presence of Mind...), as
+    /// their icons. Hover one for what it did to which GCD. Nothing when there's none.
+    /// </summary>
+    public static void Buffs(GapRecord gap, GameData data, float height)
+    {
+        var buffs = new List<(uint Status, List<ActionRecord> On)>();
+        foreach (var action in gap.Actions) {
+            foreach (var id in action.Buffs ?? []) {
+                var index = buffs.FindIndex(b => b.Status == id);
+                if (index < 0) {
+                    buffs.Add((id, [action]));
+                }
+                else if (!buffs[index].On.Contains(action)) {
+                    buffs[index].On.Add(action);
+                }
+            }
+        }
+
+        if (buffs.Count == 0) {
+            return;
+        }
+
+        // Status icons are 3:4.
+        var width = height * 0.75f;
+        var spacing = 3 * Widgets.Scale;
+        var start = ImGui.GetCursorScreenPos();
+        ImGui.Dummy(new Vector2(buffs.Count * (width + spacing) - spacing, height));
+        var drawList = ImGui.GetWindowDrawList();
+        for (var i = 0; i < buffs.Count; i++) {
+            var (id, on) = buffs[i];
+            var info = data.Status(id);
+            var min = start + new Vector2(i * (width + spacing), 0);
+            var max = min + new Vector2(width, height);
+            if (info.Icon != 0) {
+                var wrap = Service.TextureProvider.GetFromGameIcon(new GameIconLookup(info.Icon)).GetWrapOrEmpty();
+                drawList.AddImage(wrap.Handle, min, max);
+            }
+            else {
+                drawList.AddRectFilled(min, max, ImGui.GetColorU32(MissingIcon));
+            }
+
+            if (ImGui.IsMouseHoveringRect(min, max)) {
+                using var tooltip = ImRaii.Tooltip();
+                ImGui.TextUnformatted(info.Name);
+                var haste = TimingBuffs.Haste.Contains(id);
+                ImGui.TextDisabled(haste ? "Haste: shorter casts and recasts" : "Shorter or no cast");
+                foreach (var action in on) {
+                    var effect = haste
+                        ? $"recast {Widgets.Seconds(action.Recast ?? 0)}" + (action.CastTime > 0 ? $", cast {Widgets.Seconds(action.CastTime)}" : "")
+                        : action.CastTime > 0 ? $"cast {Widgets.Seconds(action.CastTime)}" : "instant";
+                    ImGui.TextDisabled($"{data.Action(action.Kind, action.Id).Name}, {Widgets.ClockMs(action.Time)}: {effect}");
+                }
+            }
         }
     }
 

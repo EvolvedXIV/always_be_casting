@@ -239,6 +239,43 @@ public class TimelineTests
     }
 
     [Fact]
+    public void TheMeasuredLockShowsTheLagThatHeldThePlayer()
+    {
+        // The game held the GCD 50 ms past its 600 ms lock though the server took 150 ms; the weave's answer was in time.
+        var gcd = Gcd(0, 0, 0.6, 0.15);
+        gcd.LockedUntil = 0.65;
+        var weave = Ogcd(0.7, 0.6, 0.15);
+        weave.LockedUntil = 1.3;
+        var gap = new GapRecord { Time = 0, Between = 2.5, Expected = 2.5, Actions = [gcd, weave, Gcd(2.5, 0, 0.6, 0.05)] };
+
+        var timeline = Timeline.Of(gap);
+
+        Expect(timeline,
+            (TimelineKind.AnimationLock, 0, 0.6),
+            (TimelineKind.Lag, 0.6, 0.65),
+            (TimelineKind.Waiting, 0.65, 0.7),
+            (TimelineKind.AnimationLock, 0.7, 1.3),
+            (TimelineKind.Waiting, 1.3, 2.5),
+            (TimelineKind.AnimationLock, 2.5, 3.1),
+            (TimelineKind.Lag, 3.1, 3.15)); // not measured: the response time
+    }
+
+    [Fact]
+    public void ACastAnsweredBeforeItsEndHasNoLockAfterIt()
+    {
+        var cast = Gcd(0, 1.5, 0.1, 0);
+        cast.AnsweredAt = 1.25;
+        cast.LockedUntil = 1.35;
+        var gap = new GapRecord { Time = 0, Between = 2.5, Expected = 2.5, Actions = [cast, Gcd(2.5, 0, 0.6, 0.05)] };
+
+        var timeline = Timeline.Of(gap);
+
+        Assert.Equal((TimelineKind.Cast, 0.0, 1.5), (timeline.Segments[0].Kind, timeline.Segments[0].Start, timeline.Segments[0].End));
+        Assert.Equal(TimelineKind.Waiting, timeline.Segments[1].Kind);
+        Assert.Equal(1.5, timeline.Segments[1].Start, Digits);
+    }
+
+    [Fact]
     public void GapsFromTheTrackerAreContinuous()
     {
         var sim = new TrackerSim(rtt: 0.12);

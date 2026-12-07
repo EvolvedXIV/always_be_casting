@@ -16,6 +16,7 @@
         <Compile Include="../AlwaysBeCasting/Analysis/Records.cs" Link="Plugin/Records.cs" />
         <Compile Include="../AlwaysBeCasting/Analysis/GcdTracker.cs" Link="Plugin/GcdTracker.cs" />
         <Compile Include="../AlwaysBeCasting/Analysis/Timeline.cs" Link="Plugin/Timeline.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/TimingBuffs.cs" Link="Plugin/TimingBuffs.cs" />
         <Compile Include="../AlwaysBeCasting/Configuration/Settings.cs" Link="Plugin/Settings.cs" />
         <Compile Include="../AlwaysBeCasting/Reports/ReportStore.cs" Link="Plugin/ReportStore.cs" />
     </ItemGroup>

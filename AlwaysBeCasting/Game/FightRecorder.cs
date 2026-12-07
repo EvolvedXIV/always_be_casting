@@ -262,6 +262,10 @@ internal sealed class FightRecorder : IDisposable
                 var record = target.ActionUsed(
                     used.Time, used.Kind, used.Id, info.Gcd, used.Sequence, info.Gcd ? used.GcdTotal : 0, used.CastTime);
                 record.LimitBreak = info.LimitBreak;
+                if (info.Gcd && used.Buffs.Length > 0) {
+                    record.Buffs = TimingBuffs.Of(info.BaseCast, used.CastTime, used.Buffs);
+                }
+
                 break;
 
             case AnswerEvent answer:

@@ -666,10 +666,72 @@ public class GcdTrackerTests
         sim.Advance(3.8);
         sim.Tracker.Answered(3.8, 1, 0.6);
 
+        // The answer is the closed gap's, but it held nobody up: the lock had ended (0.5s) long before it came.
         Assert.True(sim.Tracker.Version > version);
-        Assert.True(gap.DelayWithoutLag < lostBefore - 0.1);
         Assert.Equal(0.6, gap.Actions[0].Lock!.Value, 6);
+        Assert.Equal(3.8, gap.Actions[0].AnsweredAt!.Value, 6);
+        Assert.Equal(3.8, gap.Actions[0].Response!.Value, 6);
+        Assert.Equal(0, gap.Actions[0].LagEffect!.Value, 6);
+        Assert.Equal(lostBefore, gap.DelayWithoutLag, 6);
         sim.Tracker.Answered(3.9, 0); // sequence 0: never matched
+    }
+
+    [Fact]
+    public void AnAnswerBeforeTheCastBarEndsIsKept()
+    {
+        // The server registers the cast 0.3s before the client's bar ends; with 50 ms ping its answer comes 250 ms early.
+        var sim = new TrackerSim(rtt: 0.05) { CastAnswerEarly = 0.3 };
+        var cast = sim.Gcd(0, recast: 2.5, cast: 1.5);
+        sim.Gcd(2.5);
+        sim.Advance(4);
+
+        Assert.Equal(1.25, cast.AnsweredAt!.Value, 6);
+        Assert.Equal(0, cast.Response!.Value, 6);
+        Assert.Equal(0.1, cast.Lock!.Value, 6);
+        Assert.Equal(1.35, cast.LockedUntil!.Value, 6); // the lock ran out during the cast
+        Assert.Equal(0, cast.LagEffect!.Value, 6);
+    }
+
+    [Theory]
+    [InlineData(false, 0.15)] // the unmodified game: the lock starts when the answer comes
+    [InlineData(true, 0)] // the lock counted from the use: a 150 ms answer is inside the 600 ms lock
+    public void LagIsHowMuchLongerTheGameKeptTheLock(bool compensated, double lag)
+    {
+        var sim = new TrackerSim(rtt: 0.15) { Compensated = compensated };
+        sim.Gcd(0);
+        sim.OgcdWhenFree();
+        sim.OgcdWhenFree();
+        sim.OgcdWhenFree();
+        Assert.Empty(sim.Tracker.Gaps);
+        sim.Gcd(sim.FreeAt());
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        var weave = gap.Actions[^2];
+        Assert.Equal(0.15, weave.Response!.Value, 6);
+        Assert.Equal(lag, weave.LagEffect!.Value, 6);
+        Assert.True(gap.Lag <= gap.Clipping + 1e-9);
+        if (compensated) {
+            Assert.Equal(0, gap.Lag, 6); // three weaves fit in 2.5s when the ping doesn't add to the locks
+        }
+        else {
+            Assert.True(gap.Lag > 0);
+        }
+    }
+
+    [Fact]
+    public void TheLockIsMeasuredForEveryAction()
+    {
+        var sim = new TrackerSim(rtt: 0.08);
+        var gcd = sim.Gcd(0);
+        var weave = sim.OgcdWhenFree();
+        var cast = sim.Gcd(2.5, cast: 1.5);
+        sim.Advance(5);
+
+        Assert.Equal(0.68, gcd.LockedUntil!.Value, 6);
+        Assert.Equal(weave.Time + 0.68, weave.LockedUntil!.Value, 6);
+        Assert.Equal(2.5 + 1.5 + 0.08 + 0.1, cast.LockedUntil!.Value, 6);
+        Assert.Equal(0.08, gcd.LagEffect!.Value, 6);
+        Assert.Equal(0.08, cast.LagEffect!.Value, 6);
     }
 
     [Fact]

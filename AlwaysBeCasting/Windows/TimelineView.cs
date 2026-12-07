@@ -243,11 +243,21 @@ internal static class TimelineView
             case TimelineKind.CancelledCast:
                 lines.Add("The cast was cancelled (the game gave the GCD back).");
                 break;
-            case TimelineKind.AnimationLock when action is { Lock: null }:
-                lines.Add("The usual lock: no answer from the server was seen.");
+            case TimelineKind.AnimationLock when action is not null:
+                if (action.Lock is null) {
+                    lines.Add("The usual lock: no answer from the server was seen.");
+                }
+                else if (action.LockedUntil is not null && segment.Duration < action.LockOrDefault - 0.0005) {
+                    lines.Add($"The server gave {Ms(action.LockOrDefault)}.");
+                }
+
+                AddAnswer(lines, action);
                 break;
-            case TimelineKind.Lag:
-                lines.Add("The server's answer took this long, so the animation lock ended this much later.");
+            case TimelineKind.Lag when action is not null:
+                lines.Add(action.LockedUntil is not null
+                    ? $"The game kept the lock this much past its {Ms(action.LockOrDefault)}, waiting on the server's answer."
+                    : "The server's answer took this long, so the animation lock ended this much later.");
+                AddAnswer(lines, action);
                 break;
             case TimelineKind.Waiting:
                 lines.Add(timeline.AfterDowntime && segment.End <= timeline.Ready + 1e-6
@@ -273,6 +283,13 @@ internal static class TimelineView
         }
 
         Tooltip($"{title}: {Ms(segment.Duration)}", string.Join("\n", lines));
+    }
+
+    private static void AddAnswer(System.Collections.Generic.List<string> lines, ActionRecord action)
+    {
+        if (GapView.AnswerText(action) is { } answer) {
+            lines.Add(answer + ".");
+        }
     }
 
     /// <summary>When the GCD was ready, and why then.</summary>

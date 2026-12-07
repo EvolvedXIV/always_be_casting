@@ -69,6 +69,9 @@ public sealed class GcdTracker
     /// <summary>A cast that was still going when downtime started, until the game cancels it or not.</summary>
     private Interruption? interrupted;
 
+    /// <summary>The last action used: the animation lock the frames show is its (<see cref="ActionRecord.LockedUntil"/>).</summary>
+    private ActionRecord? locker;
+
     private bool hasFrame;
     private double prevTime;
     private double prevLock;
@@ -121,6 +124,7 @@ public sealed class GcdTracker
             CastTime = Math.Max(0, castTime),
         };
         Remember(sequence, record);
+        locker = record;
 
         // Nothing can be used while casting: an action before the cast's end means the cast was cancelled.
         if (open is { Leading: { CastTime: > 0, Cancelled: false } cast } current
@@ -174,9 +178,13 @@ public sealed class GcdTracker
             return;
         }
 
-        var response = time - origin - record.WaitStart;
-        if (response is >= 0 and <= MaxResponse && record.Response is null) {
-            record.Response = response;
+        // Kept for every action. A cast's answer can come before the client's cast bar ends (the server registers it
+        // a little early): no wait after the cast, then.
+        var at = time - origin;
+        var response = at - record.WaitStart;
+        if (record.AnsweredAt is null && at >= record.Time && response <= MaxResponse) {
+            record.AnsweredAt = at;
+            record.Response = Math.Max(0, response);
             Version++;
         }
 
@@ -281,6 +289,14 @@ public sealed class GcdTracker
 
         if (interrupted is { } stopped && time > stopped.SeenAt + CancelAfterDowntime) {
             interrupted = null;
+        }
+
+        // When the game will let the player act again: as long as the lock lasts, the last action's.
+        if (locker is { } held && animationLock > 0 && time - origin >= held.Time) {
+            var until = time - origin + animationLock;
+            if (held.LockedUntil is not { } known || until > known) {
+                held.LockedUntil = until;
+            }
         }
 
         hasFrame = true;
