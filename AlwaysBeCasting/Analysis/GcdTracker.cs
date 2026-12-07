@@ -1,0 +1,351 @@
+using System;
+using System.Collections.Generic;
+
+namespace AlwaysBeCasting.Analysis;
+
+/// <summary>
+/// Turns what the player does during one fight into the gaps between their GCDs.
+///
+/// Feed it, in time order, the actions the game executed (<see cref="ActionUsed"/>), the server's answers
+/// (<see cref="Answered"/>), cancelled casts, refusals for range, and one <see cref="Frame"/> per framework update with
+/// the animation lock and whether the player can act. Times are seconds on any clock that only moves forward.
+///
+/// A gap closes when the next GCD is used. If that GCD was a cast and the cast is cancelled, the gap is withdrawn
+/// and stays open until the next GCD. A late answer from the server updates the gap it belongs to.
+/// </summary>
+public sealed class GcdTracker
+{
+    /// <summary>The animation lock after a cast as long as the GCD (as XIVAnalysis counts it).</summary>
+    public const double CasterTax = 0.1;
+
+    /// <summary>The recast to assume if the game reported none.</summary>
+    public const double DefaultRecast = 2.5;
+
+    /// <summary>An action used this long or more before a cast's end means that cast was cancelled.</summary>
+    private const double CancelSlack = 0.1;
+
+    /// <summary>How long after a cast's end a cancel is still believed (the signals come a frame or two late).</summary>
+    private const double CancelWindow = 1.0;
+
+    /// <summary>Answers slower than this are not taken as the action's response time.</summary>
+    private const double MaxResponse = 5.0;
+
+    private readonly double origin;
+    private readonly List<GapRecord> gaps = [];
+    private readonly Dictionary<ushort, ActionRecord> bySequence = [];
+    private readonly Queue<ushort> sequenceOrder = new();
+
+    private Chain? open;
+    private Chain? pending;
+    private double lastRecast = DefaultRecast;
+
+    private bool hasFrame;
+    private double prevTime;
+    private double prevLock;
+    private bool prevDowntime;
+
+    /// <param name="origin">The fight's start on the same clock as every time passed in.</param>
+    public GcdTracker(double origin)
+    {
+        this.origin = origin;
+    }
+
+    /// <summary>Changes whenever a gap is added, withdrawn or updated, or the open gap changes.</summary>
+    public int Version { get; private set; }
+
+    /// <summary>Every closed gap, oldest first. Their records may still change (late answers).</summary>
+    public IReadOnlyList<GapRecord> Gaps => gaps;
+
+    /// <summary>GCDs used in the fight, not counting cancelled casts.</summary>
+    public int GcdCount { get; private set; }
+
+    /// <summary>The fight's start on the tracker's clock.</summary>
+    public double Origin => origin;
+
+    /// <summary>The GCD that leads the gap still open, if any.</summary>
+    public ActionRecord? OpenLeading => open?.Leading;
+
+    /// <summary>Records an action the game executed.</summary>
+    /// <param name="recast">For a GCD, the recast the game started (seconds).</param>
+    /// <param name="castTime">The cast time, 0 for an instant action.</param>
+    public ActionRecord ActionUsed(double time, byte kind, uint id, bool gcd, ushort sequence, double recast, double castTime)
+    {
+        // Events come between frames; never before the last one.
+        if (hasFrame && time < prevTime) {
+            time = prevTime;
+        }
+
+        var record = new ActionRecord
+        {
+            Kind = kind,
+            Id = id,
+            Gcd = gcd,
+            Time = time - origin,
+            CastTime = Math.Max(0, castTime),
+        };
+        Remember(sequence, record);
+
+        // Nothing can be used while casting: an action before the cast's end means the cast was cancelled.
+        if (open is { } current && current.Leading.CastTime > 0 && !current.Leading.Cancelled
+            && time < current.LeadingTime + current.Leading.CastTime - CancelSlack) {
+            CastCancelled(time);
+        }
+
+        AccumulateUntil(open, time);
+        AccumulateUntil(pending, time);
+
+        if (!gcd) {
+            if (open is not null) {
+                open.Between.Add(record);
+                open.LastActionTime = time;
+                Version++;
+            }
+
+            return record;
+        }
+
+        GcdCount++;
+        if (recast > 0) {
+            lastRecast = recast;
+        }
+        else {
+            recast = lastRecast;
+        }
+
+        if (open is not null) {
+            var gap = Close(open, record, time);
+            gaps.Add(gap);
+            open.Closed = gap;
+        }
+
+        // A cast can still be cancelled: keep the gap before it until the cast is done.
+        pending = record.CastTime > 0 ? open : null;
+        open = new Chain(record, time, time + Expected(recast, record.CastTime));
+        Version++;
+        return record;
+    }
+
+    /// <summary>The server answered the action with this sequence number.</summary>
+    public void Answered(double time, ushort sequence)
+    {
+        if (sequence == 0 || !bySequence.TryGetValue(sequence, out var record)) {
+            return;
+        }
+
+        var response = time - origin - record.WaitStart;
+        if (response is >= 0 and <= MaxResponse && record.Response is null) {
+            record.Response = response;
+            Version++;
+        }
+
+        // A cast is answered when it completes: it can't be cancelled any more.
+        if (open is not null && ReferenceEquals(open.Leading, record)) {
+            pending = null;
+        }
+    }
+
+    /// <summary>The cast of the last GCD was cancelled: the game gave the GCD back.</summary>
+    public void CastCancelled(double time)
+    {
+        if (open is not { } current) {
+            return;
+        }
+
+        // Only a cast that hasn't completed: the server answers a cast when it completes.
+        var cast = current.Leading;
+        if (cast.CastTime <= 0 || cast.Cancelled || cast.Response is not null
+            || time > current.LeadingTime + cast.CastTime + CancelWindow) {
+            return;
+        }
+
+        cast.Cancelled = true;
+        GcdCount--;
+        Version++;
+
+        if (pending is not { } previous) {
+            // The cancelled cast started the chain: there is no gap before it to reopen.
+            open = null;
+            return;
+        }
+
+        AccumulateUntil(previous, time);
+        if (previous.Closed is { } withdrawn) {
+            gaps.Remove(withdrawn);
+            previous.Closed = null;
+        }
+
+        previous.Between.Add(cast);
+        previous.Flags.AddRange(current.Flags);
+        open = previous;
+        pending = null;
+    }
+
+    /// <summary>The game refused an action, or cancelled a cast, for range or line of sight.</summary>
+    public void RangeRefused(double time, uint messageId)
+    {
+        if (open is null) {
+            return;
+        }
+
+        open.Flags.Add(new RangeFlag { Time = time - origin, MessageId = messageId });
+        Version++;
+    }
+
+    /// <summary>One framework update.</summary>
+    /// <param name="animationLock">Seconds of animation lock left.</param>
+    /// <param name="downtime">The player can't act, or there is nothing to attack.</param>
+    /// <param name="dead">The player is dead: the chain of GCDs starts again after.</param>
+    public void Frame(double time, double animationLock, bool downtime, bool dead)
+    {
+        if (dead) {
+            Reset();
+        }
+
+        if (hasFrame && time > prevTime) {
+            Accumulate(open, time);
+            Accumulate(pending, time);
+        }
+
+        if (pending is not null && open is { } current
+            && time > current.LeadingTime + current.Leading.CastTime + CancelWindow) {
+            pending = null;
+        }
+
+        hasFrame = true;
+        prevTime = time;
+        prevLock = Math.Max(0, animationLock);
+        prevDowntime = downtime;
+    }
+
+    /// <summary>Drops the open gap: the chain of GCDs starts again with the next one (after a death).</summary>
+    public void Reset()
+    {
+        if (open is null && pending is null) {
+            return;
+        }
+
+        open = null;
+        pending = null;
+        Version++;
+    }
+
+    /// <summary>The least time a GCD needs before the next: its recast, or its cast time and caster tax.</summary>
+    public static double Expected(double recast, double castTime) =>
+        Math.Max(recast, castTime > 0 ? castTime + CasterTax : 0);
+
+    private void Remember(ushort sequence, ActionRecord record)
+    {
+        if (sequence == 0) {
+            return;
+        }
+
+        if (!bySequence.ContainsKey(sequence)) {
+            sequenceOrder.Enqueue(sequence);
+        }
+
+        bySequence[sequence] = record;
+        while (sequenceOrder.Count > 128) {
+            bySequence.Remove(sequenceOrder.Dequeue());
+        }
+    }
+
+    private GapRecord Close(Chain chain, ActionRecord trailing, double time)
+    {
+        var between = time - chain.LeadingTime;
+        var expected = chain.Available - chain.LeadingTime;
+        var delay = Math.Max(0, between - expected - chain.Downtime);
+        var actions = new List<ActionRecord>(chain.Between.Count + 2) { chain.Leading };
+        actions.AddRange(chain.Between);
+        actions.Add(trailing);
+
+        return new GapRecord
+        {
+            Time = chain.Leading.Time,
+            Between = between,
+            Expected = expected,
+            Downtime = chain.Downtime,
+            Delay = delay,
+            Clipping = Math.Min(chain.Clipping, delay),
+            LagFrom = chain.LagFrom - origin,
+            Actions = actions,
+            RangeFlags = [.. chain.Flags],
+        };
+    }
+
+    private void AccumulateUntil(Chain? chain, double time)
+    {
+        if (chain is not null && hasFrame && time > prevTime) {
+            Accumulate(chain, time);
+        }
+    }
+
+    /// <summary>
+    /// Adds the time from the chain's last update to <paramref name="until"/>, which lies within the frame that
+    /// started at <see cref="prevTime"/> with <see cref="prevLock"/> and <see cref="prevDowntime"/>.
+    /// </summary>
+    private void Accumulate(Chain? chain, double until)
+    {
+        if (chain is null) {
+            return;
+        }
+
+        var from = Math.Max(prevTime, chain.AccumulatedTo);
+        if (until <= from) {
+            return;
+        }
+
+        // Locked: what was left of the lock at the frame's start, and from an action used within the frame on.
+        var lockEnd = prevTime + prevLock;
+        var actionStart = chain.LastActionTime >= prevTime ? chain.LastActionTime : double.PositiveInfinity;
+
+        var available = chain.Available;
+        if (prevDowntime) {
+            chain.Downtime += Overlap(from, until, available, double.PositiveInfinity);
+        }
+        else {
+            var lockedA = Overlap(from, Math.Min(until, lockEnd), available, double.PositiveInfinity);
+            var lockedB = Overlap(Math.Max(from, Math.Max(actionStart, lockEnd)), until, available, double.PositiveInfinity);
+            chain.Clipping += lockedA + lockedB;
+        }
+
+        // The latest moment the player was free to act, up to the GCD being ready.
+        var freeStart = Math.Max(from, lockEnd);
+        var freeEnd = Math.Min(until, actionStart);
+        if (freeEnd > freeStart && freeStart <= available) {
+            chain.LagFrom = Math.Max(chain.LagFrom, Math.Min(freeEnd, available));
+        }
+
+        chain.AccumulatedTo = until;
+    }
+
+    private static double Overlap(double start, double end, double windowStart, double windowEnd) =>
+        Math.Max(0, Math.Min(end, windowEnd) - Math.Max(start, windowStart));
+
+    /// <summary>The GCDs since the leading one, until the next GCD closes it.</summary>
+    private sealed class Chain(ActionRecord leading, double leadingTime, double available)
+    {
+        public ActionRecord Leading { get; } = leading;
+
+        public double LeadingTime { get; } = leadingTime;
+
+        /// <summary>When the next GCD could be used.</summary>
+        public double Available { get; } = available;
+
+        public List<ActionRecord> Between { get; } = [];
+
+        public List<RangeFlag> Flags { get; } = [];
+
+        public double Downtime { get; set; }
+
+        public double Clipping { get; set; }
+
+        public double LagFrom { get; set; } = leadingTime;
+
+        public double LastActionTime { get; set; } = leadingTime;
+
+        public double AccumulatedTo { get; set; } = leadingTime;
+
+        /// <summary>The gap this chain produced, while it can still be withdrawn.</summary>
+        public GapRecord? Closed { get; set; }
+    }
+}

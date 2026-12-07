@@ -13,6 +13,13 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Compile Include="../AlwaysBeCasting/Analysis/Records.cs" Link="Plugin/Records.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/GcdTracker.cs" Link="Plugin/GcdTracker.cs" />
+        <Compile Include="../AlwaysBeCasting/Configuration/Settings.cs" Link="Plugin/Settings.cs" />
+        <Compile Include="../AlwaysBeCasting/Reports/ReportStore.cs" Link="Plugin/ReportStore.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
         <PackageReference Include="xunit" Version="2.9.2" />
         <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
