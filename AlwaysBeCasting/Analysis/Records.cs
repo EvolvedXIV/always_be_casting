@@ -337,6 +337,28 @@ public sealed class CategoryTotals
     }
 }
 
+/// <summary>Which gaps the report window counts and lists.</summary>
+/// <param name="Margin">A GCD later than this is late (seconds).</param>
+/// <param name="MinLagMs">Only rows with at least this much lag (rounded to the millisecond); 0 lists them all.</param>
+/// <param name="Shown">The weave categories listed.</param>
+/// <param name="HideLagOnly">GCDs late only because of lag don't count as late: not listed, not in the totals.</param>
+public sealed record GapFilter(double Margin, int MinLagMs = 0, CategorySet Shown = CategorySet.All, bool HideLagOnly = false)
+{
+    /// <summary>Late, unless only because of lag and those are hidden.</summary>
+    public bool IsLate(GapRecord gap) => gap.IsMiss(Margin) && !(HideLagOnly && gap.LateOnlyFromLag(Margin));
+
+    /// <summary>A row of the report before the view's filters: late, or flagged out of range.</summary>
+    public bool IsListed(GapRecord gap) => IsLate(gap) || gap.RangeFlags.Count > 0;
+
+    /// <summary>A row shown: listed, in a shown category, with enough lag.</summary>
+    public bool Shows(GapRecord gap) =>
+        IsListed(gap) && Shown.Contains(gap.Category) && Math.Round(gap.Lag * 1000) >= MinLagMs;
+
+    /// <summary>The totals of the late GCDs (whatever the category and lag filters).</summary>
+    public CategoryTotals Totals(IEnumerable<GapRecord> gaps) =>
+        CategoryTotals.Of(HideLagOnly ? gaps.Where(g => !g.LateOnlyFromLag(Margin)) : gaps, Margin);
+}
+
 /// <summary>One fight's results, as saved on disk.</summary>
 public sealed class FightReport
 {
@@ -366,9 +388,6 @@ public sealed class FightReport
 
     /// <summary>Every gap between two GCDs of the fight.</summary>
     public List<GapRecord> Gaps { get; set; } = [];
-
-    [JsonIgnore]
-    public double Clipping => Gaps.Sum(g => g.Clipping);
 
     [JsonIgnore]
     public double Lag => Gaps.Sum(g => g.Lag);

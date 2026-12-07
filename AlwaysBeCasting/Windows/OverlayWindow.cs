@@ -156,13 +156,9 @@ internal sealed class OverlayWindow : Window
         GapView.Actions(last, plugin.Data, 28 * Widgets.Scale * settings.Scale);
         ImGui.SameLine();
         using (ImRaii.Group()) {
-            GapView.Info(last, plugin.Data);
+            GapView.Info(last, plugin.Data, margin);
 
             var details = new List<string> { Categories.Name(last.Category) };
-            if (last.Clipping >= 0.005) {
-                details.Add($"clipping {Widgets.Seconds(last.Clipping)}");
-            }
-
             if (last.Lag >= 0.005) {
                 details.Add($"lag {Widgets.Seconds(last.Lag)}");
             }

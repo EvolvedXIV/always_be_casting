@@ -149,6 +149,45 @@ public class RulesTests
     }
 
     [Fact]
+    public void ReportCanHideGcdsLateOnlyFromLag()
+    {
+        var lagOnly = Lagged(0.12, 0.07); // 50 ms late without its lag: within 100 ms
+        var late = Lagged(0.22, 0.07); // 150 ms late without its lag
+        var flagged = Lagged(0.12, 0.07);
+        flagged.RangeFlags.Add(new RangeFlag { Time = 1, MessageId = 565 });
+        var gaps = new List<GapRecord> { lagOnly, late, flagged };
+
+        var all = new GapFilter(0.1);
+        Assert.True(all.Shows(lagOnly));
+        Assert.Equal(3, all.Totals(gaps).TotalCount);
+
+        var hidden = new GapFilter(0.1, HideLagOnly: true);
+        Assert.False(hidden.IsLate(lagOnly));
+        Assert.False(hidden.Shows(lagOnly));
+        Assert.True(hidden.Shows(late));
+        Assert.True(hidden.Shows(flagged)); // still listed for its out-of-range flag
+        var totals = hidden.Totals(gaps);
+        Assert.Equal(1, totals.TotalCount);
+        Assert.Equal(0.22, totals.TotalTime, 9);
+    }
+
+    [Fact]
+    public void ReportFiltersByLagAndCategory()
+    {
+        var noLag = Gap(delay: 0.3, weaves: 0);
+        var lagged = Lagged(0.3, 0.12);
+        var doubled = Gap(delay: 0.3, weaves: 2);
+
+        Assert.True(new GapFilter(0.05).Shows(noLag));
+        Assert.True(new GapFilter(0.05, MinLagMs: 100).Shows(lagged));
+        Assert.False(new GapFilter(0.05, MinLagMs: 100).Shows(noLag));
+        Assert.False(new GapFilter(0.05, MinLagMs: 150).Shows(lagged));
+        Assert.True(new GapFilter(0.05, Shown: CategorySet.Double).Shows(doubled));
+        Assert.False(new GapFilter(0.05, Shown: CategorySet.Double).Shows(noLag));
+        Assert.False(new GapFilter(0.5).Shows(doubled)); // within a 500 ms margin
+    }
+
+    [Fact]
     public void TotalsCountOnlyMisses()
     {
         var gaps = new List<GapRecord>

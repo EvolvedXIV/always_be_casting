@@ -51,9 +51,13 @@ the game does.
   config folder; `ReportService` does the file work on a background task. The chat summary has a `[Report]` link:
   `IChatGui.AddChatLinkHandler` with one command id per report (ids start at the load time in Unix seconds, so links
   from before a reload never open another report; the last 50 work).
-- **Windows**: report (`ReportWindow`: margin and lag filters with −/+ in 50 ms steps, for that look only, reset when
-  it closes), overlay (`OverlayWindow`, preview while the settings are open), settings, and `/abc debug`
-  (`DebugWindow`, testing builds only, `#if TESTING`).
+- **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings, and
+  `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report's table: Time | Weaving | GCD Delay |
+  Lag | Actions | Total (time between the GCDs) | Info (flag icons only: out of range, cancelled cast, late only
+  because of lag, over weaving, downtime). The user dropped the Clipping column (it matches the delay whenever the GCD
+  was queued behind locks); the delay's tooltip still splits it into locked and not locked. Its filters (`GapFilter`,
+  tested): a margin and a lag minimum (−/+ in 50 ms steps, for that look only, reset when it closes), weave
+  categories, and hiding GCDs late only because of lag (they then leave the summary too).
 - **Overlay options** (the overlay only; the report shows everything): leave GCDs late only because of lag out of the
   counts (and the last late GCD), and lag out of the times (`CategoryTotals.Of`, tested). After a duty ends
   (`IDutyState.DutyCompleted`, after the fight that completed it, or leaving the duty; once per duty) it stays up

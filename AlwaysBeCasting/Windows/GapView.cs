@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using AlwaysBeCasting.Analysis;
@@ -76,11 +78,30 @@ internal static class GapView
         }
     }
 
-    /// <summary>"3.44s between GCDs", and icons for what else happened in the gap.</summary>
-    public static void Info(GapRecord gap, GameData data)
+    /// <summary>"3.44s between GCDs", and the gap's flags below it (the overlay's row).</summary>
+    public static void Info(GapRecord gap, GameData data, double margin)
     {
         ImGui.TextUnformatted($"{Widgets.Seconds(gap.Between)} between GCDs");
+        Flags(gap, data, margin);
+    }
 
+    /// <summary>The time between the two GCDs (the report's Total column).</summary>
+    public static void Total(GapRecord gap)
+    {
+        ImGui.TextUnformatted(Widgets.Seconds(gap.Between));
+        var downtime = gap.Downtime >= 0.005
+            ? $" {Widgets.Seconds(gap.Downtime)} when you couldn't act is left out of the delay."
+            : "";
+        Widgets.Tooltip(
+            $"{Widgets.Seconds(gap.Between)} between the two GCDs; the first one gives {Widgets.Seconds(gap.Expected)}.{downtime}");
+    }
+
+    /// <summary>
+    /// Icons for what else happened in the gap, on one line: out of range, a cancelled cast, late only because of lag,
+    /// over weaving, time you couldn't act. Nothing when there's none.
+    /// </summary>
+    public static void Flags(GapRecord gap, GameData data, double margin)
+    {
         var first = true;
         if (gap.RangeFlags.Count > 0) {
             Flag(ref first, FontAwesomeIcon.RulerHorizontal, ImGuiColors.DalamudOrange,
@@ -92,6 +113,14 @@ internal static class GapView
             Flag(ref first, FontAwesomeIcon.Ban, ImGuiColors.DalamudRed, "A cast was cancelled: its time is in the delay.");
         }
 
+        if (gap.LateOnlyFromLag(margin)) {
+            Flag(ref first, FontAwesomeIcon.Wifi, Widgets.LagColor, LagOnlyText(gap, margin));
+        }
+
+        if (gap.IsOverWoven) {
+            Flag(ref first, FontAwesomeIcon.LayerGroup, Widgets.OverWeavingColor, OverWeavingText(gap));
+        }
+
         if (gap.Downtime >= 0.05) {
             Flag(ref first, FontAwesomeIcon.Clock, ImGuiColors.DalamudGrey,
                 $"{Widgets.Seconds(gap.Downtime)} when you couldn't act (no target, dead, stunned, cutscene, limit break) is left out of the delay.");
@@ -99,29 +128,45 @@ internal static class GapView
     }
 
     /// <summary>
-    /// The GCD delay: orange when late, blue with a mark when late only because of lag, grey when not late (listed
-    /// for an out-of-range flag).
+    /// The GCD delay: orange when late, blue when late only because of lag, grey when not late (listed for an
+    /// out-of-range flag). Hover for how much of it you were locked.
     /// </summary>
     public static void Delay(GapRecord gap, double margin)
     {
+        var text = Widgets.Seconds(gap.Delay);
         if (!gap.IsMiss(margin)) {
-            ImGui.TextDisabled(Widgets.Seconds(gap.Delay));
-            Widgets.Tooltip($"Within the {Widgets.Milliseconds(margin)} margin; listed for its out-of-range flag.");
-            return;
+            ImGui.TextDisabled(text);
+        }
+        else {
+            ImGui.TextColored(gap.LateOnlyFromLag(margin) ? Widgets.LagColor : Widgets.LateColor, text);
         }
 
-        if (!gap.LateOnlyFromLag(margin)) {
-            ImGui.TextColored(Widgets.LateColor, Widgets.Seconds(gap.Delay));
-            return;
+        var tooltip = DelayText(gap, margin);
+        if (tooltip.Length > 0) {
+            Widgets.Tooltip(tooltip);
+        }
+    }
+
+    /// <summary>Why the delay has its colour, and how much of it you were locked (the clipping).</summary>
+    public static string DelayText(GapRecord gap, double margin)
+    {
+        var lines = new List<string>();
+        if (!gap.IsMiss(margin)) {
+            lines.Add($"Within the {Widgets.Milliseconds(margin)} margin; listed for its out-of-range flag.");
+        }
+        else if (gap.LateOnlyFromLag(margin)) {
+            lines.Add(LagOnlyText(gap, margin));
         }
 
-        using (ImRaii.Group()) {
-            ImGui.TextColored(Widgets.LagColor, Widgets.Seconds(gap.Delay));
-            ImGui.SameLine(0, 3 * Widgets.Scale);
-            Widgets.Icon(FontAwesomeIcon.Wifi, Widgets.LagColor);
+        if (gap.Delay >= 0.005) {
+            var free = Math.Max(0, gap.Delay - gap.Clipping);
+            lines.Add(free < 0.005 ? "All of it locked: animation locks and waiting on the server (clipping)."
+                : gap.Clipping < 0.005 ? "None of it locked: the GCD was used late."
+                : $"{Widgets.Seconds(gap.Clipping)} of it locked (animation locks and waiting on the server), " +
+                    $"{Widgets.Seconds(free)} not: the GCD was used late.");
         }
 
-        Widgets.Tooltip(LagOnlyText(gap, margin));
+        return string.Join("\n", lines);
     }
 
     /// <summary>Why a GCD counts as late only because of lag.</summary>
@@ -154,18 +199,6 @@ internal static class GapView
             $"{Widgets.Seconds(gap.Expected)}. {takes} {Widgets.Seconds(gap.WeaveTime)} even with no lag.";
     }
 
-    /// <summary>The time spent in animation locks after the GCD was ready.</summary>
-    public static void Clipping(GapRecord gap)
-    {
-        if (gap.Clipping < 0.005) {
-            ImGui.TextDisabled("-");
-            return;
-        }
-
-        ImGui.TextUnformatted(Widgets.Seconds(gap.Clipping));
-        Widgets.Tooltip("Time after the GCD was ready that you were locked in an animation or waiting on the server.");
-    }
-
     /// <summary>The part of the delay that lag explains.</summary>
     public static void Lag(GapRecord gap)
     {
@@ -175,7 +208,7 @@ internal static class GapView
         }
 
         ImGui.TextUnformatted(Widgets.Seconds(gap.Lag));
-        Widgets.Tooltip("The part of the clipping that the server's answers explain: the time your actions waited on it.");
+        Widgets.Tooltip("The part of the delay your actions spent waiting on the server's answers.");
     }
 
     private static void Flag(ref bool first, FontAwesomeIcon icon, Vector4 color, string tooltip)

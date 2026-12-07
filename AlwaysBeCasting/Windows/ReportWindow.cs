@@ -43,6 +43,9 @@ internal sealed class ReportWindow : Window
     /// <summary>Only gaps with this much lag or more; 0 shows them all. Until the window closes.</summary>
     private int lagFilterMs;
 
+    /// <summary>GCDs late only because of lag don't count as late: not listed, not in the summary.</summary>
+    private bool hideLagOnly;
+
     private bool mostDelayFirst;
 
     public ReportWindow(Plugin plugin) : base((Plugin.IsTestingBuild ? "Always Be Casting (testing build)" : "Always Be Casting") + "###ABCReports")
@@ -224,7 +227,9 @@ internal sealed class ReportWindow : Window
         var settingsMarginMs = plugin.Configuration.Misses.MarginMs(report.Role);
         var marginMs = marginFilterMs ?? settingsMarginMs;
         var margin = marginMs / 1000.0;
-        var totals = CategoryTotals.Of(report.Gaps, margin);
+        var view = new GapFilter(margin, lagFilterMs, filter, hideLagOnly);
+        var totals = view.Totals(report.Gaps);
+        var lagOnlyCount = report.Gaps.Count(g => g.LateOnlyFromLag(margin));
 
         // Title and actions.
         ImGui.TextColored(ImGuiColors.DalamudViolet, string.IsNullOrEmpty(report.Duty) ? "Fight" : report.Duty);
@@ -260,22 +265,24 @@ internal sealed class ReportWindow : Window
         ImGui.Spacing();
         ImGui.TextUnformatted($"Time lost: {Widgets.Seconds(totals.TotalTime)} in {totals.TotalCount} late GCDs");
         ImGui.SameLine();
-        var lagOnly = totals.LagOnlyCount > 0 ? $"; {totals.LagOnlyCount} late only because of lag" : "";
+        var lagOnly = lagOnlyCount == 0 ? ""
+            : hideLagOnly ? $"; {lagOnlyCount} late only because of lag left out"
+            : $"; {lagOnlyCount} late only because of lag";
         ImGui.TextDisabled($"({report.GcdCount} GCDs; late means over {marginMs} ms{lagOnly})");
 
         var parts = Categories.All.Select(c => $"{Categories.ShortName(c)} {Widgets.Seconds(totals.Time(c))} ({totals.Count(c)})");
         ImGui.TextUnformatted(string.Join("   ", parts));
 
         ImGui.TextDisabled(
-            $"Lag in the late GCDs: {Widgets.Seconds(totals.Lag)}.  Clipping in all gaps: {Widgets.Seconds(report.Clipping)}.  " +
-            $"Downtime left out: {Widgets.Seconds(report.Downtime)}.  Out of range: {report.RangeFlagCount}.");
+            $"Lag in the late GCDs: {Widgets.Seconds(totals.Lag)}.  Downtime left out: {Widgets.Seconds(report.Downtime)}.  " +
+            $"Out of range: {report.RangeFlagCount}.");
 
         // Filters and order.
         ImGui.Spacing();
         DrawFilters(report, marginMs, settingsMarginMs);
 
-        var listed = report.Gaps.Where(g => g.IsListed(margin)).ToList();
-        var rows = listed.Where(g => filter.Contains(g.Category) && Math.Round(g.Lag * 1000) >= lagFilterMs);
+        var listed = report.Gaps.Where(view.IsListed).ToList();
+        var rows = listed.Where(view.Shows);
         rows = mostDelayFirst ? rows.OrderByDescending(g => g.Delay) : rows.OrderBy(g => g.Time);
         var shown = rows.ToList();
         if (shown.Count < listed.Count) {
@@ -287,6 +294,9 @@ internal sealed class ReportWindow : Window
 
     private void DrawFilters(FightReport report, int marginMs, int settingsMarginMs)
     {
+        var gap = 20 * Widgets.Scale;
+
+        // The margin, and whether GCDs late only because of lag count.
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Late over");
         ImGui.SameLine();
@@ -301,37 +311,51 @@ internal sealed class ReportWindow : Window
             $"Which GCDs count as late in this report. The settings say {settingsMarginMs} ms for " +
             $"{Categories.Name(report.Role).ToLowerInvariant()}; this changes only what you see here, until the window closes.");
 
-        ImGui.SameLine(0, 20 * Widgets.Scale);
+        ImGui.SameLine(0, gap);
+        ImGui.Checkbox("Hide GCDs late only because of lag", ref hideLagOnly);
+        Widgets.HelpMarker(
+            "A GCD is late only because of lag when its delay without the lag is within the margin on the left. " +
+            "Hidden, they don't count as late: they leave the table and the time lost above.");
+
+        // Lag and order.
+        ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Show gaps with");
         ImGui.SameLine();
         Widgets.StepField("lag", ref lagFilterMs, 0, MaxFilterMs, FilterStepMs);
         ImGui.SameLine();
         ImGui.TextUnformatted("ms+ lag");
 
+        ImGui.SameLine(0, gap);
+        ImGui.SetNextItemWidth(170 * Widgets.Scale);
+        var order = mostDelayFirst ? 1 : 0;
+        if (ImGui.Combo("##order", ref order, ["In fight order", "Most delay first"])) {
+            mostDelayFirst = order == 1;
+        }
+
         if (marginMs != settingsMarginMs || lagFilterMs != 0) {
-            ImGui.SameLine(0, 12 * Widgets.Scale);
+            ImGui.SameLine(0, gap);
             if (ImGuiComponents.IconButton(FontAwesomeIcon.Undo)) {
                 marginFilterMs = null;
                 lagFilterMs = 0;
             }
 
-            Widgets.Tooltip($"Back to {settingsMarginMs} ms from the settings and every gap.");
+            Widgets.Tooltip($"Back to the margin from the settings ({settingsMarginMs} ms) and gaps with any lag.");
         }
 
+        // Weave categories.
+        var first = true;
         foreach (var category in Categories.All) {
+            if (!first) {
+                ImGui.SameLine();
+            }
+
+            first = false;
             var on = filter.Contains(category);
             if (ImGui.Checkbox($"{Categories.ShortName(category)}##filter", ref on)) {
                 filter = on ? filter | Categories.ToSet(category) : filter & ~Categories.ToSet(category);
             }
 
             Widgets.Tooltip(Categories.Description(category));
-            ImGui.SameLine();
-        }
-
-        ImGui.SetNextItemWidth(170 * Widgets.Scale);
-        var order = mostDelayFirst ? 1 : 0;
-        if (ImGui.Combo("##order", ref order, ["In fight order", "Most delay first"])) {
-            mostDelayFirst = order == 1;
         }
     }
 
@@ -354,11 +378,11 @@ internal sealed class ReportWindow : Window
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("Time", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
         ImGui.TableSetupColumn("Weaving", ImGuiTableColumnFlags.WidthFixed, 85 * scale, 0);
-        ImGui.TableSetupColumn("GCD Delay", ImGuiTableColumnFlags.WidthFixed, 75 * scale, 0);
-        ImGui.TableSetupColumn("Clipping", ImGuiTableColumnFlags.WidthFixed, 60 * scale, 0);
+        ImGui.TableSetupColumn("GCD Delay", ImGuiTableColumnFlags.WidthFixed, 70 * scale, 0);
         ImGui.TableSetupColumn("Lag", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
         ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthStretch, 1, 0);
-        ImGui.TableSetupColumn("Info", ImGuiTableColumnFlags.WidthFixed, 170 * scale, 0);
+        ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
+        ImGui.TableSetupColumn("Info", ImGuiTableColumnFlags.WidthFixed, 95 * scale, 0);
         ImGui.TableHeadersRow();
 
         var iconSize = 30 * scale;
@@ -375,16 +399,16 @@ internal sealed class ReportWindow : Window
             GapView.Delay(gap, margin);
 
             ImGui.TableNextColumn();
-            GapView.Clipping(gap);
-
-            ImGui.TableNextColumn();
             GapView.Lag(gap);
 
             ImGui.TableNextColumn();
             GapView.Actions(gap, plugin.Data, iconSize);
 
             ImGui.TableNextColumn();
-            GapView.Info(gap, plugin.Data);
+            GapView.Total(gap);
+
+            ImGui.TableNextColumn();
+            GapView.Flags(gap, plugin.Data, margin);
         }
     }
 }

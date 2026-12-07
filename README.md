@@ -6,9 +6,11 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV th
 your GCDs in duties ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in the
-  fight, how it was woven, the GCD delay, the clipping, the lag, the GCDs and the oGCDs woven between them (drawn small
-  and raised), and the time between the two GCDs. Summary per weave category, filter and sort. Try another margin, or
-  show only gaps with some lag, right in the report (− and + change them by 50 ms) without touching the settings.
+  fight, how it was woven, the GCD delay, the lag, the GCDs and the oGCDs woven between them (drawn small and raised),
+  the total time between the two GCDs, and flags for out of range, a cancelled cast, late only because of lag and over
+  weaving. Summary per weave category, filter and sort. Try another margin, show only gaps with some lag, or hide the
+  GCDs late only because of lag, right in the report (− and + change the numbers by 50 ms) without touching the
+  settings.
 - **Weave categories**: *Pure* (two GCDs with nothing between), *single*, *double* and *multi* (three or more) weaves,
   and **over weaving**: more oGCDs than fit before the next GCD even with no lag. That is worked out from the GCD's real
   cast and each action's animation lock, so a double weave after a Swiftcast or Lightspeed is fine, and one after a
