@@ -123,7 +123,7 @@ internal sealed class ConfigWindow : Window
             changed |= Widgets.SliderInt("Stay up as a summary", ref o.SummarySeconds, 0, OverlaySettings.MaxSummarySeconds, "%d s");
             Widgets.HelpMarker(
                 "When a duty is completed, or you leave it, the overlay stays up this long with the last fight's " +
-                "numbers and a button to its report. 0 turns it off.");
+                "numbers and a button to its report (in the duty, the button is there between fights). 0 turns it off.");
 
             Widgets.SectionHeader("Look");
             changed |= ImGui.Checkbox("Lock in place (clicks go through it)", ref o.Locked);

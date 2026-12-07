@@ -14,8 +14,9 @@ namespace AlwaysBeCasting.Windows;
 
 /// <summary>
 /// The live overlay: the last late GCD, drawn like a row of the report, and counters per weave category for the
-/// fight in progress (between pulls, the last fight's). Shown in duties, and for a while after one as a summary with a
-/// button to the last fight's report; while the settings are open, a preview.
+/// fight in progress (between pulls, the last fight's). Shown in duties, and for a while after one as a summary. Between
+/// fights, once the duty has a report, a button opens the last one (the user: to open it quickly between pulls); while
+/// the settings are open, a preview.
 /// </summary>
 internal sealed class OverlayWindow : Window
 {
@@ -56,6 +57,13 @@ internal sealed class OverlayWindow : Window
         return Math.Max(0, Settings.SummarySeconds - (DateTime.UtcNow - ended).TotalSeconds);
     }
 
+    /// <summary>
+    /// The Report button: between fights once the duty has a report, and in the summary after it. Hidden during a pull,
+    /// so a locked overlay lets clicks through then.
+    /// </summary>
+    private bool ShowsReportButton(LiveView live) =>
+        live.ReportId is not null && !live.Fighting && (live.InDuty || SummaryLeft(live) > 0);
+
     public override bool DrawConditions()
     {
         if (!Settings.Enabled) {
@@ -76,7 +84,7 @@ internal sealed class OverlayWindow : Window
         // Locked, clicks go through it; but the summary's button must take a click.
         var live = plugin.Recorder.Live;
         var locked = Settings.Locked && !plugin.SettingsOpen;
-        var clickable = live.ReportId is not null && SummaryLeft(live) > 0;
+        var clickable = ShowsReportButton(live);
         var flags = BaseFlags;
         if (locked) {
             flags |= ImGuiWindowFlags.NoMove | (clickable ? ImGuiWindowFlags.None : ImGuiWindowFlags.NoInputs);
@@ -111,21 +119,21 @@ internal sealed class OverlayWindow : Window
 
         DrawCounters(CategoryTotals.Of(gaps, margin, settings.IgnoreLagInCounts, settings.IgnoreLagInTimes), settings);
 
-        if (summaryLeft > 0 && live.ReportId is { } reportId) {
+        if (!previewing && ShowsReportButton(live) && live.ReportId is { } reportId) {
             if (ImGui.Button("Report")) {
                 plugin.OpenReport(reportId);
             }
 
             ImGui.SameLine();
-            ImGui.TextDisabled($"Last fight. Closes in {Math.Ceiling(summaryLeft):0}s.");
+            ImGui.TextDisabled(summaryLeft > 0 ? $"Last fight. Closes in {Math.Ceiling(summaryLeft):0}s." : "Last fight");
         }
-        else if (previewing && settings.SummarySeconds > 0) {
+        else if (previewing) {
             if (ImGui.Button("Report")) {
                 plugin.OpenReports();
             }
 
             ImGui.SameLine();
-            ImGui.TextDisabled($"After a duty, for {settings.SummarySeconds}s.");
+            ImGui.TextDisabled("Between fights in a duty, and after it.");
         }
 
         if (plugin.SettingsOpen && !settings.Locked) {

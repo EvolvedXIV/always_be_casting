@@ -174,7 +174,9 @@ the game does.
 - **Overlay options** (the overlay only; the report shows everything): leave GCDs late only because of lag out of the
   counts (and the last late GCD), and lag out of the times (`CategoryTotals.Of`, tested). After a duty ends
   (`IDutyState.DutyCompleted`, after the fight that completed it, or leaving the duty; once per duty) it stays up
-  `SummarySeconds` (30) with the last fight's numbers and a Report button, clickable even when locked.
+  `SummarySeconds` (30) with the last fight's numbers and a Report button, clickable even when locked. The button is
+  also there between fights in the duty once one made a report (the user: to open it quickly between pulls;
+  `OverlayWindow.ShowsReportButton`), not during a pull, so a locked overlay still lets clicks through then.
 
 Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is 0.1 s after a hardcast (Fall Malefic)
 and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);

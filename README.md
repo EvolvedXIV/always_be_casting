@@ -28,8 +28,8 @@ your GCDs in duties and against training dummies ("always be casting").
   because of lag*. The overlay can leave those out of its counts and lag out of its times; the report always shows
   everything.
 - **A live overlay** with your last late GCD and counters (time lost and how many) per weave category. Choose which
-  counters show; move, lock, resize. When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last
-  fight, with a button to its report.
+  counters show; move, lock, resize. Between fights in a duty it has a **Report** button to the last fight's report.
+  When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last fight, with the same button.
 - **Downtime isn't measured**: time when no enemy can be targeted, you're dead or stunned, in a cutscene, or in a
   limit break. Waiting before it (the GCD was ready, and none came before it) and after it (more than half a second to
   target and start a GCD) is. Actions the game refused because the target was out of range or line of sight, and casts
