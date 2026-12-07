@@ -44,6 +44,11 @@ internal readonly record struct GameSnapshot
     /// <summary>A training dummy the player targets, or that is in combat: outside duties, its fights are recorded.</summary>
     public bool DummyFight { get; init; }
 
+    /// <summary>The enemy with the most HP among those fighting (the boss, or the biggest in a pull), and that HP.</summary>
+    public string? MainEnemy { get; init; }
+
+    public uint MainEnemyMaxHp { get; init; }
+
     public bool LimitBreak { get; init; }
 
     /// <summary>
@@ -88,8 +93,7 @@ internal sealed unsafe class GameReader(GameData data)
 
     private double lastScan = double.NegativeInfinity;
     private double lastUptimeScan = double.NegativeInfinity;
-    private int enemiesInCombat;
-    private bool dummyFight;
+    private EnemyScan enemies;
     private bool cantAct;
     private float lastCastElapsed;
     private double limitBreakSince = double.NaN;
@@ -107,9 +111,9 @@ internal sealed unsafe class GameReader(GameData data)
 
         if (time - lastScan >= ScanInterval) {
             lastScan = time;
-            (enemiesInCombat, dummyFight) = inCombat ? CountEnemiesInCombat() : (0, false);
+            enemies = inCombat ? ScanEnemies() : default;
             cantAct = player is not null && player.StatusList.Any(s => s.StatusId != 0 && data.IsLockingStatus(s.StatusId));
-            if ((enemiesInCombat > 0 || !inCombat) && !cantAct) {
+            if ((enemies.Count > 0 || !inCombat) && !cantAct) {
                 lastUptimeScan = time;
             }
         }
@@ -130,8 +134,10 @@ internal sealed unsafe class GameReader(GameData data)
             Cutscene = condition[ConditionFlag.OccupiedInCutSceneEvent] || condition[ConditionFlag.WatchingCutscene]
                 || condition[ConditionFlag.WatchingCutscene78],
             BetweenAreas = condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51],
-            EnemiesInCombat = enemiesInCombat,
-            DummyFight = dummyFight,
+            EnemiesInCombat = enemies.Count,
+            DummyFight = enemies.Dummy,
+            MainEnemy = enemies.Main,
+            MainEnemyMaxHp = enemies.MainMaxHp,
             UptimeScanAt = lastUptimeScan,
         };
 
@@ -184,31 +190,41 @@ internal sealed unsafe class GameReader(GameData data)
     /// while it is on their enmity list (seen in game by the user: attacking one puts it there and the player in
     /// combat, until it is reset from its menu), or has the in-combat flag.
     /// </summary>
-    private static (int Count, bool Dummy) CountEnemiesInCombat()
+    private static EnemyScan ScanEnemies()
     {
         ReadEnmityList();
         var count = 0;
         var dummy = false;
+        IBattleNpc? main = null;
         foreach (var obj in Service.ObjectTable) {
             if (obj is not IBattleNpc npc || !npc.IsTargetable || npc.IsDead) {
                 continue;
             }
 
             var fighting = (npc.StatusFlags & StatusFlags.InCombat) != 0;
+            bool counts;
             if (GameData.DummyNameIds.Contains(npc.NameId)) {
-                if (fighting || Haters.Contains(npc.EntityId)) {
-                    count++;
-                    dummy = true;
-                }
+                counts = fighting || Haters.Contains(npc.EntityId);
+                dummy |= counts;
             }
-            else if (npc.BattleNpcKind is BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart
-                && fighting && (npc.StatusFlags & StatusFlags.Hostile) != 0) {
+            else {
+                counts = npc.BattleNpcKind is BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart
+                    && fighting && (npc.StatusFlags & StatusFlags.Hostile) != 0;
+            }
+
+            if (counts) {
                 count++;
+                if (main is null || npc.MaxHp > main.MaxHp) {
+                    main = npc;
+                }
             }
         }
 
-        return (count, dummy);
+        return new EnemyScan(count, dummy, main?.Name.TextValue, main?.MaxHp ?? 0);
     }
+
+    /// <summary>What a scan of the enemies found.</summary>
+    private readonly record struct EnemyScan(int Count, bool Dummy, string? Main, uint MainMaxHp);
 
     /// <summary>The enemies on the player's enmity list (<see cref="UIState.Hater"/>), into <see cref="Haters"/>.</summary>
     private static void ReadEnmityList()

@@ -42,7 +42,7 @@ public sealed class ReportStoreTests : IDisposable
         }
 
         var keep = store.Recent[^1].Report.Id; // the oldest
-        Assert.True(store.Save(keep));
+        Assert.True(store.SaveRun(keep));
         Assert.Equal(19, store.Recent.Count);
 
         for (var i = 20; i < 30; i++) {
@@ -74,10 +74,12 @@ public sealed class ReportStoreTests : IDisposable
         report.Gaps[0].Actions[1].ServerCancelledAt = 12.95;
         report.Gaps[0].Actions[1].CancelCause = CancelCause.Knockback;
         report.DebugLog = ["0:12.000  USE Glare III", "0:12.050  ANSWER Glare III"];
+        report.RunId = "20261207-100000-abcdef";
+        report.Enemy = "Scathach";
         report.Gaps[0].RangeFlags.Add(new RangeFlag { Time = 13, MessageId = 565 });
         store.Add(report);
         store.Add(Report(4));
-        store.Save(report.Id);
+        store.SaveRun(report.RunKey);
 
         var reloaded = new ReportStore(root);
         reloaded.Load();
@@ -106,7 +108,15 @@ public sealed class ReportStoreTests : IDisposable
         Assert.Equal(PressKind.None, gap.Actions[1].Press);
         Assert.Equal(CancelCause.Knockback, gap.Actions[1].CancelCause);
         Assert.Equal(CancelCause.None, gap.Actions[0].CancelCause);
-        Assert.Equal(["0:12.000  USE Glare III", "0:12.050  ANSWER Glare III"], saved.DebugLog!);
+        Assert.Equal("20261207-100000-abcdef", saved.RunId);
+        Assert.Equal("Scathach", saved.Enemy);
+
+        // The log is in a file of its own, read when asked for.
+        Assert.Null(saved.DebugLog);
+        Assert.True(saved.HasDebugLog);
+        Assert.Equal(["0:12.000  USE Glare III", "0:12.050  ANSWER Glare III"], reloaded.ReadLog(saved.Id)!);
+        Assert.False(reloaded.Recent[0].Report.HasDebugLog);
+        Assert.Null(reloaded.ReadLog(reloaded.Recent[0].Report.Id));
     }
 
     [Fact]
@@ -158,7 +168,7 @@ public sealed class ReportStoreTests : IDisposable
         var b = Report(2);
         store.Add(a);
         store.Add(b);
-        store.Save(a.Id);
+        store.SaveRun(a.Id);
 
         Assert.True(store.Delete(a.Id));
         Assert.True(store.Delete(b.Id));
@@ -166,6 +176,72 @@ public sealed class ReportStoreTests : IDisposable
         Assert.Empty(store.Recent);
         Assert.Empty(store.Saved);
         Assert.Empty(Directory.GetFiles(root, "*.json", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void KeepsTheLastTwentyRunsWithAllTheirFights()
+    {
+        var store = new ReportStore(root);
+        for (var run = 0; run < 25; run++) {
+            for (var fight = 0; fight < 3; fight++) {
+                var report = Report(run * 10 + fight, $"run{run:D2}");
+                report.DebugLog = run == 0 ? ["0:00.000  FIGHT STARTED"] : null;
+                store.Add(report);
+            }
+        }
+
+        Assert.Equal(ReportStore.RecentLimit, store.RecentRuns.Count);
+        Assert.Equal(3 * ReportStore.RecentLimit, store.Recent.Count);
+        Assert.Equal("run24", store.RecentRuns[0].Key);
+        Assert.Equal("run05", store.RecentRuns[^1].Key);
+        Assert.Equal(3 * ReportStore.RecentLimit, Directory.GetFiles(Path.Combine(root, "recent"), "*.json").Length);
+        Assert.Empty(Directory.GetFiles(Path.Combine(root, "recent"), "*.log")); // run 0's went with it
+    }
+
+    [Fact]
+    public void GroupsRunsNewestFirstAndTheirFightsOldestFirst()
+    {
+        var store = new ReportStore(root);
+        store.Add(Report(1, "a"));
+        store.Add(Report(2)); // from before runs: alone
+        store.Add(Report(3, "a"));
+        store.Add(Report(4, "b"));
+
+        var runs = store.RecentRuns;
+        Assert.Equal(3, runs.Count);
+        Assert.Equal("b", runs[0].Key);
+        Assert.Equal("a", runs[1].Key);
+        Assert.Equal([1, 3], runs[1].Fights.Select(f => f.Report.GcdCount));
+        Assert.Equal(runs[2].First.Id, runs[2].Key);
+        Assert.Equal(120, runs[1].FightTime, 9);
+    }
+
+    [Fact]
+    public void ASavedRunKeepsItsNewFights()
+    {
+        var store = new ReportStore(root);
+        var first = Report(1, "a");
+        first.DebugLog = ["0:00.000  FIGHT STARTED"];
+        store.Add(first);
+        store.Add(Report(2, "b"));
+        Assert.True(store.SaveRun("a"));
+        Assert.False(store.SaveRun("a"));
+        Assert.True(File.Exists(Path.Combine(root, "saved", first.Id + ".log")));
+        Assert.Equal(["0:00.000  FIGHT STARTED"], store.ReadLog(first.Id)!);
+
+        // The duty goes on after it was saved.
+        var later = Report(3, "a");
+        store.Add(later);
+        var run = Assert.Single(store.SavedRuns);
+        Assert.Equal(2, run.Fights.Count);
+        Assert.True(run.Saved);
+        Assert.True(File.Exists(Path.Combine(root, "saved", later.Id + ".json")));
+        Assert.Equal("b", Assert.Single(store.RecentRuns).Key);
+
+        Assert.True(store.DeleteRun("a"));
+        Assert.Empty(store.Saved);
+        Assert.Empty(Directory.GetFiles(Path.Combine(root, "saved")));
+        Assert.Single(store.Recent);
     }
 
     [Fact]
@@ -193,8 +269,9 @@ public sealed class ReportStoreTests : IDisposable
         Assert.Throws<ArgumentException>(() => store.Add(new FightReport { Id = "../escape" }));
     }
 
-    private static FightReport Report(int index) => new()
+    private static FightReport Report(int index, string? runId = null) => new()
     {
+        RunId = runId,
         Id = FightReport.NewId(new DateTime(2026, 12, 7, 10, 0, 0, DateTimeKind.Utc).AddMinutes(index)),
         StartedUtc = new DateTime(2026, 12, 7, 10, 0, 0, DateTimeKind.Utc).AddMinutes(index),
         Duration = 60,

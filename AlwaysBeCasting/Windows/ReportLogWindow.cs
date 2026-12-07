@@ -32,7 +32,10 @@ internal sealed class ReportLogWindow : Window
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
-    /// <summary>Shows a report's log; <paramref name="lines"/> is read again each frame (a fight still going grows).</summary>
+    /// <summary>
+    /// Shows a report's log; <paramref name="lines"/> is read again each frame (a fight still going grows), and gives
+    /// null while the log is read from its file.
+    /// </summary>
     public void Show(string reportTitle, Func<IReadOnlyList<string>?> lines)
     {
         title = reportTitle;
@@ -43,7 +46,12 @@ internal sealed class ReportLogWindow : Window
 
     public override void Draw()
     {
-        var lines = source() ?? [];
+        if (source() is not { } lines) {
+            ImGui.TextColored(ImGuiColors.DalamudViolet, title);
+            ImGui.TextDisabled("Loading the log...");
+            return;
+        }
+
         if (lines.Count != sourceCount || filter != shownFilter) {
             var matching = filter.Length == 0 ? lines
                 : lines.Where(l => l.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();

@@ -529,6 +529,23 @@ public sealed class CategoryTotals
 
         return totals;
     }
+
+    /// <summary>Several fights' totals added up (a duty run's, each fight at its own role's margin).</summary>
+    public static CategoryTotals Sum(IEnumerable<CategoryTotals> parts)
+    {
+        var sum = new CategoryTotals();
+        foreach (var part in parts) {
+            for (var i = 0; i < sum.counts.Length; i++) {
+                sum.counts[i] += part.counts[i];
+                sum.times[i] += part.times[i];
+            }
+
+            sum.Lag += part.Lag;
+            sum.LagOnlyCount += part.LagOnlyCount;
+        }
+
+        return sum;
+    }
 }
 
 /// <summary>Which gaps the report window counts and lists.</summary>
@@ -574,6 +591,22 @@ public sealed class FightReport
 
     public string Duty { get; set; } = "";
 
+    /// <summary>
+    /// The duty run the fight was part of: the fights from one entry into a duty, or at training dummies in one place,
+    /// share it (<see cref="DutyRuns"/>). Null in reports from before 0.1.3.0: such a fight is a run of its own.
+    /// </summary>
+    public string? RunId { get; set; }
+
+    /// <summary>The run's key: <see cref="RunId"/>, or the fight's own id when it has none.</summary>
+    [JsonIgnore]
+    public string RunKey => string.IsNullOrEmpty(RunId) ? Id : RunId;
+
+    /// <summary>
+    /// The enemy with the most HP the player fought (the boss, or the biggest in a pull), to tell the fights of a duty
+    /// apart; empty in reports from before 0.1.3.0.
+    /// </summary>
+    public string Enemy { get; set; } = "";
+
     public uint TerritoryId { get; set; }
 
     public uint JobId { get; set; }
@@ -598,9 +631,14 @@ public sealed class FightReport
 
     /// <summary>
     /// What the plugin saw during the fight, one line per event at its time in the fight (testing builds only; the
-    /// report's Debug log button shows it).
+    /// report's Debug log button shows it). Not in the report's file: the store writes it to a file of its own, read
+    /// only when wanted (<see cref="HasDebugLog"/>).
     /// </summary>
+    [JsonIgnore]
     public List<string>? DebugLog { get; set; }
+
+    /// <summary>The store has the fight's debug log in a file of its own.</summary>
+    public bool HasDebugLog { get; set; }
 
     [JsonIgnore]
     public double Lag => Gaps.Sum(g => g.Lag);

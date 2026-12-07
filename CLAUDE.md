@@ -118,12 +118,21 @@ the game does.
   per fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count). Dummy fights
   (the user wants to test on them): a battle NPC named BNpcName 541 "striking dummy" or 13078 "timeworn striking
   dummy" (`GameData.DummyNameIds`, checked in the sheet), targetable and alive, on the player's enmity list
-  (`UIState.Hater`) or with the `InCombat` flag, starts one outside a duty; it lasts while the player is in combat and
-  counts as an enemy, so no downtime while it's there. Seen in game by the user: attacking a dummy puts the player in
-  combat and the dummy on the enmity list, until the dummy is reset from its right-click menu, which ends the combat,
-  and so the fight (a pause without a reset is delay). Its report is named "Striking dummy (place)".
-- **Reports** (`Reports/`): `ReportStore` (tested) keeps `recent/` (20) and `saved/` JSON files under the plugin's
-  config folder; `ReportService` does the file work on a background task. The chat summary has a `[Report]` link:
+  (`UIState.Hater`) or with the `InCombat` flag, starts one outside a duty; it counts as an enemy, so no downtime while
+  it's there. Seen in game by the user: attacking a dummy puts the player in combat and the dummy on the enmity list,
+  until the dummy is reset from its right-click menu, which ends the combat. So a dummy fight also ends 10 s after the
+  player's last action (`FightRecorder.DummyIdleSeconds`, the user's choice; its length ends at that action), and the
+  next action starts another. Its report is named "Striking dummy (place)".
+  Each fight's `Enemy` is the counted enemy with the most max HP seen (`GameReader`'s scan), to tell a duty's fights
+  apart.
+- **Reports** (`Reports/`), grouped by duty run (the user: a dungeon or an alliance raid made so many reports that they
+  pushed the others out, and were hard to follow). A run (`FightReport.RunId`, given by `DutyRuns`, tested) is every
+  fight from entering a duty to leaving it (wipes included; between areas, as on a duty's floors, doesn't end it), or
+  the dummy fights in one place until the player goes elsewhere; a report from before 0.1.3.0 is a run of its own
+  (`RunKey`). `ReportStore` (tested) keeps the fights of the last 20 runs in `recent/` and saved runs in `saved/`
+  under the plugin's config folder, one JSON file per fight, its debug log beside it (`<id>.log`, read only when asked
+  for, so twenty duties of logs aren't held in memory); a new fight of a saved run is saved. `ReportRun.Group` makes the
+  list's entries. `ReportService` does the file work on a background task. The chat summary has a `[Report]` link:
   `IChatGui.AddChatLinkHandler` with one command id per report (ids start at the load time in Unix seconds, so links
   from before a reload never open another report; the last 50 work).
 - **Debug logs** (testing builds only): `EventText` writes each event as a line with names (USE, ANSWER, CAST STARTED,
@@ -134,7 +143,11 @@ the game does.
   `ReportLogWindow` (a filter, copy to clipboard; the live fight's so far). The user found the old window's raw ids
   of no use.
 - **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings, and
-  `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report's table, in the user's order: Time |
+  `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report list, the user's design: a run per
+  entry on two lines (the duty's name; then date, jobs and time lost, drawn on the draw list over a `Selectable`), a
+  run with several fights opening to them (number, enemy, time lost) and to its overview (`DrawRun`: the fights' totals
+  added up, `CategoryTotals.Sum`, each at its role's margin, and a table of the fights). Save works on the whole run
+  ("Save duty"); Delete on a fight or a run. The report's table, in the user's order: Time |
   GCD Delay | Lag | Info (flag icons only: out of range, cancelled cast, late only because of lag, over weaving, idle
   before or slow after downtime) | Total (time between the GCDs) | Actions | Buffs (status icons of what changed the
   row's GCDs: casts made instant or shorter, haste; the user's examples: Lightspeed, Swiftcast, Presence of Mind);
@@ -168,7 +181,8 @@ and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Light
 gaps cut by downtime and casts the downtime cancels.
 
 Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): from 0.1.3.0, fights
-against a training dummy (the enmity list read, the dummy's `NameId`),
+against a training dummy (the enmity list read, the dummy's `NameId`, the end after 10 s without an action), the
+grouping into duty runs (whether the duty flags hold across a duty's areas), the fights' enemy names, the new list,
 the knockback, draw-in and interrupt effect types on the player, a stun cancelling a cast, the Stun icon in the corner,
 and the size of reports with their logs; from before: which range message ids arrive through
 `IChatGui.LogMessage`, which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`, the chat link, and the
