@@ -64,22 +64,16 @@ internal static class GapView
                 ImGui.TextUnformatted(info.Name);
                 var kind = action.Cancelled ? "Cast cancelled" : action.Gcd ? "GCD" : "oGCD";
                 ImGui.TextDisabled($"{kind}, {Widgets.Clock(action.Time)} (+{Widgets.Seconds(action.Time - gap.Time)})");
-                // The lock from the server's answer: 0.1s after a hardcast, 0.6s for most instant actions.
-                var animationLock = action.Lock is { } known
-                    ? Widgets.Seconds(known)
-                    : Widgets.Seconds(action.LockOrDefault) + " (usual; no answer)";
-                if (action.Cancelled) {
-                    ImGui.TextDisabled($"{Widgets.Seconds(action.CastTime)} cast, cancelled");
-                }
-                else if (action.CastTime > 0) {
-                    ImGui.TextDisabled($"{Widgets.Seconds(action.CastTime)} cast, then {animationLock} animation lock");
-                }
-                else {
-                    ImGui.TextDisabled($"Instant: {animationLock} animation lock");
+                if (action.CastTime > 0) {
+                    ImGui.TextDisabled($"Cast {Widgets.Seconds(action.CastTime)}");
                 }
 
                 if (action.Response is { } response) {
-                    ImGui.TextDisabled($"Server answered in {Widgets.Milliseconds(response)}; the lock ran from then");
+                    ImGui.TextDisabled($"Server answered in {Widgets.Milliseconds(response)}");
+                }
+
+                if (action.Lock is { } animationLock && !action.Cancelled) {
+                    ImGui.TextDisabled($"Animation lock {Widgets.Seconds(animationLock)}");
                 }
             }
 
