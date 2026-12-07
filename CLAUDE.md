@@ -187,17 +187,17 @@ Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is
 and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);
 gaps cut by downtime and casts the downtime cancels.
 
-Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): from 0.1.3.0, fights
-against a training dummy (the enmity list read, the dummy's `NameId`, the end after 10 s without an action), the
-grouping into duty runs (whether the duty flags hold across a duty's areas), the fights' enemy names, the new list,
-the knockback, draw-in and interrupt effect types on the player, a stun cancelling a cast, the Stun icon in the corner,
-and the size of reports with their logs; from 0.1.3.1: whether "Target is not in range." (565/566) arrives through
-`IChatGui.LogMessage` during or just after the refused press; from before: which `BoundByDuty` flags a duty sets,
-`IDutyState.DutyCompleted`, the chat link, and the report's timeline (0.1.2.0: the row drawn across the table, its
-tooltips, the clickable rows), and from 0.1.2.0: answers before the cast bar ends (a forum claim; the likely reason hardcasts showed no answer), the lock measured from
-frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the Buffs column, and
-every optional hook: the presses (queue, area targeting), the server's cast start message for the player, whether
-ActorControlSelf goes through `HandleActorControlPacket` and its args (the debug log prints them), the refused and
-cancelled actions in the report.
+Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): from 0.1.3.0, fights against
+a training dummy (the enmity list read, the dummy's `NameId`, the end after 10 s without an action), the grouping into
+duty runs (whether the duty flags hold across a duty's areas), the fights' enemy names, the new list, the knockback,
+draw-in and interrupt effect types on the player, a stun cancelling a cast, the Stun icon in the corner, and the size of
+reports with their logs; from 0.1.3.1: whether "Target is not in range." (565/566) arrives through `IChatGui.LogMessage`
+during or just after the refused press; from before: which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`,
+the chat link, and the report's timeline (0.1.2.0: the row drawn across the table, its tooltips, the clickable rows),
+and from 0.1.2.0: answers before the cast bar ends (a forum claim; the likely reason hardcasts showed no answer), the
+lock measured from frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the
+Buffs column, and every optional hook: the presses (queue, area targeting), the server's cast start message for the
+player, whether ActorControlSelf goes through `HandleActorControlPacket` and its args (the debug log prints them), the
+refused and cancelled actions in the report.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.
