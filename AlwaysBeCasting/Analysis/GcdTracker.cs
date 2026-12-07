@@ -21,10 +21,10 @@ public sealed class GcdTracker
     /// <summary>The recast to assume if the game reported none.</summary>
     public const double DefaultRecast = 2.5;
 
-    /// <summary>An action used this long or more before a cast's end means that cast was cancelled.</summary>
+    /// <summary>A cancel (or an action) this long or more before a cast's end means that cast was cancelled.</summary>
     private const double CancelSlack = 0.1;
 
-    /// <summary>How long after a cast's end a cancel is still believed (the signals come a frame or two late).</summary>
+    /// <summary>How long after a cast's end the gap before it is kept, in case its answer is late.</summary>
     private const double CancelWindow = 1.0;
 
     /// <summary>Answers slower than this are not taken as the action's response time.</summary>
@@ -151,10 +151,11 @@ public sealed class GcdTracker
             return;
         }
 
-        // Only a cast that hasn't completed: the server answers a cast when it completes.
+        // Only a cast still in progress: the server answers a cast when it completes, and a cast can't be cancelled
+        // in its last moments (a signal then is a late frame, not a cancel).
         var cast = current.Leading;
         if (cast.CastTime <= 0 || cast.Cancelled || cast.Response is not null
-            || time > current.LeadingTime + cast.CastTime + CancelWindow) {
+            || time >= current.LeadingTime + cast.CastTime - CancelSlack) {
             return;
         }
 

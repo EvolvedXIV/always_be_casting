@@ -1,0 +1,64 @@
+#if TESTING
+using System.Globalization;
+using System.Numerics;
+using System.Text;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
+using Dalamud.Interface.Windowing;
+
+namespace AlwaysBeCasting.Windows;
+
+/// <summary>
+/// Testing builds only: what the game reports each frame, and every event the hooks saw (actions, the server's
+/// answers, log messages), to check the plugin's readings in game. "Copy to clipboard" for bug reports.
+/// </summary>
+internal sealed class DebugWindow : Window
+{
+    private readonly Plugin plugin;
+
+    public DebugWindow(Plugin plugin) : base("Always Be Casting debug###ABCDebug")
+    {
+        this.plugin = plugin;
+        Size = new Vector2(760, 560);
+        SizeCondition = ImGuiCond.FirstUseEver;
+    }
+
+    public override void Draw()
+    {
+        var text = State();
+        if (ImGui.Button("Copy to clipboard")) {
+            var all = new StringBuilder(text).AppendLine();
+            foreach (var line in plugin.Recorder.Log.Lines) {
+                all.AppendLine(line);
+            }
+
+            ImGui.SetClipboardText(all.ToString());
+        }
+
+        ImGui.TextUnformatted(text);
+        ImGui.Separator();
+        ImGui.TextDisabled("Newest first. Times are seconds on the plugin's clock.");
+        using var child = ImRaii.Child("##log", Vector2.Zero, true);
+        if (child) {
+            foreach (var line in plugin.Recorder.Log.Lines) {
+                ImGui.TextUnformatted(line);
+            }
+        }
+    }
+
+    private string State()
+    {
+        var s = plugin.Recorder.Snapshot;
+        var live = plugin.Recorder.Live;
+        return string.Create(CultureInfo.InvariantCulture,
+            $"""
+            Time {s.Time:0.000}  territory {s.TerritoryId}  job {s.ClassJobId}  entity {s.EntityId:X}
+            In duty {s.InDuty}  in combat {s.InCombat}  PvP {s.PvP}  fight {(live.Fighting ? "running" : "none")}  gaps {live.Gaps.Count}  GCDs {live.GcdCount}
+            Downtime: {s.Downtime} (dead {s.Dead}, can't act {s.CantAct}, cutscene {s.Cutscene}, between areas {s.BetweenAreas}, limit break {s.LimitBreak}, enemies in combat {s.EnemiesInCombat})
+            Animation lock {s.AnimationLock:0.000}
+            GCD recast {(s.GcdActive ? "active" : "idle")}  action {s.GcdActionId}  {s.GcdElapsed:0.000}/{s.GcdTotal:0.000}
+            Cast {(s.Casting ? "casting" : "-")}  action {s.CastActionId}  {s.CastElapsed:0.000}/{s.CastTotal:0.000}  (character casting {s.PlayerCasting})
+            """);
+    }
+}
+#endif

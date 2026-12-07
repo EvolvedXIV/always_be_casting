@@ -256,6 +256,21 @@ public class GcdTrackerTests
     }
 
     [Fact]
+    public void CancelSignalAtTheCastsEndIsIgnored()
+    {
+        // A long frame at the end of a cast looks like the cast stopping early; it had completed.
+        var sim = new TrackerSim(rtt: 0.5);
+        sim.Gcd(0, id: 1);
+        sim.Gcd(2.5, cast: 2.0, id: 2);
+        sim.Advance(4.45);
+        sim.Tracker.CastCancelled(4.45);
+
+        Assert.Single(sim.Tracker.Gaps);
+        Assert.False(sim.Tracker.Gaps[0].Actions[1].Cancelled);
+        Assert.Equal(2, sim.Tracker.GcdCount);
+    }
+
+    [Fact]
     public void CancelledFirstCastStartsNoChain()
     {
         var sim = new TrackerSim();
