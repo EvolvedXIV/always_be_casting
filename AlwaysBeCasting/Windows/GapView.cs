@@ -28,56 +28,70 @@ internal static class GapView
     public static void Actions(GapRecord gap, GameData data, float size)
     {
         var small = size * 0.72f;
-        var raise = size * 0.3f;
         var spacing = 3 * Widgets.Scale;
-        var height = size + raise;
         var width = gap.Actions.Sum(a => a.Gcd ? size : small) + spacing * (gap.Actions.Count - 1);
 
         var start = ImGui.GetCursorScreenPos();
-        ImGui.Dummy(new Vector2(width, height));
+        ImGui.Dummy(new Vector2(width, ActionsHeight(size)));
         var drawList = ImGui.GetWindowDrawList();
 
         var x = start.X;
         foreach (var action in gap.Actions) {
             var side = action.Gcd ? size : small;
-            var min = new Vector2(x, action.Gcd ? start.Y + raise : start.Y);
+            var min = new Vector2(x, action.Gcd ? start.Y + Raise(size) : start.Y);
             var max = min + new Vector2(side, side);
-            var info = data.Action(action.Kind, action.Id);
-
-            if (info.Icon != 0) {
-                var wrap = Service.TextureProvider.GetFromGameIcon(new GameIconLookup(info.Icon)).GetWrapOrEmpty();
-                var tint = ImGui.GetColorU32(action.Cancelled ? CancelledTint : Vector4.One);
-                drawList.AddImage(wrap.Handle, min, max, Vector2.Zero, Vector2.One, tint);
-            }
-            else {
-                drawList.AddRectFilled(min, max, ImGui.GetColorU32(MissingIcon));
-            }
-
-            if (action.Cancelled) {
-                var red = ImGui.GetColorU32(ImGuiColors.DalamudRed);
-                drawList.AddLine(min, max, red, 2 * Widgets.Scale);
-                drawList.AddLine(new Vector2(min.X, max.Y), new Vector2(max.X, min.Y), red, 2 * Widgets.Scale);
-            }
-
+            ActionIcon(drawList, action, data, min, max);
             if (ImGui.IsMouseHoveringRect(min, max)) {
-                using var tooltip = ImRaii.Tooltip();
-                ImGui.TextUnformatted(info.Name);
-                var kind = action.Cancelled ? "Cast cancelled" : action.Gcd ? "GCD" : "oGCD";
-                ImGui.TextDisabled($"{kind}, {Widgets.Clock(action.Time)} (+{Widgets.Seconds(action.Time - gap.Time)})");
-                if (action.CastTime > 0) {
-                    ImGui.TextDisabled($"Cast {Widgets.Seconds(action.CastTime)}");
-                }
-
-                if (action.Response is { } response) {
-                    ImGui.TextDisabled($"Server answered in {Widgets.Milliseconds(response)}");
-                }
-
-                if (action.Lock is { } animationLock && !action.Cancelled) {
-                    ImGui.TextDisabled($"Animation lock {Widgets.Seconds(animationLock)}");
-                }
+                ActionTooltip(gap, action, data);
             }
 
             x += side + spacing;
+        }
+    }
+
+    /// <summary>The height <see cref="Actions"/> takes for icons of <paramref name="size"/>.</summary>
+    public static float ActionsHeight(float size) => size + Raise(size);
+
+    /// <summary>How much higher the oGCDs are drawn than the GCDs.</summary>
+    private static float Raise(float size) => size * 0.3f;
+
+    /// <summary>An action's icon; a cancelled cast's faded and crossed out.</summary>
+    public static void ActionIcon(ImDrawListPtr drawList, ActionRecord action, GameData data, Vector2 min, Vector2 max)
+    {
+        var info = data.Action(action.Kind, action.Id);
+        if (info.Icon != 0) {
+            var wrap = Service.TextureProvider.GetFromGameIcon(new GameIconLookup(info.Icon)).GetWrapOrEmpty();
+            var tint = ImGui.GetColorU32(action.Cancelled ? CancelledTint : Vector4.One);
+            drawList.AddImage(wrap.Handle, min, max, Vector2.Zero, Vector2.One, tint);
+        }
+        else {
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(MissingIcon));
+        }
+
+        if (action.Cancelled) {
+            var red = ImGui.GetColorU32(ImGuiColors.DalamudRed);
+            drawList.AddLine(min, max, red, 2 * Widgets.Scale);
+            drawList.AddLine(new Vector2(min.X, max.Y), new Vector2(max.X, min.Y), red, 2 * Widgets.Scale);
+        }
+    }
+
+    /// <summary>An action's name and timing: when, its cast, the server's answer and the animation lock.</summary>
+    public static void ActionTooltip(GapRecord gap, ActionRecord action, GameData data)
+    {
+        using var tooltip = ImRaii.Tooltip();
+        ImGui.TextUnformatted(data.Action(action.Kind, action.Id).Name);
+        var kind = action.Cancelled ? "Cast cancelled" : action.Gcd ? "GCD" : "oGCD";
+        ImGui.TextDisabled($"{kind}, {Widgets.Clock(action.Time)} (+{Widgets.Seconds(action.Time - gap.Time)})");
+        if (action.CastTime > 0) {
+            ImGui.TextDisabled($"Cast {Widgets.Seconds(action.CastTime)}");
+        }
+
+        if (action.Response is { } response) {
+            ImGui.TextDisabled($"Server answered in {Widgets.Milliseconds(response)}");
+        }
+
+        if (action.Lock is { } animationLock && !action.Cancelled) {
+            ImGui.TextDisabled($"Animation lock {Widgets.Seconds(animationLock)}");
         }
     }
 

@@ -145,6 +145,12 @@ public sealed class ActionRecord
     /// <summary>For a GCD, the recast it started (seconds).</summary>
     public double? Recast { get; set; }
 
+    /// <summary>
+    /// For a cancelled cast: when it was seen to stop, in seconds from the fight's start (reports from before 0.1.2.0
+    /// don't have it).
+    /// </summary>
+    public double? CancelledAt { get; set; }
+
     /// <summary>When the action started waiting on the server: its use, or the end of its cast.</summary>
     [JsonIgnore]
     public double WaitStart => Time + CastTime;

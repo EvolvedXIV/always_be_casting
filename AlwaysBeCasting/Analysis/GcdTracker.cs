@@ -212,7 +212,7 @@ public sealed class GcdTracker
             return;
         }
 
-        MarkCancelled(cast);
+        MarkCancelled(cast, time);
 
         if (pending is not { } previous) {
             // The cancelled cast started the chain: there is no gap before it to reopen.
@@ -370,7 +370,7 @@ public sealed class GcdTracker
             return;
         }
 
-        MarkCancelled(cast);
+        MarkCancelled(cast, time);
         if (stopped.CutGap is { } cutGap) {
             gaps.Remove(cutGap);
         }
@@ -387,9 +387,10 @@ public sealed class GcdTracker
         Cut(previous, stopped.Since);
     }
 
-    private void MarkCancelled(ActionRecord cast)
+    private void MarkCancelled(ActionRecord cast, double time)
     {
         cast.Cancelled = true;
+        cast.CancelledAt = Math.Max(cast.Time, time - origin);
         GcdCount--;
         if (cast.Recast is { } recast) {
             CountRecast(recast, -1);

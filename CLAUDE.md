@@ -49,7 +49,14 @@ the game does.
     oGCD's animation lock (`ActionRecord.Lock`, from the server's answer; 0.6 s, 0.1 s after a cast, until it answers)
     is longer than its recast (`GapRecord.WeaveTime` > `Expected`);
   - a cast GCD that is cancelled withdraws its gap and the gap before it stays open; an action during a cast, or a
-    cancel signal before the cast's last 0.1 s, means cancelled; death resets the chain.
+    cancel signal before the cast's last 0.1 s, means cancelled (`ActionRecord.CancelledAt`, from 0.1.2.0); death
+    resets the chain;
+  - `Timeline` (tested) lays a gap out for the report's timeline, in seconds from its start: each action's cast, then
+    its animation lock (`LockOrDefault`), then its lag (`Response`), cut short by the next action's use (the game
+    starts the lock when the answer arrives, so lag pushes its end; the user's drawing had lock then lag). The time
+    between actions is waiting until the GCD is ready (`Expected`), delay after it (when the gap is late), and before
+    downtime, too late for the last GCD's cast (`CastNeeded`). A cancelled cast runs until `CancelledAt` (older reports:
+    until the next action). The GCD delay is the stretch from the GCD ready to the next GCD.
 - **Reading the game** (`Game/`): `ActionHooks` hooks `ActionManager.UseActionLocation` (every executed action,
   queued ones included; reads the GCD recast group 57, cast fields and `LastUsedActionSequence` after the original)
   and `ActionEffectHandler.Receive` (the player's answers). `GameReader` reads the lock, GCD recast and cast each frame,
@@ -69,6 +76,17 @@ the game does.
   (`WeaveTime` − `Expected`) and slow. The header: job, level, GCD recast (the most common). Its filters (`GapFilter`,
   tested): a margin and a lag minimum (−/+ in 50 ms steps, for that look only, reset when it closes), weave
   categories, and hiding GCDs late only because of lag (they then leave the summary too).
+- **The report's timeline** (the user's design: icons over brackets, the bar, times under it, hover for durations):
+  each row is a `Selectable` across the columns (`SpanAllColumns | AllowItemOverlap`, drawn under the cells; the arrow
+  and time are drawn on the draw list), and clicking it opens a row under it. ImGui tables can't span columns, so the
+  timeline is drawn from the first cell across the row: the right edge is the last cell's (`TableSetColumnIndex`),
+  and the cell's clip rectangle, read from `ImDrawListPtr.CmdHeader.ClipRect` (its height is the scrolling rows' under
+  the frozen header), is widened to the row. `TimelineLayout` places everything without ImGui (icons a row up when they
+  would overlap, ms labels in two rows by importance, the rest left out, a legend of what's shown); `TimelineView`
+  draws it and the tooltips. To check a layout change, draw `TimelineLayout`'s output as SVG in a scratch console app
+  and screenshot it with Playwright (that's how it was designed). Colours (`TimelinePalette`): the dataviz skill's dark
+  palette, checked with its validator as a set where every pair can touch: cast blue, animation lock teal, lag amber,
+  delay red (the user's orange lag failed next to red), waiting grey; "couldn't act" ends hatched grey.
 - **Overlay options** (the overlay only; the report shows everything): leave GCDs late only because of lag out of the
   counts (and the last late GCD), and lag out of the times (`CategoryTotals.Of`, tested). After a duty ends
   (`IDutyState.DutyCompleted`, after the fight that completed it, or leaving the duty; once per duty) it stays up
@@ -79,6 +97,7 @@ and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Light
 gaps cut by downtime and casts the downtime cancels.
 
 Not yet seen in game (check with `/abc debug` in a testing build): which range message ids arrive through
-`IChatGui.LogMessage`, which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`, and the chat link.
+`IChatGui.LogMessage`, which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`, the chat link, and the
+report's timeline (0.1.2.0: the row drawn across the table, its tooltips, the clickable rows).
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

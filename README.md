@@ -11,7 +11,9 @@ your GCDs in duties ("always be casting").
   before or slow after downtime. The header has your job, level and GCD recast. Summary per weave category, filter
   and sort. Try another margin, show only gaps with some lag, or hide the
   GCDs late only because of lag, right in the report (− and + change the numbers by 50 ms) without touching the
-  settings.
+  settings. **Click a row for its timeline**, opened under it: each action's icon over its stretch, then a bar with
+  its cast, animation lock and lag in order, the wait for the GCD, the moment the GCD was ready and the delay after
+  it, with the times in milliseconds. Hover any part to see how long it took.
 - **Weave categories**: *Pure* (two GCDs with nothing between), *single*, *double* and *multi* (three or more) weaves,
   and **over weaving**: more oGCDs than fit before the next GCD even with no lag. That is worked out from the GCD's real
   cast and each action's animation lock, so a double weave after a Swiftcast or Lightspeed is fine, and one after a
@@ -55,6 +57,11 @@ anyway). The report splits each delay into lag, over weaving and slow (the rest:
 
 **Over weaving**: the first GCD's cast and the animation locks of it and every oGCD after it (as the server gave them;
 0.6s, or 0.1s after a cast, until it answers) take longer than the first GCD's recast.
+
+**The timeline** draws each action's animation lock from the end of its cast (from its use if it's instant) and its
+lag right after: the game starts the lock when the server's answer arrives, so the lock ends that much later. Time
+with nothing going on is *waiting for the GCD* until it's ready and *delay* after; everything from the GCD ready line
+to the next GCD is the GCD delay, edged in red.
 
 ## Installing
 
