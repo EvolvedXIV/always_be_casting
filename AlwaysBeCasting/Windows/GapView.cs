@@ -75,53 +75,116 @@ internal static class GapView
         }
     }
 
-    /// <summary>An action's name and timing: when, its cast, the server's answer and the animation lock.</summary>
+    /// <summary>
+    /// An action's name, then everything seen of it from the press on (<see cref="ActionTrace"/>), each moment to the
+    /// millisecond. "Server answered" is the round trip of the request sent at the use, never the cast.
+    /// </summary>
     public static void ActionTooltip(GapRecord gap, ActionRecord action, GameData data)
     {
         using var tooltip = ImRaii.Tooltip();
         ImGui.TextUnformatted(data.Action(action.Kind, action.Id).Name);
-        var kind = action.Cancelled ? "Cast cancelled" : action.Gcd ? "GCD" : "oGCD";
+        var kind = action.RejectedAt is not null ? "Refused by the server" : action.Cancelled ? "Cast cancelled"
+            : action.Gcd ? "GCD" : "oGCD";
         ImGui.TextDisabled($"{kind}, {Widgets.ClockMs(action.Time)} (+{Widgets.Seconds(action.Time - gap.Time)})");
-        if (action.CastTime > 0) {
-            ImGui.TextDisabled($"Cast {Widgets.Seconds(action.CastTime)}");
-        }
-
         if (AnswerText(action) is { } answer) {
-            ImGui.TextDisabled(answer);
+            ImGui.TextUnformatted(answer);
         }
 
-        if (action.Lock is { } animationLock && !action.Cancelled) {
-            ImGui.TextDisabled($"Animation lock {Widgets.Seconds(animationLock)}");
+        ImGui.Spacing();
+        using (var table = ImRaii.Table("##trace", 2, ImGuiTableFlags.SizingFixedFit)) {
+            if (table) {
+                foreach (var moment in ActionTrace.Of(action)) {
+                    if (TraceText(action, moment) is not { } text) {
+                        continue;
+                    }
+
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    ImGui.TextDisabled(Widgets.ClockMs(moment.Time));
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(text);
+                }
+            }
+        }
+
+        // Reports from before 0.1.2.0 kept only how long after its end a cast was answered.
+        if (action is { CastTime: > 0, AnsweredAt: null, Response: { } response, Cancelled: false }) {
+            ImGui.TextDisabled($"The cast's result came {Ms(response)} after the cast bar ended.");
         }
     }
 
     /// <summary>
-    /// When the server answered: "Server answered in 45 ms" (from the use); for a cast also how that compares with the
-    /// end of its cast bar. Null for a cancelled cast.
+    /// The round trip of the request the game sent when the action was used: "Server answered in 45 ms". For an
+    /// instant action the reply is its result; for a cast, the server's message that the cast started. Null for a
+    /// cancelled cast with no such message, and for a cast whose start message wasn't seen but whose result was (the
+    /// trace shows it).
     /// </summary>
     public static string? AnswerText(ActionRecord action)
     {
-        if (action.Cancelled) {
+        if (action.RejectedAt is not null) {
+            return action.RoundTrip is { } refused ? $"Refused by the server, {Ms(refused)} after the use" : "Refused by the server";
+        }
+
+        if (action.RoundTrip is { } roundTrip) {
+            return $"Server answered in {Ms(roundTrip)}";
+        }
+
+        if (action.Cancelled || (action.CastTime > 0 && (action.AnsweredAt is not null || action.Response is not null))) {
             return null;
         }
 
-        if (action.AnsweredAt is not { } answered) {
-            // Reports from before 0.1.2.0 kept only the wait after the use or the cast.
-            return action.Response is not { } response ? "No answer from the server was seen"
-                : action.CastTime > 0 ? $"Server answered {Widgets.Milliseconds(response)} after the cast ended"
-                : $"Server answered in {Widgets.Milliseconds(response)}";
-        }
-
-        var text = $"Server answered in {Widgets.Milliseconds(answered - action.Time)}";
-        if (action.CastTime <= 0) {
-            return text;
-        }
-
-        var afterCast = answered - action.WaitStart;
-        return afterCast >= 0
-            ? $"{text}, {Widgets.Milliseconds(afterCast)} after the cast ended"
-            : $"{text}, {Widgets.Milliseconds(-afterCast)} before the cast bar ended";
+        return "No answer from the server was seen";
     }
+
+    /// <summary>One line of the trace, or null when the line before already says it.</summary>
+    private static string? TraceText(ActionRecord action, TraceEvent moment)
+    {
+        var sinceUse = moment.Time - action.Time;
+        switch (moment.Kind) {
+            case TraceKind.Pressed:
+                var wait = action.Time - moment.Time;
+                return action.Press switch
+                {
+                    PressKind.Queued => $"Pressed: waited {Ms(wait)} in the queue",
+                    PressKind.Placed => $"Pressed, then placed {Widgets.Seconds(wait)} later",
+                    _ => wait >= 0.0005 ? $"Pressed: used {Ms(wait)} later" : null,
+                };
+            case TraceKind.Used:
+                var pressedNow = action is { Press: PressKind.Direct, PressedAt: { } pressed } && action.Time - pressed < 0.0005;
+                var used = pressedNow ? "Pressed and used" : "Used";
+                return action.CastTime > 0
+                    ? $"{used}: the {Widgets.Seconds(action.CastTime)} cast starts, the request goes to the server"
+                    : $"{used}: the request goes to the server";
+            case TraceKind.CastConfirmed:
+                return $"The server replied that the cast started ({Ms(sinceUse)} round trip)";
+            case TraceKind.Answered:
+                var lockText = action.Lock is { } animationLock ? $", animation lock {Ms(animationLock)}" : "";
+                if (action.CastTime <= 0) {
+                    return $"The server answered ({Ms(sinceUse)} round trip){lockText}";
+                }
+
+                var afterCast = moment.Time - action.WaitStart;
+                return (afterCast >= 0
+                    ? $"The cast's result came, {Ms(afterCast)} after the cast bar ended"
+                    : $"The cast's result came, {Ms(-afterCast)} before the cast bar ended") + lockText;
+            case TraceKind.CastEnded:
+                return "The cast bar ended";
+            case TraceKind.Cancelled:
+                return "The cast was cancelled";
+            case TraceKind.ServerCancelled:
+                return "The server cancelled the cast";
+            case TraceKind.Rejected:
+                return $"The server refused it ({Ms(sinceUse)} after the use): it didn't happen";
+            case TraceKind.Unlocked:
+                return action.LagEffect is { } lag && lag >= 0.0005
+                    ? $"Free to act: the lock ran {Ms(lag)} past its {Ms(action.LockOrDefault)}, waiting on the server"
+                    : $"Free to act, after the {Ms(action.LockOrDefault)} lock";
+            default:
+                return null;
+        }
+    }
+
+    private static string Ms(double seconds) => Widgets.Milliseconds(seconds);
 
     /// <summary>
     /// The statuses that changed the cast or recast of the row's GCDs (Swiftcast, Lightspeed, Presence of Mind...), as
@@ -232,6 +295,11 @@ internal static class GapView
 
         if (gap.HasCancelledCast) {
             Flag(ref first, FontAwesomeIcon.Ban, ImGuiColors.DalamudRed, "A cast was cancelled: its time is in the delay.");
+        }
+
+        if (gap.HasRefusedAction) {
+            Flag(ref first, FontAwesomeIcon.Undo, ImGuiColors.DalamudRed,
+                "The server refused an action: it didn't happen, and the game took it back.");
         }
 
         if (gap.LateOnlyFromLag(margin)) {

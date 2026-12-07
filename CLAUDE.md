@@ -21,7 +21,10 @@ The user wants it 100% transparent: it must never change anything sent to or rec
 the game does.
 
 - Hooks only observe: call the original with the same arguments, return its result unchanged, then copy what is
-  needed. No packet hooks.
+  needed. Nothing on the network itself (no hooks on sending or receiving packets): only the game's own handlers of
+  messages it has already received (`ActionEffectHandler.Receive`, `PacketDispatcher`'s), read after they ran.
+- A hook's delegate must hand every argument back exactly: where ClientStructs' delegate has a plain `bool` argument,
+  declare one with a `byte` (as for `HandleActorControlPacket`).
 - Never write to game memory (no assignments to ClientStructs fields), never call `PreventOriginal()`.
 - Chat output is local only (`IChatGui.Print`).
 
@@ -50,7 +53,18 @@ the game does.
     0.1.2.0 have no `LockedUntil` and use the response time;
   - every answer is kept (`AnsweredAt`), a cast's even when it comes before the cast bar ends (the server registers
     casts a little early; before 0.1.2.0 those were dropped, so hardcasts had no "Server answered" line, which the user
-    noticed); `Response` is the wait from the use or the cast's end, 0 when the answer came before;
+    noticed); `Response` is the wait from the use or the cast's end, 0 when the answer came before. Answers are matched
+    by sequence number, or by action id when theirs is 0 or unknown (the last action with that id still waiting);
+  - "Server answered" (`ActionRecord.RoundTrip`) is the round trip of the request sent at the use, never the cast (the
+    user's rule): an instant action's result, a cast's start message from the server (`CastConfirmedAt`); a refusal
+    counts as the reply. The user expects every action to have one ("unless I lost internet connection"); refusals and
+    cancelled casts are shown as such, so "No answer from the server was seen" should only mean a real loss or a bug;
+  - the server can refuse an action (`RejectedAt`; it didn't happen, the game rolls it back): a refused GCD is
+    withdrawn like a cancelled cast (the gap before it is kept for every GCD until its answer, `pending`), a refused
+    oGCD is no weave. The server's cancel of a cast (`ServerCancelledAt`) withdraws it even after its bar ended;
+  - `ActionTrace` (tested) lists an action's moments in time order for the tooltip: pressed (`PressedAt`, `Press`:
+    at once, from the queue, or placed), used (the request goes to the server), cast start confirmed, result, cast bar
+    end, cancelled or refused, free to act (`LockedUntil`, not before the cast bar ends);
   - late when the delay > the role's margin (`Configuration/Settings.cs`); *late only because of lag* when
     delay − lag ≤ the margin (the user's choice: lag is part of the delay, not taken out first);
   - weave category by oGCD count (3+ is Multi), or Over weaving when the leading GCD's cast plus its own and every
@@ -64,14 +78,29 @@ the game does.
     rest; nothing after a cast whose lock ended before its cast bar), in older reports the lock then the response time,
     cut short by the next action's use (the user's drawing had lock then lag). The time between actions is waiting
     until the GCD is ready (`Expected`), delay after it (when the gap is late), and before downtime, too late for the
-    last GCD's cast (`CastNeeded`). A cancelled cast runs until `CancelledAt` (older reports: until the next action).
-    The GCD delay is the stretch from the GCD ready to the next GCD.
+    last GCD's cast (`CastNeeded`). A cancelled cast runs until `CancelledAt` (older reports: until the next action);
+    a refused action (`Refused`, drawn like it) until the player could act again. The GCD delay is the stretch from the
+    GCD ready to the next GCD.
 - **Reading the game** (`Game/`): `ActionHooks` hooks `ActionManager.UseActionLocation` (every executed action,
   queued ones included; reads the GCD recast group 57, cast fields, `LastUsedActionSequence` and the player's
-  statuses after the original) and `ActionEffectHandler.Receive` (the player's answers). The statuses kept are those
-  that change a cast or recast (`TimingBuffs`, tested; ids checked against the Status sheet by name and description:
-  the Action sheet's `StatusGainSelf` is 0 for these actions); `FightRecorder` keeps on each GCD those that changed it
-  (`TimingBuffs.Of`: haste always, a cast buff when the cast was cut to 70% or less of the Action sheet's).
+  statuses after the original) and `ActionEffectHandler.Receive` (the player's answers, and the game's lock after).
+  Optional hooks (the plugin works without them; each is created in its own try/catch):
+  - `ActionManager.UseAction`: the press. The `UseActionLocation` inside a call is a direct press; mode `Queue` is the
+    game using the queued action, whose press is the one that put it in the queue (`QueuedActionType`/`Id` after the
+    call; pressed again while it waits, the first press counts); an area-targeted action's press is the one that set
+    `AreaTargetingActionId` (read before and after the call, the only read before an original). Stale presses are
+    dropped each frame (`ActionHooks.Frame`) and after 5 s;
+  - `PacketDispatcher.HandleActorCastPacket`: the server's message that the player's cast started (XivAlexander
+    handles it for the player's own casts), the cast's round trip;
+  - `PacketDispatcher.HandleActorControlPacket`: 0x2BC (ActorControlSelf, the action refused: arg 3 the action, arg 6
+    the request's sequence, sometimes 0) and 0x0F (ActorControl, a cast cancelled: arg 3), from xivres'
+    `network.h` (used by XivAlexander). Hooked with the plugin's own delegate, its last argument (a bool in
+    ClientStructs' delegate) a byte, so it goes back to the game unchanged whatever the marshalling.
+
+  The statuses kept are those that change a cast or recast (`TimingBuffs`, tested; ids checked against the Status sheet
+  by name and description: the Action sheet's `StatusGainSelf` is 0 for these actions); `FightRecorder` keeps on each
+  GCD those that changed it (`TimingBuffs.Of`: haste always, a cast buff when the cast was cut to 70% or less of the
+  Action sheet's).
   `GameReader` reads the lock, GCD recast and cast each frame, and downtime: dead, statuses with
   `LockActions`/`LockControl`, cutscene, between areas, limit break, no targetable hostile enemy in combat.
   `IChatGui.LogMessage` gives the range messages (ids in `GameData.RangeMessageIds`). `FightRecorder` runs a tracker
@@ -86,7 +115,8 @@ the game does.
   before or slow after downtime) | Total (time between the GCDs) | Actions | Buffs (status icons of what changed the
   row's GCDs: casts made instant or shorter, haste; the user's examples: Lightspeed, Swiftcast, Presence of Mind);
   no column for the weave category (the user wants only over weaving flagged; the others are filters). An action's
-  tooltip gives its time to the millisecond (`Widgets.ClockMs`) and the server's answer (`GapView.AnswerText`). The
+  tooltip (also on the timeline's icons) gives "Server answered in X ms" (`GapView.AnswerText`), then the action's
+  trace, each moment to the millisecond (`Widgets.ClockMs`). The Info column flags a refused action (undo icon). The
   user dropped the Clipping column and doesn't want the time locked called clipping (the base lock is part of
   weaving); the delay's tooltip splits it into lag, over weaving (`WeaveTime` − `Expected`) and slow. The header: job,
   level, GCD recast (the most common). Its filters (`GapFilter`, tested): a margin and a lag minimum (−/+ in 50 ms
@@ -117,6 +147,9 @@ Not yet seen in game (check with `/abc debug` in a testing build): which range m
 `IChatGui.LogMessage`, which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`, the chat link, and the
 report's timeline (0.1.2.0: the row drawn across the table, its tooltips, the clickable rows), and from 0.1.2.0:
 answers before the cast bar ends (a forum claim; the likely reason hardcasts showed no answer), the lock measured from
-frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the Buffs column.
+frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the Buffs column, and
+every optional hook: the presses (queue, area targeting), the server's cast start message for the player, whether
+ActorControlSelf goes through `HandleActorControlPacket` and its args (the debug log prints them), the refused and
+cancelled actions in the report.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

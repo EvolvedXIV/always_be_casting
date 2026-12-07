@@ -27,6 +27,9 @@ public enum TimelineKind : byte
 
     /// <summary>Free to act with the GCD ready, but too late for its cast to finish before the player couldn't act.</summary>
     NoTimeToCast,
+
+    /// <summary>An action the server refused (it didn't happen), until the player could act again.</summary>
+    Refused,
 }
 
 /// <summary>A stretch of a gap's timeline, in seconds from the gap's start.</summary>
@@ -156,6 +159,11 @@ public sealed class Timeline
     /// <summary>An action's cast, animation lock and lag, cut at <paramref name="limit"/>; returns where they end.</summary>
     private double Activity(int index, ActionRecord action, double start, double limit, double origin)
     {
+        if (action.RejectedAt is { } refused) {
+            var free = Math.Max(refused, action.LockedUntil ?? refused) - origin;
+            return Add(TimelineKind.Refused, start, free, limit, index);
+        }
+
         if (action.Cancelled) {
             var stop = action.CancelledAt is { } at ? at - origin : start + action.CastTime;
             return Add(TimelineKind.CancelledCast, start, stop, limit, index);

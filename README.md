@@ -6,16 +6,17 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV th
 your GCDs in duties ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in the
-  fight, the GCD delay, the lag, flags for out of range, a cancelled cast, late only because of lag, over weaving, and
-  idle before or slow after downtime, the total time between the two GCDs, the GCDs and the oGCDs woven between them
-  (drawn small and raised), and the buffs that changed their cast or recast (Swiftcast, Lightspeed, Presence of Mind,
-  Ley Lines...). Hover an action for when it went off (to the millisecond), its cast, when the server answered and its
-  animation lock. The header has your job, level and GCD recast. Summary per weave category, filter and sort. Try
-  another margin, show only gaps with some lag, or hide the GCDs late only because of lag, right in the report (− and +
-  change the numbers by 50 ms) without touching the settings. **Click a row for its timeline**, opened under it: each
-  action's icon over its stretch, then a bar with its cast, animation lock and lag in order, the wait for the GCD's
-  cooldown, the moment the GCD was ready and the delay after it, with the times in milliseconds. Hover any part to see
-  how long it took.
+  fight, the GCD delay, the lag, flags for out of range, a cancelled cast, an action the server refused, late only
+  because of lag, over weaving, and idle before or slow after downtime, the total time between the two GCDs, the GCDs
+  and the oGCDs woven between them (drawn small and raised), and the buffs that changed their cast or recast (Swiftcast,
+  Lightspeed, Presence of Mind, Ley Lines...). Hover an action for how long the server took to answer it, then
+  everything that happened to it, to the millisecond: when you pressed it (and how long it waited in the queue), when
+  the game used it and sent it to the server, the server's reply, its cast and result, and when you could act again. The
+  header has your job, level and GCD recast. Summary per weave category, filter and sort. Try another margin, show only
+  gaps with some lag, or hide the GCDs late only because of lag, right in the report (− and + change the numbers by 50
+  ms) without touching the settings. **Click a row for its timeline**, opened under it: each action's icon over its
+  stretch, then a bar with its cast, animation lock and lag in order, the wait for the GCD's cooldown, the moment the
+  GCD was ready and the delay after it, with the times in milliseconds. Hover any part to see how long it took.
 - **Weave categories**: *Pure* (two GCDs with nothing between), *single*, *double* and *multi* (three or more) weaves,
   and **over weaving**: more oGCDs than fit before the next GCD even with no lag. That is worked out from the GCD's real
   cast and each action's animation lock, so a double weave after a Swiftcast or Lightspeed is fine, and one after a
@@ -68,6 +69,11 @@ lag right after, as the game counted them (in reports from before 0.1.2.0, the l
 A cast's answer can come before its cast bar ends; then there's no lock after the cast. Time
 with nothing going on is *Waiting CD* (the GCD's cooldown) until the GCD is ready and *delay* after; everything from
 the GCD ready line to the next GCD is the GCD delay, edged in red.
+
+**The server's answer** is the round trip of the request the game sends when it uses an action: for an instant action,
+until its result comes back; for a cast, until the server's reply that the cast started. It never counts the cast. The
+times are taken where the game handles them, so they include up to a frame of the game's own work. An action the server
+refuses didn't happen: the game takes it back, and the report marks it.
 
 ## Installing
 

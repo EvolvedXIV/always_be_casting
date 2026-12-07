@@ -78,7 +78,7 @@ internal static class TimelineView
                 _ => ImDrawFlags.RoundCornersNone,
             };
             drawList.AddRectFilled(box.Min, box.Max, Color(TimelinePalette.Of(ink)), rounding, corners);
-            if (ink == TimelineInk.CancelledCast) {
+            if (ink is TimelineInk.CancelledCast or TimelineInk.Refused) {
                 Hatch(drawList, box.Min, box.Max, Color(TimelinePalette.Cast), scale);
             }
         }
@@ -145,7 +145,7 @@ internal static class TimelineView
                 break;
             default:
                 drawList.AddRectFilled(min, max, color, 2 * scale);
-                if (ink is TimelineInk.CancelledCast or TimelineInk.CouldNotAct) {
+                if (ink is TimelineInk.CancelledCast or TimelineInk.Refused or TimelineInk.CouldNotAct) {
                     Hatch(drawList, min, max, Color(ink == TimelineInk.CouldNotAct ? TimelinePalette.Hatch : TimelinePalette.Cast), scale);
                 }
 
@@ -242,6 +242,10 @@ internal static class TimelineView
         switch (segment.Kind) {
             case TimelineKind.CancelledCast:
                 lines.Add("The cast was cancelled (the game gave the GCD back).");
+                break;
+            case TimelineKind.Refused when action is not null:
+                lines.Add("The server refused it: it didn't happen, and the game took it back.");
+                AddAnswer(lines, action);
                 break;
             case TimelineKind.AnimationLock when action is not null:
                 if (action.Lock is null) {

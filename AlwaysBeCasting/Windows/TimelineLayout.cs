@@ -18,6 +18,7 @@ internal enum TimelineInk : byte
     Ready,
     CouldNotAct,
     OutOfRange,
+    Refused,
 }
 
 /// <summary>
@@ -43,7 +44,7 @@ internal static class TimelinePalette
     public static Vector4 Of(TimelineInk ink) => ink switch
     {
         TimelineInk.Cast => Cast,
-        TimelineInk.CancelledCast => WithAlpha(Cast, 0.35f),
+        TimelineInk.CancelledCast or TimelineInk.Refused => WithAlpha(Cast, 0.35f),
         TimelineInk.AnimationLock => AnimationLock,
         TimelineInk.Lag => Lag,
         TimelineInk.Waiting => Waiting,
@@ -57,6 +58,7 @@ internal static class TimelinePalette
     {
         TimelineKind.Cast => TimelineInk.Cast,
         TimelineKind.CancelledCast => TimelineInk.CancelledCast,
+        TimelineKind.Refused => TimelineInk.Refused,
         TimelineKind.AnimationLock => TimelineInk.AnimationLock,
         TimelineKind.Lag => TimelineInk.Lag,
         TimelineKind.Delay => TimelineInk.Delay,
@@ -67,6 +69,7 @@ internal static class TimelinePalette
     {
         TimelineInk.Cast => "Cast",
         TimelineInk.CancelledCast => "Cancelled cast",
+        TimelineInk.Refused => "Refused",
         TimelineInk.AnimationLock => "Animation lock",
         TimelineInk.Lag => "Lag",
         TimelineInk.Waiting => "Waiting CD",
@@ -350,7 +353,7 @@ internal sealed class TimelineLayout
     {
         var kinds = Timeline.Segments.Select(s => TimelinePalette.InkOf(s.Kind)).ToHashSet();
         var inks = new List<TimelineInk>();
-        foreach (var ink in new[] { TimelineInk.Cast, TimelineInk.CancelledCast, TimelineInk.AnimationLock, TimelineInk.Lag, TimelineInk.Waiting }) {
+        foreach (var ink in new[] { TimelineInk.Cast, TimelineInk.CancelledCast, TimelineInk.Refused, TimelineInk.AnimationLock, TimelineInk.Lag, TimelineInk.Waiting }) {
             if (kinds.Contains(ink)) {
                 inks.Add(ink);
             }

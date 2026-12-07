@@ -111,6 +111,22 @@ public static class Categories
     };
 }
 
+/// <summary>How the press that used an action went (saved by number: new values go at the end).</summary>
+public enum PressKind : byte
+{
+    /// <summary>Not seen (reports from before 0.1.2.0, or used without a press the plugin saw).</summary>
+    None,
+
+    /// <summary>Used as soon as it was pressed.</summary>
+    Direct,
+
+    /// <summary>Pressed early, it waited in the game's queue until it could be used.</summary>
+    Queued,
+
+    /// <summary>An area-targeted action: pressed, then placed.</summary>
+    Placed,
+}
+
 /// <summary>One action the player used, as kept in a gap.</summary>
 public sealed class ActionRecord
 {
@@ -165,9 +181,52 @@ public sealed class ActionRecord
 
     /// <summary>
     /// For a cancelled cast: when it was seen to stop, in seconds from the fight's start (reports from before 0.1.2.0
-    /// don't have it).
+    /// don't have it). For an action the server refused, when it did.
     /// </summary>
     public double? CancelledAt { get; set; }
+
+    /// <summary>
+    /// When the player pressed the button that used it, in seconds from the fight's start: the press that put it in
+    /// the queue, or that used it at once (reports from 0.1.2.0 on, when the press was seen).
+    /// </summary>
+    public double? PressedAt { get; set; }
+
+    /// <summary>How the press went: used at once, from the queue, or placed (area-targeted).</summary>
+    public PressKind Press { get; set; }
+
+    /// <summary>
+    /// For a cast: when the server's message that the cast started came, in seconds from the fight's start. It is the
+    /// server's reply to the request sent at the use (reports from 0.1.2.0 on).
+    /// </summary>
+    public double? CastConfirmedAt { get; set; }
+
+    /// <summary>
+    /// When the server refused the action, in seconds from the fight's start: it didn't happen, and the game took it
+    /// back (also <see cref="Cancelled"/>). Reports from 0.1.2.0 on.
+    /// </summary>
+    public double? RejectedAt { get; set; }
+
+    /// <summary>For a cast the server stopped (an interrupt, or the target gone), when its message came.</summary>
+    public double? ServerCancelledAt { get; set; }
+
+    /// <summary>
+    /// How long the server took to reply to the request sent when the action was used (seconds): its result for an
+    /// instant action, its message that the cast started for a cast. Never counts the cast itself. Null when no reply
+    /// was seen (in reports from before 0.1.2.0: the response time of instant actions).
+    /// </summary>
+    [JsonIgnore]
+    public double? RoundTrip
+    {
+        get {
+            var reply = CastTime > 0 ? CastConfirmedAt : AnsweredAt;
+            if ((reply ?? RejectedAt) is { } at) {
+                return Math.Max(0, at - Time);
+            }
+
+            // Reports from before 0.1.2.0: an instant action's response time is its round trip; a cast's isn't.
+            return CastTime > 0 ? null : Response;
+        }
+    }
 
     /// <summary>When the action started waiting on the server: its use, or the end of its cast.</summary>
     [JsonIgnore]
@@ -329,7 +388,11 @@ public sealed class GapRecord
     public WeaveCategory Category => IsOverWoven ? WeaveCategory.OverWeaving : Categories.FromWeaves(Weaves);
 
     [JsonIgnore]
-    public bool HasCancelledCast => Actions.Any(a => a.Cancelled);
+    public bool HasCancelledCast => Actions.Any(a => a.Cancelled && a.RejectedAt is null);
+
+    /// <summary>The server refused one of the gap's actions: it didn't happen.</summary>
+    [JsonIgnore]
+    public bool HasRefusedAction => Actions.Any(a => a.RejectedAt is not null);
 
     /// <summary>
     /// The part of the delay that the server's answers explain (at most the clipping): how much longer than their
@@ -369,7 +432,8 @@ public sealed class GapRecord
     /// <summary>Whether the report lists this gap: a miss, or one with an out-of-range flag.</summary>
     public bool IsListed(double margin) => IsMiss(margin) || RangeFlags.Count > 0;
 
-    private static bool IsWeave(ActionRecord action) => !action.Gcd && !action.LimitBreak;
+    /// <summary>An oGCD that happened (not one the server refused), not a limit break.</summary>
+    private static bool IsWeave(ActionRecord action) => !action.Gcd && !action.LimitBreak && !action.Cancelled;
 
     public GapRecord Clone()
     {

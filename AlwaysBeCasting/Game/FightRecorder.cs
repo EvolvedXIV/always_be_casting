@@ -113,6 +113,7 @@ internal sealed class FightRecorder : IDisposable
         var now = clock.Elapsed.TotalSeconds;
         var snapshot = reader.Read(now);
         hooks.LocalEntityId = snapshot.EntityId;
+        hooks.Frame();
 
         if (tracker is null && snapshot.InFight) {
             StartFight(snapshot);
@@ -260,7 +261,8 @@ internal sealed class FightRecorder : IDisposable
                 }
 
                 var record = target.ActionUsed(
-                    used.Time, used.Kind, used.Id, info.Gcd, used.Sequence, info.Gcd ? used.GcdTotal : 0, used.CastTime);
+                    used.Time, used.Kind, used.Id, info.Gcd, used.Sequence, info.Gcd ? used.GcdTotal : 0, used.CastTime,
+                    used.PressedAt, used.Press);
                 record.LimitBreak = info.LimitBreak;
                 if (info.Gcd && used.Buffs.Length > 0) {
                     record.Buffs = TimingBuffs.Of(info.BaseCast, used.CastTime, used.Buffs);
@@ -269,7 +271,19 @@ internal sealed class FightRecorder : IDisposable
                 break;
 
             case AnswerEvent answer:
-                target.Answered(answer.Time, answer.Sequence, answer.AnimationLock);
+                target.Answered(answer.Time, answer.Sequence, answer.AnimationLock, answer.ActionId);
+                break;
+
+            case CastConfirmedEvent confirmed:
+                target.CastConfirmed(confirmed.Time, confirmed.ActionId, confirmed.SpellId);
+                break;
+
+            case RejectedEvent rejected:
+                target.Rejected(rejected.Time, rejected.Sequence, rejected.ActionId);
+                break;
+
+            case CastCancelledByServerEvent cancelled:
+                target.ServerCancelledCast(cancelled.Time, cancelled.ActionId);
                 break;
 
             case LogMessageEvent message when GameData.RangeMessageIds.Contains(message.MessageId):

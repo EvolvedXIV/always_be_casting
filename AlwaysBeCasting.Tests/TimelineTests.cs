@@ -413,4 +413,21 @@ public class TimelineTests
         var back = System.Text.Json.JsonSerializer.Deserialize<List<GapRecord>>(json)!;
         Assert.Equal(12.5, back[0].Actions[0].CancelledAt);
     }
+
+    [Fact]
+    public void ARefusedActionLastsUntilThePlayerCouldActAgain()
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0);
+        var weave = sim.Use(0.7, 100, false, 0, 0, answer: false);
+        sim.Advance(0.75);
+        sim.Tracker.Rejected(0.75, 2, 100);
+        sim.Gcd(2.5);
+
+        var timeline = Timeline.Of(Assert.Single(sim.Tracker.Gaps));
+        var refused = Assert.Single(timeline.Segments, s => s.Kind == TimelineKind.Refused);
+        Assert.Equal(0.7, refused.Start, 3);
+        Assert.Equal(weave.LockedUntil!.Value, refused.End, 3); // the game's 0.5s lock outlasted the refusal
+        AssertContinuous(timeline);
+    }
 }
