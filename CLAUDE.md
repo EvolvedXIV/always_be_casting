@@ -24,3 +24,32 @@ the game does.
   needed. No packet hooks.
 - Never write to game memory (no assignments to ClientStructs fields), never call `PreventOriginal()`.
 - Chat output is local only (`IChatGui.Print`).
+
+## How it works
+
+- **Measuring** (`Analysis/`, game-free, tested): `GcdTracker` takes, in time order, the actions the game executed,
+  the server's answers (by sequence number), cancelled casts, range refusals and one frame per framework update
+  (animation lock left, downtime, dead), and keeps the gaps between GCDs (`GapRecord`):
+  - delay = time between − the leading GCD's recast (or cast + 0.1 s caster tax) − downtime after the GCD was ready,
+    as XIVAnalysis's "GCD Delay" (`src/parser/core/modules/AlwaysBeCasting/`), but downtime only after the GCD was ready;
+  - clipping = the part of the delay spent locked; lag = min(clipping, the response times of actions that started
+    waiting on the server since the player was last free before the GCD was ready); lost = delay − lag;
+  - a miss when lost > the role's margin (`Configuration/Settings.cs`); weave category by oGCD count, 4+ is Quad;
+  - a cast GCD that is cancelled withdraws its gap and the gap before it stays open; an action during a cast, or a
+    cancel signal before the cast's last 0.1 s, means cancelled; death resets the chain.
+- **Reading the game** (`Game/`): `ActionHooks` hooks `ActionManager.UseActionLocation` (every executed action,
+  queued ones included; reads the GCD recast group 57, cast fields and `LastUsedActionSequence` after the original)
+  and `ActionEffectHandler.Receive` (the player's answers). `GameReader` reads the lock, GCD recast and cast each frame,
+  and downtime: dead, statuses with `LockActions`/`LockControl`, cutscene, between areas, limit break, no targetable
+  hostile enemy in combat. `IChatGui.LogMessage` gives the range messages (ids in `GameData.RangeMessageIds`).
+  `FightRecorder` runs a tracker per fight (in combat, in a duty, not PvP; actions from 5 s before count).
+- **Reports** (`Reports/`): `ReportStore` (tested) keeps `recent/` (20) and `saved/` JSON files under the plugin's
+  config folder; `ReportService` does the file work on a background task.
+- **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings,
+  and `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`).
+
+Not yet seen in game (check with `/abc debug` in a testing build): GCD recast and cast time read right after
+`UseActionLocation`, the answer's sequence matching, cancel detection, the range message ids arriving through
+`IChatGui.LogMessage`, the enemy scan for downtime, and which `BoundByDuty` flags a duty sets.
+
+Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using AlwaysBeCasting.Analysis;
+using AlwaysBeCasting.Reports;
+using Xunit;
+
+namespace AlwaysBeCasting.Tests;
+
+public sealed class ReportStoreTests : IDisposable
+{
+    private readonly string root = Path.Combine(Path.GetTempPath(), "abc-tests-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(root)) {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void KeepsTheLastTwentyNewestFirst()
+    {
+        var store = new ReportStore(root);
+        for (var i = 0; i < 25; i++) {
+            store.Add(Report(i));
+        }
+
+        Assert.Equal(ReportStore.RecentLimit, store.Recent.Count);
+        Assert.Equal(24, store.Recent[0].Report.GcdCount);
+        Assert.Equal(5, store.Recent[^1].Report.GcdCount);
+        Assert.Equal(ReportStore.RecentLimit, Directory.GetFiles(Path.Combine(root, "recent")).Length);
+    }
+
+    [Fact]
+    public void SavedReportsDoNotCountTowardTheTwenty()
+    {
+        var store = new ReportStore(root);
+        for (var i = 0; i < 20; i++) {
+            store.Add(Report(i));
+        }
+
+        var keep = store.Recent[^1].Report.Id; // the oldest
+        Assert.True(store.Save(keep));
+        Assert.Equal(19, store.Recent.Count);
+
+        for (var i = 20; i < 30; i++) {
+            store.Add(Report(i));
+        }
+
+        Assert.Equal(ReportStore.RecentLimit, store.Recent.Count);
+        var saved = Assert.Single(store.Saved);
+        Assert.Equal(keep, saved.Report.Id);
+        Assert.True(saved.Saved);
+        Assert.True(File.Exists(Path.Combine(root, "saved", keep + ".json")));
+    }
+
+    [Fact]
+    public void ReloadsWhatWasWritten()
+    {
+        var store = new ReportStore(root);
+        var report = Report(3);
+        report.Gaps.Add(RulesTests.Gap(delay: 0.4, weaves: 2, time: 12));
+        report.Gaps[0].Clipping = 0.3;
+        report.Gaps[0].Actions[0].Response = 0.12;
+        report.Gaps[0].RangeFlags.Add(new RangeFlag { Time = 13, MessageId = 565 });
+        store.Add(report);
+        store.Add(Report(4));
+        store.Save(report.Id);
+
+        var reloaded = new ReportStore(root);
+        reloaded.Load();
+
+        Assert.Single(reloaded.Recent);
+        var saved = Assert.Single(reloaded.Saved).Report;
+        Assert.Equal(report.Id, saved.Id);
+        Assert.Equal("Test Duty", saved.Duty);
+        Assert.Equal(Role.Healer, saved.Role);
+        Assert.Equal(report.StartedUtc, saved.StartedUtc);
+        var gap = Assert.Single(saved.Gaps);
+        Assert.Equal(0.4, gap.Delay, 9);
+        Assert.Equal(WeaveCategory.Double, gap.Category);
+        Assert.Equal(report.Gaps[0].Lag, gap.Lag, 9);
+        Assert.Equal(565u, Assert.Single(gap.RangeFlags).MessageId);
+        Assert.Equal(0.12, gap.Actions[0].Response!.Value, 9);
+    }
+
+    [Fact]
+    public void DeletesRecentAndSaved()
+    {
+        var store = new ReportStore(root);
+        var a = Report(1);
+        var b = Report(2);
+        store.Add(a);
+        store.Add(b);
+        store.Save(a.Id);
+
+        Assert.True(store.Delete(a.Id));
+        Assert.True(store.Delete(b.Id));
+        Assert.False(store.Delete("nope"));
+        Assert.Empty(store.Recent);
+        Assert.Empty(store.Saved);
+        Assert.Empty(Directory.GetFiles(root, "*.json", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void SkipsUnreadableFiles()
+    {
+        Directory.CreateDirectory(Path.Combine(root, "recent"));
+        File.WriteAllText(Path.Combine(root, "recent", "broken.json"), "{ not json");
+        var errors = new List<string>();
+        var store = new ReportStore(root, (message, _) => errors.Add(message));
+        store.Add(Report(1));
+
+        var reloaded = new ReportStore(root, (message, _) => errors.Add(message));
+        reloaded.Load();
+
+        Assert.Single(reloaded.Recent);
+        Assert.Contains(errors, e => e.Contains("broken.json"));
+    }
+
+    [Fact]
+    public void RefusesIdsThatLeaveTheFolder()
+    {
+        var store = new ReportStore(root);
+        store.Add(Report(1));
+        Assert.False(store.Delete("../recent/x"));
+        Assert.Throws<ArgumentException>(() => store.Add(new FightReport { Id = "../escape" }));
+    }
+
+    private static FightReport Report(int index) => new()
+    {
+        Id = FightReport.NewId(new DateTime(2026, 12, 7, 10, 0, 0, DateTimeKind.Utc).AddMinutes(index)),
+        StartedUtc = new DateTime(2026, 12, 7, 10, 0, 0, DateTimeKind.Utc).AddMinutes(index),
+        Duration = 60,
+        Duty = "Test Duty",
+        Job = "WHM",
+        JobId = 24,
+        Role = Role.Healer,
+        GcdCount = index,
+    };
+}
