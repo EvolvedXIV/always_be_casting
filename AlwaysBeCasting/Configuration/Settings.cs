@@ -7,6 +7,9 @@ namespace AlwaysBeCasting.Configuration;
 [Serializable]
 public sealed class OverlaySettings
 {
+    public const int DefaultSummarySeconds = 30;
+    public const int MaxSummarySeconds = 300;
+
     public bool Enabled = true;
 
     /// <summary>The last late GCD, drawn like a row of the report.</summary>
@@ -17,6 +20,24 @@ public sealed class OverlaySettings
 
     /// <summary>A line with every category together.</summary>
     public bool ShowTotal = true;
+
+    /// <summary>
+    /// A GCD late only because of lag (within the margin without its lag) adds nothing to the counts. The overlay's
+    /// last late GCD skips it too. The report shows it either way.
+    /// </summary>
+    public bool IgnoreLagInCounts;
+
+    /// <summary>
+    /// The times leave out lag: a GCD late only because of lag adds nothing, any other its delay without the lag.
+    /// The report shows the whole delay either way.
+    /// </summary>
+    public bool IgnoreLagInTimes;
+
+    /// <summary>
+    /// Seconds the overlay stays up after a duty ends (completed, or left), with the last fight's numbers and a button
+    /// to its report. 0 turns it off.
+    /// </summary>
+    public int SummarySeconds = DefaultSummarySeconds;
 
     /// <summary>Only while in combat; otherwise for the whole duty, with the last fight's numbers between pulls.</summary>
     public bool OnlyInCombat;
@@ -31,13 +52,15 @@ public sealed class OverlaySettings
     public void Sanitize()
     {
         Counters &= CategorySet.All;
+        SummarySeconds = Math.Clamp(SummarySeconds, 0, MaxSummarySeconds);
         Scale = float.IsFinite(Scale) ? Math.Clamp(Scale, 0.5f, 3f) : 1f;
         BackgroundAlpha = float.IsFinite(BackgroundAlpha) ? Math.Clamp(BackgroundAlpha, 0f, 1f) : 0.6f;
     }
 }
 
 /// <summary>
-/// How late a GCD must be, after lag is taken out, to count as a miss. Per role, in milliseconds.
+/// How late a GCD must be to count as late, per role, in milliseconds. Lag is part of the delay: a GCD late only
+/// because of lag is marked as such (and the overlay can leave it out).
 /// </summary>
 [Serializable]
 public sealed class MissSettings

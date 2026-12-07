@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using AlwaysBeCasting.Analysis;
 using AlwaysBeCasting.Configuration;
+using AlwaysBeCasting.Game;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility.Raii;
@@ -12,7 +14,8 @@ namespace AlwaysBeCasting.Windows;
 
 /// <summary>
 /// The live overlay: the last late GCD, drawn like a row of the report, and counters per weave category for the
-/// fight in progress (between pulls, the last fight's). Shown in duties; while the settings are open, a preview.
+/// fight in progress (between pulls, the last fight's). Shown in duties, and for a while after one as a summary with a
+/// button to the last fight's report; while the settings are open, a preview.
 /// </summary>
 internal sealed class OverlayWindow : Window
 {
@@ -41,6 +44,18 @@ internal sealed class OverlayWindow : Window
     /// <summary>Showing sample numbers because the settings are open and there's no fight to show.</summary>
     private bool Previewing => plugin.SettingsOpen && !plugin.Recorder.Live.HasFight;
 
+    /// <summary>
+    /// The seconds left of the summary after a duty (the last fight's numbers and a button to its report), or 0.
+    /// </summary>
+    private double SummaryLeft(LiveView live)
+    {
+        if (live.Fighting || !live.HasFight || live.DutyEndedUtc is not { } ended || Settings.SummarySeconds <= 0) {
+            return 0;
+        }
+
+        return Math.Max(0, Settings.SummarySeconds - (DateTime.UtcNow - ended).TotalSeconds);
+    }
+
     public override bool DrawConditions()
     {
         if (!Settings.Enabled) {
@@ -52,13 +67,21 @@ internal sealed class OverlayWindow : Window
         }
 
         var live = plugin.Recorder.Live;
-        return live.InDuty && live.HasFight && (live.Fighting || !Settings.OnlyInCombat);
+        return SummaryLeft(live) > 0 || (live.InDuty && live.HasFight && (live.Fighting || !Settings.OnlyInCombat));
     }
 
     public override void PreDraw()
     {
+        // Locked, clicks go through it; but the summary's button must take a click.
+        var live = plugin.Recorder.Live;
         var locked = Settings.Locked && !plugin.SettingsOpen;
-        Flags = BaseFlags | (locked ? ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoInputs : ImGuiWindowFlags.None);
+        var clickable = live.ReportId is not null && SummaryLeft(live) > 0;
+        var flags = BaseFlags;
+        if (locked) {
+            flags |= ImGuiWindowFlags.NoMove | (clickable ? ImGuiWindowFlags.None : ImGuiWindowFlags.NoInputs);
+        }
+
+        Flags = flags;
         BgAlpha = Settings.BackgroundAlpha;
     }
 
@@ -68,19 +91,41 @@ internal sealed class OverlayWindow : Window
         ImGui.SetWindowFontScale(settings.Scale);
 
         var live = plugin.Recorder.Live;
-        var gaps = Previewing ? preview : live.Gaps;
-        var role = Previewing ? Role.Melee : live.Role;
+        var previewing = Previewing;
+        var gaps = previewing ? preview : live.Gaps;
+        var role = previewing ? Role.Melee : live.Role;
         var margin = plugin.Configuration.Misses.MarginSeconds(role);
+        var summaryLeft = previewing ? 0 : SummaryLeft(live);
 
-        if (Previewing) {
+        if (previewing) {
             ImGui.TextColored(ImGuiColors.DalamudViolet, "Preview: sample numbers");
+        }
+        else if (summaryLeft > 0 && !string.IsNullOrEmpty(live.Duty)) {
+            ImGui.TextColored(ImGuiColors.DalamudViolet, live.Duty);
         }
 
         if (settings.ShowLastMiss) {
-            DrawLastMiss(gaps, margin, settings.Scale);
+            DrawLastMiss(gaps, margin, settings);
         }
 
-        DrawCounters(CategoryTotals.Of(gaps, margin), settings);
+        DrawCounters(CategoryTotals.Of(gaps, margin, settings.IgnoreLagInCounts, settings.IgnoreLagInTimes), settings);
+
+        if (summaryLeft > 0 && live.ReportId is { } reportId) {
+            if (ImGui.Button("Report")) {
+                plugin.OpenReport(reportId);
+            }
+
+            ImGui.SameLine();
+            ImGui.TextDisabled($"Last fight. Closes in {Math.Ceiling(summaryLeft):0}s.");
+        }
+        else if (previewing && settings.SummarySeconds > 0) {
+            if (ImGui.Button("Report")) {
+                plugin.OpenReports();
+            }
+
+            ImGui.SameLine();
+            ImGui.TextDisabled($"After a duty, for {settings.SummarySeconds}s.");
+        }
 
         if (plugin.SettingsOpen && !settings.Locked) {
             ImGui.TextDisabled("Drag to move. Lock it in the settings.");
@@ -89,27 +134,47 @@ internal sealed class OverlayWindow : Window
         ImGui.SetWindowFontScale(1f);
     }
 
-    private void DrawLastMiss(IReadOnlyList<GapRecord> gaps, double margin, float scale)
+    private void DrawLastMiss(IReadOnlyList<GapRecord> gaps, double margin, OverlaySettings settings)
     {
-        var last = gaps.LastOrDefault(g => g.IsListed(margin));
+        // With lag left out of the counts, a GCD late only because of lag isn't shown here either.
+        var last = gaps.LastOrDefault(g => g.RangeFlags.Count > 0
+            || (g.IsMiss(margin) && !(settings.IgnoreLagInCounts && g.LateOnlyFromLag(margin))));
         if (last is null) {
             ImGui.TextDisabled("No late GCDs yet.");
             return;
         }
 
-        var color = last.IsMiss(margin) ? ImGuiColors.DalamudOrange : ImGuiColors.DalamudGrey;
+        var color = !last.IsMiss(margin) ? ImGuiColors.DalamudGrey
+            : last.LateOnlyFromLag(margin) ? Widgets.LagColor
+            : Widgets.LateColor;
         using (ImRaii.Group()) {
             ImGui.TextUnformatted(Widgets.Clock(last.Time));
-            ImGui.TextColored(color, "+" + Widgets.Seconds(last.Lost));
+            ImGui.TextColored(color, "+" + Widgets.Seconds(last.Delay));
         }
 
         ImGui.SameLine();
-        GapView.Actions(last, plugin.Data, 28 * Widgets.Scale * scale);
+        GapView.Actions(last, plugin.Data, 28 * Widgets.Scale * settings.Scale);
         ImGui.SameLine();
         using (ImRaii.Group()) {
-            GapView.Info(last, plugin.Data);
-            if (last.Clipping >= 0.005) {
-                ImGui.TextDisabled($"clipping {Widgets.Seconds(last.Clipping)}" + (last.Lag >= 0.005 ? $", lag {Widgets.Seconds(last.Lag)}" : ""));
+            GapView.Info(last, plugin.Data, margin);
+
+            // What the delay is made of (the overlay may take no hovering for tooltips).
+            var (lag, overWeaving, slow) = GapView.Parts(last);
+            var parts = new List<string>();
+            if (lag >= 0.005) {
+                parts.Add($"lag {Widgets.Seconds(lag)}");
+            }
+
+            if (overWeaving >= 0.005) {
+                parts.Add($"over weaving {Widgets.Seconds(overWeaving)}");
+            }
+
+            if (slow >= 0.005) {
+                parts.Add($"slow {Widgets.Seconds(slow)}");
+            }
+
+            if (parts.Count > 0) {
+                ImGui.TextDisabled(string.Join(", ", parts));
             }
         }
     }
@@ -141,8 +206,8 @@ internal sealed class OverlayWindow : Window
         ImGui.TableNextColumn();
         ImGui.TextUnformatted(name);
         ImGui.TableNextColumn();
-        if (count > 0) {
-            ImGui.TextColored(ImGuiColors.DalamudOrange, Widgets.Seconds(time));
+        if (count > 0 || time >= 0.005) {
+            ImGui.TextColored(Widgets.LateColor, Widgets.Seconds(time));
         }
         else {
             ImGui.TextDisabled(Widgets.Seconds(time));

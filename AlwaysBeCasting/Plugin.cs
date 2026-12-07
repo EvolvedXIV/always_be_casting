@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using AlwaysBeCasting.Analysis;
 using AlwaysBeCasting.Configuration;
 using AlwaysBeCasting.Game;
@@ -6,6 +7,8 @@ using AlwaysBeCasting.Reports;
 using AlwaysBeCasting.Windows;
 using Dalamud.Game.Chat;
 using Dalamud.Game.Command;
+using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -16,6 +19,13 @@ public sealed class Plugin : IDalamudPlugin
 {
     private const string Command = "/abc";
     private const string LongCommand = "/alwaysbecasting";
+    private const string ChatTag = "Always Be Casting";
+
+    /// <summary>The UIColor row for the chat summary's [Report] link (the one Death Recap uses for its link).</summary>
+    private const ushort LinkColor = 710;
+
+    /// <summary>Chat links to reports kept working; older ones do nothing.</summary>
+    private const int MaxLinks = 50;
 
 #if TESTING
     /// <summary>Whether this is a testing build.</summary>
@@ -32,6 +42,12 @@ public sealed class Plugin : IDalamudPlugin
     private readonly DebugWindow debugWindow;
 #endif
     private readonly bool shortCommand;
+    private readonly Dictionary<uint, string> reportLinks = [];
+    private readonly Queue<uint> linkOrder = new();
+
+    /// <summary>Link ids start at the time of loading, so a link from before a reload never opens another report.</summary>
+    private uint nextLinkId = (uint)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
     private bool loggedUpdateError;
 
     public Plugin(IDalamudPluginInterface pluginInterface)
@@ -92,6 +108,7 @@ public sealed class Plugin : IDalamudPlugin
         Service.PluginInterface.UiBuilder.OpenConfigUi -= configWindow.Toggle;
         Service.PluginInterface.UiBuilder.OpenMainUi -= reportWindow.Toggle;
         Service.ChatGui.LogMessage -= OnLogMessage;
+        Service.ChatGui.RemoveChatLinkHandler();
         Service.Framework.Update -= OnFrameworkUpdate;
         windowSystem.RemoveAllWindows();
 
@@ -102,6 +119,9 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     internal void OpenReports() => reportWindow.ShowLatest();
+
+    /// <summary>Opens the report window on a fight's report.</summary>
+    internal void OpenReport(string reportId) => reportWindow.Show(reportId);
 
     private void OnFrameworkUpdate(IFramework framework)
     {
@@ -132,17 +152,70 @@ public sealed class Plugin : IDalamudPlugin
         Reports.Add(report);
 
         if (Configuration.Reports.ChatSummary) {
-            var margin = Configuration.Misses.MarginSeconds(report.Role);
-            var totals = CategoryTotals.Of(report.Gaps, margin);
-            var where = string.IsNullOrEmpty(report.Duty) ? "" : $"{report.Duty}: ";
-            Service.ChatGui.Print(
-                $"{where}{Widgets.Seconds(totals.TotalTime)} lost in {totals.TotalCount} late GCDs over {Widgets.Clock(report.Duration)}. " +
-                $"Type {(shortCommand ? Command : LongCommand)} for the report.",
-                "Always Be Casting");
+            PrintSummary(report);
         }
 
         if (Configuration.Reports.OpenWhenFightEnds) {
+            reportWindow.Show(report.Id);
+        }
+    }
+
+    /// <summary>One line in the chat log, which only the player sees, with a [Report] link to the fight's report.</summary>
+    private void PrintSummary(FightReport report)
+    {
+        var margin = Configuration.Misses.MarginSeconds(report.Role);
+        var totals = CategoryTotals.Of(report.Gaps, margin);
+        var where = string.IsNullOrEmpty(report.Duty) ? "" : $"{report.Duty}: ";
+        var lag = totals.Lag >= 0.005 ? $" ({Widgets.Seconds(totals.Lag)} of it lag)" : "";
+        var builder = new SeStringBuilder().AddText(
+            $"{where}{Widgets.Seconds(totals.TotalTime)} lost in {totals.TotalCount} late GCDs{lag} over {Widgets.Clock(report.Duration)}. ");
+
+        if (ReportLink(report.Id) is { } link) {
+            builder.Add(link).AddUiForeground(LinkColor).AddText("[Report]").AddUiForegroundOff().Add(RawPayload.LinkTerminator);
+        }
+        else {
+            builder.AddText($"Type {(shortCommand ? Command : LongCommand)} for the report.");
+        }
+
+        Service.ChatGui.Print(builder.Build(), ChatTag);
+    }
+
+    /// <summary>A chat link that opens the report; the oldest links stop working past <see cref="MaxLinks"/>.</summary>
+    private DalamudLinkPayload? ReportLink(string reportId)
+    {
+        try {
+            var id = nextLinkId++;
+            var payload = Service.ChatGui.AddChatLinkHandler(id, OnReportLink);
+            lock (reportLinks) {
+                reportLinks[id] = reportId;
+                linkOrder.Enqueue(id);
+                while (linkOrder.Count > MaxLinks) {
+                    var old = linkOrder.Dequeue();
+                    reportLinks.Remove(old);
+                    Service.ChatGui.RemoveChatLinkHandler(old);
+                }
+            }
+
+            return payload;
+        }
+        catch (Exception e) {
+            Service.Log.Error(e, "Could not make the chat link to the report");
+            return null;
+        }
+    }
+
+    private void OnReportLink(uint commandId, SeString message)
+    {
+        string? reportId;
+        lock (reportLinks) {
+            reportLinks.TryGetValue(commandId, out reportId);
+        }
+
+        if (reportId is null) {
             reportWindow.ShowLatest();
+        }
+        else {
+            reportWindow.Show(reportId);
         }
     }
 

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using AlwaysBeCasting.Analysis;
 using Xunit;
@@ -35,8 +36,9 @@ public class GcdTrackerTests
         Assert.Equal(0.5, gap.Delay, 6);
         Assert.Equal(0, gap.Clipping, 6);
         Assert.Equal(0, gap.Lag, 6);
-        Assert.Equal(0.5, gap.Lost, 6);
+        Assert.Equal(0.5, gap.DelayWithoutLag, 6);
         Assert.True(gap.IsMiss(0.05));
+        Assert.False(gap.LateOnlyFromLag(0.05));
         Assert.Equal(WeaveCategory.Pure, gap.Category);
     }
 
@@ -53,10 +55,12 @@ public class GcdTrackerTests
         Assert.Equal(WeaveCategory.Double, gap.Category);
         Assert.Equal(2, gap.Weaves);
         Assert.Equal(0, gap.Delay, 6);
+        Assert.Equal(1.8, gap.WeaveTime, 6);
+        Assert.False(gap.IsOverWoven);
     }
 
     [Fact]
-    public void TripleWeaveClipFromLagIsForgiven()
+    public void TripleWeaveClippedByLagIsLateOnlyFromLag()
     {
         // 4 locks of 0.6 s fit a 2.5 s GCD at no ping; at 150 ms each takes 0.75 s and the GCD is 0.5 s late.
         var sim = new TrackerSim(rtt: 0.15);
@@ -67,16 +71,18 @@ public class GcdTrackerTests
         sim.Gcd(sim.FreeAt());
 
         var gap = Assert.Single(sim.Tracker.Gaps);
-        Assert.Equal(WeaveCategory.Triple, gap.Category);
+        Assert.Equal(WeaveCategory.Multi, gap.Category);
+        Assert.False(gap.IsOverWoven);
         Assert.Equal(0.5, gap.Delay, 6);
         Assert.Equal(0.5, gap.Clipping, FrameTolerance);
         Assert.Equal(0.5, gap.Lag, FrameTolerance);
-        Assert.Equal(0, gap.Lost, FrameTolerance);
-        Assert.False(gap.IsMiss(0.05));
+        Assert.Equal(0, gap.DelayWithoutLag, FrameTolerance);
+        Assert.True(gap.IsMiss(0.05));
+        Assert.True(gap.LateOnlyFromLag(0.05));
     }
 
     [Fact]
-    public void QuadWeaveKeepsTheClipThatHappensWithoutLag()
+    public void FourWeavesAreOverWeavingAndKeepTheClipThatHappensWithoutLag()
     {
         // 5 locks of 0.6 s are 0.5 s too long even at no ping; at 150 ms the GCD is 1.25 s late.
         var sim = new TrackerSim(rtt: 0.15);
@@ -88,12 +94,14 @@ public class GcdTrackerTests
         sim.Gcd(sim.FreeAt());
 
         var gap = Assert.Single(sim.Tracker.Gaps);
-        Assert.Equal(WeaveCategory.Quad, gap.Category);
+        Assert.Equal(WeaveCategory.OverWeaving, gap.Category);
+        Assert.Equal(3.0, gap.WeaveTime, 6);
         Assert.Equal(1.25, gap.Delay, 6);
         Assert.Equal(1.25, gap.Clipping, FrameTolerance);
         Assert.Equal(0.75, gap.Lag, FrameTolerance);
-        Assert.Equal(0.5, gap.Lost, FrameTolerance);
+        Assert.Equal(0.5, gap.DelayWithoutLag, FrameTolerance);
         Assert.True(gap.IsMiss(0.05));
+        Assert.False(gap.LateOnlyFromLag(0.05));
     }
 
     [Theory]
@@ -116,23 +124,105 @@ public class GcdTrackerTests
         Assert.Equal(1.185, gap.Delay, 6);
         Assert.Equal(1.185, gap.Clipping, frame + 1e-6);
         Assert.Equal(0.685, gap.Lag, frame + 1e-6);
-        Assert.Equal(0.5, gap.Lost, frame + 1e-6);
+        Assert.Equal(0.5, gap.DelayWithoutLag, frame + 1e-6);
     }
 
     [Fact]
-    public void FiveWeavesCountAsQuad()
+    public void FourWeavesThatFitALongGcdAreMulti()
     {
+        // A 4 s GCD (Six-sided Star): 5 locks of 0.6 s fit.
         var sim = new TrackerSim(rtt: 0.05);
-        sim.Gcd(0);
-        for (var i = 0; i < 5; i++) {
+        sim.Gcd(0, recast: 4.0);
+        for (var i = 0; i < 4; i++) {
             sim.OgcdWhenFree();
         }
 
-        sim.Gcd(sim.FreeAt());
+        sim.Gcd(4.0);
 
         var gap = Assert.Single(sim.Tracker.Gaps);
-        Assert.Equal(5, gap.Weaves);
-        Assert.Equal(WeaveCategory.Quad, gap.Category);
+        Assert.Equal(4, gap.Weaves);
+        Assert.Equal(WeaveCategory.Multi, gap.Category);
+        Assert.Equal(0, gap.Delay, 6);
+    }
+
+    [Theory]
+    [InlineData(1.5, WeaveCategory.OverWeaving)] // 1.5 cast + 0.1 tax + 2 locks of 0.6 = 2.8 > 2.5
+    [InlineData(0, WeaveCategory.Double)] // instant (Swiftcast, Lightspeed): 3 locks of 0.6 = 1.8
+    public void TwoWeavesFitAfterAnInstantCastButNotAfterAHardcast(double cast, WeaveCategory expected)
+    {
+        var sim = new TrackerSim(rtt: 0.1);
+        sim.Gcd(0, cast: cast);
+        if (cast > 0) {
+            sim.Advance(cast + sim.Rtt); // nothing can be used before the cast is done and answered
+        }
+
+        sim.OgcdWhenFree();
+        sim.OgcdWhenFree();
+        sim.Gcd(Math.Max(2.5, sim.FreeAt()));
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(2, gap.Weaves);
+        Assert.Equal(expected, gap.Category);
+        Assert.Equal(cast > 0 ? 0.1 : 0.6, gap.Actions[0].Lock!.Value, 6);
+        if (cast > 0) {
+            // 1.5 + 0.1 (answered at 1.6, free at 1.7), weaves at 1.7 and 2.4: the GCD at 3.1.
+            Assert.Equal(0.6, gap.Delay, 6);
+        }
+        else {
+            Assert.Equal(0, gap.Delay, 6);
+        }
+    }
+
+    [Fact]
+    public void TripleWeaveOnAFastGcdIsOverWeaving()
+    {
+        // 4 locks of 0.6 s don't fit a 2.12 s GCD.
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0, recast: 2.12);
+        for (var i = 0; i < 3; i++) {
+            sim.OgcdWhenFree();
+        }
+
+        sim.Gcd(sim.FreeAt(), recast: 2.12);
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(WeaveCategory.OverWeaving, gap.Category);
+        Assert.Equal(2.4, gap.WeaveTime, 6);
+    }
+
+    [Fact]
+    public void ShorterLocksFromTheServerLeaveMoreRoom()
+    {
+        // The same triple weave on a 2.12 s GCD fits when every lock is 0.5 s.
+        var sim = new TrackerSim(rtt: 0.02, serverLock: 0.5);
+        sim.Gcd(0, recast: 2.12);
+        for (var i = 0; i < 3; i++) {
+            sim.OgcdWhenFree();
+        }
+
+        sim.Gcd(2.12, recast: 2.12);
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(2.0, gap.WeaveTime, 6);
+        Assert.Equal(WeaveCategory.Multi, gap.Category);
+    }
+
+    [Fact]
+    public void UnansweredActionsUseTheUsualLock()
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Use(0, 1, true, 2.5, 0, answer: false);
+        sim.Use(0.6, 100, false, 0, 0, answer: false);
+        sim.Use(1.2, 100, false, 0, 0, answer: false);
+        sim.Use(2.5, 1, true, 2.5, 1.0, answer: false);
+        sim.Gcd(5.0);
+
+        Assert.Equal(2, sim.Tracker.Gaps.Count);
+        var first = sim.Tracker.Gaps[0];
+        Assert.Null(first.Actions[1].Lock);
+        Assert.Equal(1.8, first.WeaveTime, 6); // 3 × 0.6
+        var cast = sim.Tracker.Gaps[1].Actions[0];
+        Assert.Equal(GcdTracker.CasterTax, cast.LockOrDefault, 6);
     }
 
     [Fact]
@@ -148,7 +238,7 @@ public class GcdTrackerTests
         Assert.Equal(0.85, gap.Delay, 6);
         Assert.Equal(0.75, gap.Clipping, FrameTolerance);
         Assert.Equal(0.15, gap.Lag, FrameTolerance);
-        Assert.Equal(0.70, gap.Lost, FrameTolerance);
+        Assert.Equal(0.70, gap.DelayWithoutLag, FrameTolerance);
         Assert.Equal(WeaveCategory.Single, gap.Category);
     }
 
@@ -165,7 +255,7 @@ public class GcdTrackerTests
         Assert.Equal(0.4, gap.Delay, 6);
         Assert.Equal(0.4, gap.Clipping, FrameTolerance);
         Assert.Equal(0.3, gap.Lag, FrameTolerance); // only the weave's 0.3 s, not the GCD's
-        Assert.Equal(0.1, gap.Lost, FrameTolerance);
+        Assert.Equal(0.1, gap.DelayWithoutLag, FrameTolerance);
     }
 
     [Fact]
@@ -300,29 +390,165 @@ public class GcdTrackerTests
     }
 
     [Fact]
-    public void DowntimeAfterTheGcdIsReadyIsLeftOut()
+    public void WaitingBeforeDowntimeIsLateAndTheGapStopsThere()
     {
+        // A 2.41s GCD, then 4s until the boss can't be targeted: 1.59s late. The gap ends at the downtime.
         var sim = new TrackerSim();
-        sim.Gcd(0);
-        sim.Downtime(1.0, 8.0);
-        sim.Gcd(10.0);
+        sim.Gcd(0, recast: 2.41, id: 1);
+        sim.Downtime(4.0, 24.0);
+        sim.Gcd(24.3, recast: 2.41, id: 2);
 
-        var gap = Assert.Single(sim.Tracker.Gaps);
-        Assert.Equal(5.5, gap.Downtime, FrameTolerance);
-        Assert.Equal(2.0, gap.Delay, FrameTolerance);
+        var before = Assert.Single(sim.Tracker.Gaps, g => g.BeforeDowntime);
+        Assert.Equal(1.59, before.Delay, FrameTolerance);
+        Assert.Equal(4.0, before.Between, FrameTolerance);
+        Assert.Equal(2.41, before.Expected, 6);
+        Assert.False(before.AfterDowntime);
+        Assert.Equal(new uint[] { 1 }, before.Actions.Select(a => a.Id)); // no GCD closes it
+        Assert.Equal(WeaveCategory.Pure, before.Category);
+
+        // Back within half a second of the boss: on time. Nothing measures across the downtime.
+        var after = Assert.Single(sim.Tracker.Gaps, g => g.AfterDowntime);
+        Assert.Equal(0, after.Delay, 6);
+        Assert.Equal(new uint[] { 2 }, after.Actions.Select(a => a.Id));
+        Assert.All(sim.Tracker.Gaps, g => Assert.True(g.Between < 5));
+        Assert.Equal(20.0, sim.Tracker.Downtime, FrameTolerance);
     }
 
     [Fact]
-    public void DowntimeBeforeTheGcdIsReadyChangesNothing()
+    public void SlowAfterDowntimeIsLateBeyondHalfASecond()
+    {
+        var sim = new TrackerSim();
+        sim.Gcd(0, id: 1);
+        sim.Downtime(1.0, 10.0);
+        sim.Gcd(11.2, id: 2);
+
+        // The GCD wasn't ready when the downtime started: no gap before it.
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.True(gap.AfterDowntime);
+        Assert.False(gap.BeforeDowntime);
+        Assert.Equal(10.0, gap.Time, FrameTolerance);
+        Assert.Equal(GcdTracker.ReturnGrace, gap.Expected, FrameTolerance);
+        Assert.Equal(1.2, gap.Between, FrameTolerance);
+        Assert.Equal(0.7, gap.Delay, FrameTolerance);
+        Assert.Null(gap.Leading);
+        Assert.True(gap.IsMiss(0.1));
+    }
+
+    [Fact]
+    public void AfterAShortDowntimeTheRecastStillCounts()
+    {
+        // Stunned from 0.5 to 0.8: the GCD is ready at 2.5 as before, and a weave after the stun fits.
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0, id: 1);
+        sim.Downtime(0.5, 0.8);
+        sim.Ogcd(1.0);
+        sim.Gcd(2.5, id: 2);
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.True(gap.AfterDowntime);
+        Assert.Equal(2.5, gap.Time + gap.Expected, FrameTolerance);
+        Assert.Equal(0, gap.Delay, 6);
+        Assert.Equal(1, gap.Weaves);
+        Assert.Equal(WeaveCategory.Single, gap.Category);
+    }
+
+    [Fact]
+    public void WeavingBeforeTheFirstGcdAfterDowntimeIsOverWeaving()
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0);
+        sim.Downtime(1.0, 10.0);
+        sim.Ogcd(10.1);
+        sim.OgcdWhenFree();
+        sim.Gcd(sim.FreeAt());
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.True(gap.AfterDowntime);
+        Assert.Equal(2, gap.Weaves);
+        Assert.Equal(1.2, gap.WeaveTime, 6); // two locks, more than the half second
+        Assert.Equal(WeaveCategory.OverWeaving, gap.Category);
+        Assert.Equal(10.1 + 2 * 0.65 - 10.5, gap.Delay, FrameTolerance);
+    }
+
+    [Fact]
+    public void GcdsDuringDowntimeAreNotMeasured()
+    {
+        // Heals while the boss is away, then back on time.
+        var sim = new TrackerSim();
+        sim.Gcd(0, id: 1);
+        sim.Downtime(3.0, 20.0);
+        sim.Gcd(5.0, id: 2);
+        sim.Gcd(12.0, id: 3);
+        sim.Gcd(20.4, id: 4);
+
+        var late = Assert.Single(sim.Tracker.Gaps, g => g.Delay > 0);
+        Assert.True(late.BeforeDowntime);
+        Assert.Equal(0.5, late.Delay, FrameTolerance);
+        var after = Assert.Single(sim.Tracker.Gaps, g => g.AfterDowntime);
+        Assert.Equal(new uint[] { 4 }, after.Actions.Select(a => a.Id));
+        Assert.Equal(4, sim.Tracker.GcdCount);
+    }
+
+    [Fact]
+    public void ACastTheDowntimeCancelledIsNotIdleTime()
+    {
+        // The cast starts on time and the boss leaves during it: the game cancels it, then the downtime is seen.
+        var sim = new TrackerSim();
+        sim.Gcd(0, id: 1);
+        sim.Use(2.5, 2, true, 2.5, 2.0, answer: false);
+        sim.Advance(3.5);
+        sim.Tracker.CastCancelled(3.5);
+        sim.Downtime(3.55, 10.0);
+        sim.Gcd(10.3, id: 3);
+
+        Assert.DoesNotContain(sim.Tracker.Gaps, g => g.Delay > 0);
+        Assert.DoesNotContain(sim.Tracker.Gaps, g => g.BeforeDowntime);
+    }
+
+    [Fact]
+    public void DowntimeSeenByAScanStartsAtTheLastScanThatSawATarget()
+    {
+        var tracker = new GcdTracker(0);
+        tracker.Frame(0, 0, false, false);
+        tracker.ActionUsed(0.001, 1, 1, true, 1, 2.41, 0);
+        for (var t = 0.05; t < 4.0; t += 0.05) {
+            tracker.Frame(t, 0, false, false);
+        }
+
+        // Seen at 4.05; the scan before (3.95) still saw the boss.
+        tracker.Frame(4.05, 0, true, false, downtimeSince: 3.95);
+
+        var gap = Assert.Single(tracker.Gaps);
+        Assert.True(gap.BeforeDowntime);
+        Assert.Equal(3.95 - 0.001 - 2.41, gap.Delay, 6);
+    }
+
+    [Fact]
+    public void DyingLeavesNoGapBeforeOrAfter()
     {
         var sim = new TrackerSim();
         sim.Gcd(0);
-        sim.Downtime(0.5, 2.0);
-        sim.Gcd(3.0);
+        sim.Downtime(4.0, 6.0);
+        sim.Dead(4.0, 6.0);
+        sim.Gcd(8.0);
+        sim.Gcd(10.5);
 
         var gap = Assert.Single(sim.Tracker.Gaps);
-        Assert.Equal(0, gap.Downtime, 6);
-        Assert.Equal(0.5, gap.Delay, 6);
+        Assert.Equal(8.0, gap.Time, 6);
+        Assert.False(gap.BeforeDowntime || gap.AfterDowntime);
+    }
+
+    [Fact]
+    public void TheTypicalRecastIsTheMostCommon()
+    {
+        var sim = new TrackerSim();
+        Assert.Equal(0, sim.Tracker.TypicalRecast);
+        sim.Gcd(0, recast: 2.41);
+        sim.Gcd(2.41, recast: 2.41);
+        sim.Gcd(4.82, recast: 1.5);
+        sim.Gcd(6.32, recast: 2.41);
+        Assert.Equal(2.41, sim.Tracker.TypicalRecast, 6);
+        Assert.Equal(2.41, sim.Tracker.Gaps[0].Actions[0].Recast!.Value, 6);
     }
 
     [Fact]
@@ -369,14 +595,15 @@ public class GcdTrackerTests
 
         sim.Gcd(sim.FreeAt());
         var gap = Assert.Single(sim.Tracker.Gaps);
-        var lostBefore = gap.Lost;
+        var lostBefore = gap.DelayWithoutLag;
         var version = sim.Tracker.Version;
 
         sim.Advance(3.8);
-        sim.Tracker.Answered(3.8, 1);
+        sim.Tracker.Answered(3.8, 1, 0.6);
 
         Assert.True(sim.Tracker.Version > version);
-        Assert.True(gap.Lost < lostBefore - 0.1);
+        Assert.True(gap.DelayWithoutLag < lostBefore - 0.1);
+        Assert.Equal(0.6, gap.Actions[0].Lock!.Value, 6);
         sim.Tracker.Answered(3.9, 0); // sequence 0: never matched
     }
 

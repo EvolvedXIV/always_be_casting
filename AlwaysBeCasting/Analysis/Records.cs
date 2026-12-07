@@ -5,15 +5,19 @@ using System.Text.Json.Serialization;
 
 namespace AlwaysBeCasting.Analysis;
 
-/// <summary>How many oGCDs were used between two GCDs. Saved by number: add new values at the end.</summary>
+/// <summary>
+/// How a gap between two GCDs was woven: by how many oGCDs, or with more than fit. Saved by number (the overlay's
+/// counters): add new values at the end.
+/// </summary>
 public enum WeaveCategory : byte
 {
     Pure = 0,
     Single = 1,
     Double = 2,
-    Triple = 3,
-    /// <summary>Four or more.</summary>
-    Quad = 4,
+    /// <summary>Three or more oGCDs, and they fit.</summary>
+    Multi = 3,
+    /// <summary>More than fit before the next GCD, even with no lag (<see cref="GapRecord.IsOverWoven"/>).</summary>
+    OverWeaving = 4,
 }
 
 /// <summary>A choice of weave categories (the overlay's counters, the report's filter). Saved by number.</summary>
@@ -24,9 +28,9 @@ public enum CategorySet
     Pure = 1 << WeaveCategory.Pure,
     Single = 1 << WeaveCategory.Single,
     Double = 1 << WeaveCategory.Double,
-    Triple = 1 << WeaveCategory.Triple,
-    Quad = 1 << WeaveCategory.Quad,
-    All = Pure | Single | Double | Triple | Quad,
+    Multi = 1 << WeaveCategory.Multi,
+    OverWeaving = 1 << WeaveCategory.OverWeaving,
+    All = Pure | Single | Double | Multi | OverWeaving,
 }
 
 /// <summary>The player's role, which picks the margin a late GCD must exceed to count. Saved by number.</summary>
@@ -43,9 +47,12 @@ public enum Role : byte
 public static class Categories
 {
     public static readonly WeaveCategory[] All =
-        [WeaveCategory.Pure, WeaveCategory.Single, WeaveCategory.Double, WeaveCategory.Triple, WeaveCategory.Quad];
+    [
+        WeaveCategory.Pure, WeaveCategory.Single, WeaveCategory.Double, WeaveCategory.Multi, WeaveCategory.OverWeaving,
+    ];
 
-    public static WeaveCategory FromWeaves(int weaves) => (WeaveCategory)Math.Clamp(weaves, 0, 4);
+    /// <summary>The category for a number of oGCDs that fit: 3 or more are Multi.</summary>
+    public static WeaveCategory FromWeaves(int weaves) => (WeaveCategory)Math.Clamp(weaves, 0, 3);
 
     public static bool Contains(this CategorySet set, WeaveCategory category) => (set & ToSet(category)) != 0;
 
@@ -56,8 +63,8 @@ public static class Categories
         WeaveCategory.Pure => "Pure",
         WeaveCategory.Single => "Single weave",
         WeaveCategory.Double => "Double weave",
-        WeaveCategory.Triple => "Triple weave",
-        _ => "Quad weave",
+        WeaveCategory.Multi => "Multi weave",
+        _ => "Over weaving",
     };
 
     public static string ShortName(WeaveCategory category) => category switch
@@ -65,8 +72,19 @@ public static class Categories
         WeaveCategory.Pure => "Pure",
         WeaveCategory.Single => "Single",
         WeaveCategory.Double => "Double",
-        WeaveCategory.Triple => "Triple",
-        _ => "Quad",
+        WeaveCategory.Multi => "Multi",
+        _ => "Over weaving",
+    };
+
+    /// <summary>What the category means, for tooltips and the settings.</summary>
+    public static string Description(WeaveCategory category) => category switch
+    {
+        WeaveCategory.Pure => "Two GCDs with nothing between them.",
+        WeaveCategory.Single => "One oGCD woven between two GCDs.",
+        WeaveCategory.Double => "Two oGCDs woven between two GCDs.",
+        WeaveCategory.Multi => "Three or more oGCDs woven between two GCDs, where they fit.",
+        _ => "More oGCDs than fit before the next GCD, even with no lag: the GCD's cast and every animation lock " +
+            "take longer than its recast.",
     };
 
     /// <summary>
@@ -96,6 +114,9 @@ public static class Categories
 /// <summary>One action the player used, as kept in a gap.</summary>
 public sealed class ActionRecord
 {
+    /// <summary>The animation lock of most actions (seconds).</summary>
+    public const double DefaultLock = 0.6;
+
     /// <summary>The game's action type (1 action, 2 item, 5 general action).</summary>
     public byte Kind { get; set; }
 
@@ -106,6 +127,9 @@ public sealed class ActionRecord
     /// <summary>A cast that was cancelled (the game gave the GCD back). Shown, but not a GCD of the chain.</summary>
     public bool Cancelled { get; set; }
 
+    /// <summary>A limit break: shown, but not a weave.</summary>
+    public bool LimitBreak { get; set; }
+
     /// <summary>Seconds from the fight's start; negative before the pull.</summary>
     public double Time { get; set; }
 
@@ -115,9 +139,22 @@ public sealed class ActionRecord
     /// <summary>How long the server took to answer (seconds), once it has.</summary>
     public double? Response { get; set; }
 
+    /// <summary>The animation lock the server's answer gave (seconds), once it has answered.</summary>
+    public double? Lock { get; set; }
+
+    /// <summary>For a GCD, the recast it started (seconds).</summary>
+    public double? Recast { get; set; }
+
     /// <summary>When the action started waiting on the server: its use, or the end of its cast.</summary>
     [JsonIgnore]
     public double WaitStart => Time + CastTime;
+
+    /// <summary>
+    /// The animation lock with no lag: the server's, or until it answers (and in reports from before 0.1.1.0)
+    /// the usual one: <see cref="GcdTracker.CasterTax"/> after a cast, <see cref="DefaultLock"/> otherwise.
+    /// </summary>
+    [JsonIgnore]
+    public double LockOrDefault => Lock ?? (CastTime > 0 ? GcdTracker.CasterTax : DefaultLock);
 
     public ActionRecord Clone() => (ActionRecord)MemberwiseClone();
 }
@@ -134,10 +171,14 @@ public sealed class RangeFlag
 
 /// <summary>
 /// The time between two GCDs. <see cref="Delay"/> is XIVAnalysis's "GCD Delay": the time between them, less the
-/// leading GCD's recast (or cast and caster tax) and less time the player couldn't act.
+/// leading GCD's recast (or cast and caster tax) and less time the player couldn't act. It is late when the delay is
+/// over the role's margin; <see cref="Lag"/> says how much of it the server's answers explain.
 /// </summary>
 public sealed class GapRecord
 {
+    /// <summary>Rounding in the game's numbers that over weaving must exceed.</summary>
+    private const double OverWeaveSlack = 0.01;
+
     /// <summary>The leading GCD's time, in seconds from the fight's start.</summary>
     public double Time { get; set; }
 
@@ -162,31 +203,104 @@ public sealed class GapRecord
     /// </summary>
     public double LagFrom { get; set; }
 
-    /// <summary>The leading GCD, what came between (oGCDs, cancelled casts), and the trailing GCD.</summary>
+    /// <summary>
+    /// The leading GCD, what came between (oGCDs, cancelled casts), and the trailing GCD. A gap after downtime has no
+    /// leading GCD, and one cut by downtime no trailing GCD.
+    /// </summary>
     public List<ActionRecord> Actions { get; set; } = [];
 
     public List<RangeFlag> RangeFlags { get; set; } = [];
 
+    /// <summary>
+    /// The gap ends where the player couldn't act any more (no target, stunned...) with no GCD to close it: its delay
+    /// is how long the GCD had been ready by then.
+    /// </summary>
+    public bool BeforeDowntime { get; set; }
+
+    /// <summary>
+    /// The gap starts where the player could act again, with no GCD to open it: its delay is how much later than
+    /// <see cref="GcdTracker.ReturnGrace"/> (or the GCD's recast, if longer) the first GCD came.
+    /// </summary>
+    public bool AfterDowntime { get; set; }
+
+    /// <summary>The GCD that opened the gap, if one did.</summary>
     [JsonIgnore]
-    public int Weaves => Actions.Count < 2 ? 0 : Actions.Skip(1).Take(Actions.Count - 2).Count(a => !a.Gcd);
+    public ActionRecord? Leading => AfterDowntime || Actions.Count == 0 ? null : Actions[0];
+
+    /// <summary>Where the actions between the GCDs start and end (exclusive) in <see cref="Actions"/>.</summary>
+    private (int Start, int End) Middle
+    {
+        get {
+            var count = Actions.Count;
+            var start = Math.Min(AfterDowntime ? 0 : 1, count);
+            var end = Math.Min(count, BeforeDowntime ? count : count - 1);
+            return (start, Math.Max(start, end));
+        }
+    }
+
+    /// <summary>The oGCDs between the GCDs (not cancelled casts or limit breaks).</summary>
+    [JsonIgnore]
+    public int Weaves
+    {
+        get {
+            var (start, end) = Middle;
+            var count = 0;
+            for (var i = start; i < end; i++) {
+                if (IsWeave(Actions[i])) {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// The least time the leading GCD and the oGCDs after it take with no lag: the GCD's cast, then each one's
+    /// animation lock (<see cref="ActionRecord.LockOrDefault"/>).
+    /// </summary>
+    [JsonIgnore]
+    public double WeaveTime
+    {
+        get {
+            var time = Leading is { } leading ? leading.CastTime + leading.LockOrDefault : 0;
+            var (start, end) = Middle;
+            for (var i = start; i < end; i++) {
+                if (IsWeave(Actions[i])) {
+                    time += Actions[i].LockOrDefault;
+                }
+            }
+
+            return time;
+        }
+    }
+
+    /// <summary>
+    /// More oGCDs than fit before the next GCD, even with no lag: <see cref="WeaveTime"/> is longer than the time the
+    /// leading GCD gives (<see cref="Expected"/>). This follows the job and the moment: an instant cast (Swiftcast,
+    /// Lightspeed) leaves room for two oGCDs where a hardcast leaves room for none.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsOverWoven => Weaves > 0 && WeaveTime > Expected + OverWeaveSlack;
 
     [JsonIgnore]
-    public WeaveCategory Category => Categories.FromWeaves(Weaves);
+    public WeaveCategory Category => IsOverWoven ? WeaveCategory.OverWeaving : Categories.FromWeaves(Weaves);
 
     [JsonIgnore]
     public bool HasCancelledCast => Actions.Any(a => a.Cancelled);
 
-    /// <summary>The part of the clipping that the server's answers explain.</summary>
+    /// <summary>The part of the delay that the server's answers explain (at most the clipping).</summary>
     [JsonIgnore]
     public double Lag
     {
         get {
-            if (Clipping <= 0 || Actions.Count < 2) {
+            if (Clipping <= 0) {
                 return 0;
             }
 
+            // Every action but the trailing GCD, whose wait is the next gap's.
             var waited = 0.0;
-            for (var i = 0; i < Actions.Count - 1; i++) {
+            for (var i = 0; i < Middle.End; i++) {
                 var action = Actions[i];
                 if (!action.Cancelled && action.Response is { } response && action.WaitStart >= LagFrom - 1e-9) {
                     waited += response;
@@ -197,14 +311,20 @@ public sealed class GapRecord
         }
     }
 
-    /// <summary>The time lost: the delay without the lag.</summary>
+    /// <summary>How late the GCD would have been with no lag.</summary>
     [JsonIgnore]
-    public double Lost => Math.Max(0, Delay - Lag);
+    public double DelayWithoutLag => Math.Max(0, Delay - Lag);
 
-    public bool IsMiss(double margin) => Lost > margin + 1e-9;
+    /// <summary>A late GCD: its delay is over the margin.</summary>
+    public bool IsMiss(double margin) => Delay > margin + 1e-9;
+
+    /// <summary>Late only because of lag: without its lag, the delay would be within the margin.</summary>
+    public bool LateOnlyFromLag(double margin) => IsMiss(margin) && DelayWithoutLag <= margin + 1e-9;
 
     /// <summary>Whether the report lists this gap: a miss, or one with an out-of-range flag.</summary>
     public bool IsListed(double margin) => IsMiss(margin) || RangeFlags.Count > 0;
+
+    private static bool IsWeave(ActionRecord action) => !action.Gcd && !action.LimitBreak;
 
     public GapRecord Clone()
     {
@@ -215,11 +335,11 @@ public sealed class GapRecord
     }
 }
 
-/// <summary>Misses per weave category: how many, and the time they lost.</summary>
+/// <summary>Late GCDs per weave category: how many, and the time they lost.</summary>
 public sealed class CategoryTotals
 {
-    private readonly int[] counts = new int[5];
-    private readonly double[] times = new double[5];
+    private readonly int[] counts = new int[Categories.All.Length];
+    private readonly double[] times = new double[Categories.All.Length];
 
     public int Count(WeaveCategory category) => counts[(int)category];
 
@@ -229,7 +349,18 @@ public sealed class CategoryTotals
 
     public double TotalTime => times.Sum();
 
-    public static CategoryTotals Of(IEnumerable<GapRecord> gaps, double margin)
+    /// <summary>Late GCDs that lag alone made late (counted whatever the options).</summary>
+    public int LagOnlyCount { get; private set; }
+
+    /// <summary>The lag in the late GCDs (all of them, whatever the options).</summary>
+    public double Lag { get; private set; }
+
+    /// <summary>Totals of the gaps that are late at <paramref name="margin"/>.</summary>
+    /// <param name="skipLagOnlyCounts">A GCD late only because of lag isn't counted.</param>
+    /// <param name="takeOutLag">
+    /// The times leave out lag: a GCD late only because of lag adds nothing, any other its delay without the lag.
+    /// </param>
+    public static CategoryTotals Of(IEnumerable<GapRecord> gaps, double margin, bool skipLagOnlyCounts = false, bool takeOutLag = false)
     {
         var totals = new CategoryTotals();
         foreach (var gap in gaps) {
@@ -237,19 +368,54 @@ public sealed class CategoryTotals
                 continue;
             }
 
+            var lagOnly = gap.LateOnlyFromLag(margin);
             var index = (int)gap.Category;
-            totals.counts[index]++;
-            totals.times[index] += gap.Lost;
+            totals.Lag += gap.Lag;
+            if (lagOnly) {
+                totals.LagOnlyCount++;
+            }
+
+            if (!(skipLagOnlyCounts && lagOnly)) {
+                totals.counts[index]++;
+            }
+
+            totals.times[index] += !takeOutLag ? gap.Delay : lagOnly ? 0 : gap.DelayWithoutLag;
         }
 
         return totals;
     }
 }
 
+/// <summary>Which gaps the report window counts and lists.</summary>
+/// <param name="Margin">A GCD later than this is late (seconds).</param>
+/// <param name="MinLagMs">Only rows with at least this much lag (rounded to the millisecond); 0 lists them all.</param>
+/// <param name="Shown">The weave categories listed.</param>
+/// <param name="HideLagOnly">GCDs late only because of lag don't count as late: not listed, not in the totals.</param>
+public sealed record GapFilter(double Margin, int MinLagMs = 0, CategorySet Shown = CategorySet.All, bool HideLagOnly = false)
+{
+    /// <summary>Late, unless only because of lag and those are hidden.</summary>
+    public bool IsLate(GapRecord gap) => gap.IsMiss(Margin) && !(HideLagOnly && gap.LateOnlyFromLag(Margin));
+
+    /// <summary>A row of the report before the view's filters: late, or flagged out of range.</summary>
+    public bool IsListed(GapRecord gap) => IsLate(gap) || gap.RangeFlags.Count > 0;
+
+    /// <summary>A row shown: listed, in a shown category, with enough lag.</summary>
+    public bool Shows(GapRecord gap) =>
+        IsListed(gap) && Shown.Contains(gap.Category) && Math.Round(gap.Lag * 1000) >= MinLagMs;
+
+    /// <summary>The totals of the late GCDs (whatever the category and lag filters).</summary>
+    public CategoryTotals Totals(IEnumerable<GapRecord> gaps) =>
+        CategoryTotals.Of(HideLagOnly ? gaps.Where(g => !g.LateOnlyFromLag(Margin)) : gaps, Margin);
+}
+
 /// <summary>One fight's results, as saved on disk.</summary>
 public sealed class FightReport
 {
-    public const int CurrentFormat = 1;
+    /// <summary>
+    /// 2 (0.1.1.0): gaps stop at downtime (<see cref="GapRecord.BeforeDowntime"/>, <see cref="GapRecord.AfterDowntime"/>);
+    /// level, GCD recast and downtime. 1 (0.1.0.0): gaps went across downtime.
+    /// </summary>
+    public const int CurrentFormat = 2;
 
     public int Format { get; set; } = CurrentFormat;
 
@@ -271,22 +437,37 @@ public sealed class FightReport
 
     public Role Role { get; set; }
 
+    /// <summary>The player's level in the fight (synced, in a synced duty); 0 in reports from before 0.1.1.0.</summary>
+    public int Level { get; set; }
+
+    /// <summary>The GCD recast the player had most often (seconds); 0 in reports from before 0.1.1.0.</summary>
+    public double GcdRecast { get; set; }
+
+    /// <summary>Seconds the player couldn't act (no target, stunned...): not measured.</summary>
+    public double Downtime { get; set; }
+
     public int GcdCount { get; set; }
 
     /// <summary>Every gap between two GCDs of the fight.</summary>
     public List<GapRecord> Gaps { get; set; } = [];
 
     [JsonIgnore]
-    public double Clipping => Gaps.Sum(g => g.Clipping);
-
-    [JsonIgnore]
     public double Lag => Gaps.Sum(g => g.Lag);
 
     [JsonIgnore]
-    public double Downtime => Gaps.Sum(g => g.Downtime);
-
-    [JsonIgnore]
     public int RangeFlagCount => Gaps.Sum(g => g.RangeFlags.Count);
+
+    /// <summary>
+    /// Brings a report read from disk up to this version. Gaps across downtime (format 1) aren't measured any more:
+    /// they are dropped.
+    /// </summary>
+    public void Upgrade()
+    {
+        if (Format < 2) {
+            Gaps.RemoveAll(g => g.Downtime >= 0.05);
+            Format = CurrentFormat;
+        }
+    }
 
     public static string NewId(DateTime startedUtc) =>
         $"{startedUtc:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";

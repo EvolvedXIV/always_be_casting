@@ -100,7 +100,7 @@ internal sealed class TrackerSim
             if (nextAnswer <= nextFrame) {
                 var answer = answers.First(a => a.Time == nextAnswer);
                 answers.Remove(answer);
-                Tracker.Answered(answer.Time, answer.Sequence);
+                Tracker.Answered(answer.Time, answer.Sequence, answer.Lock);
                 lockEnd = answer.Time + answer.Lock;
             }
             else {

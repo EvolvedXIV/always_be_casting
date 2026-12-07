@@ -1,8 +1,10 @@
 using System;
 using System.Globalization;
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Colors;
+using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility.Raii;
 
 namespace AlwaysBeCasting.Windows;
@@ -10,6 +12,18 @@ namespace AlwaysBeCasting.Windows;
 /// <summary>Small ImGui helpers and number formats shared by the windows.</summary>
 internal static class Widgets
 {
+    /// <summary>A late GCD.</summary>
+    public static readonly Vector4 LateColor = ImGuiColors.DalamudOrange;
+
+    /// <summary>A GCD late only because of lag.</summary>
+    public static readonly Vector4 LagColor = ImGuiColors.ParsedBlue;
+
+    /// <summary>Over weaving.</summary>
+    public static readonly Vector4 OverWeavingColor = ImGuiColors.DalamudYellow;
+
+    /// <summary>Idle before downtime, or slow after it.</summary>
+    public static readonly Vector4 IdleColor = ImGuiColors.DalamudViolet;
+
     public static float Scale => ImGui.GetIO().FontGlobalScale;
 
     public static float ItemWidth => 220 * Scale;
@@ -53,8 +67,40 @@ internal static class Widgets
         return ImGui.SliderFloat(label, ref value, min, max, format, ImGuiSliderFlags.AlwaysClamp);
     }
 
+    /// <summary>
+    /// A whole number to type, with a minus button on its left and a plus button on its right that change it by
+    /// <paramref name="step"/>.
+    /// </summary>
+    public static bool StepField(string id, ref int value, int min, int max, int step)
+    {
+        using var scope = ImRaii.PushId(id);
+        var spacing = ImGui.GetStyle().ItemInnerSpacing.X;
+        var changed = false;
+
+        if (ImGuiComponents.IconButton(FontAwesomeIcon.Minus)) {
+            value = Math.Clamp(value - step, min, max);
+            changed = true;
+        }
+
+        ImGui.SameLine(0, spacing);
+        ImGui.SetNextItemWidth(52 * Scale);
+        var typed = value;
+        if (ImGui.InputInt("##value", ref typed, 0, 0)) {
+            value = Math.Clamp(typed, min, max);
+            changed = true;
+        }
+
+        ImGui.SameLine(0, spacing);
+        if (ImGuiComponents.IconButton(FontAwesomeIcon.Plus)) {
+            value = Math.Clamp(value + step, min, max);
+            changed = true;
+        }
+
+        return changed;
+    }
+
     /// <summary>A FontAwesome icon as text.</summary>
-    public static void Icon(FontAwesomeIcon icon, System.Numerics.Vector4? color = null)
+    public static void Icon(FontAwesomeIcon icon, Vector4? color = null)
     {
         using var font = Service.PluginInterface.UiBuilder.IconFontHandle.Push();
         if (color is { } c) {
