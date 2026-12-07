@@ -37,7 +37,7 @@ your GCDs in duties and against training dummies ("always be casting").
 - **A margin per role** (tank, healer, melee, physical ranged, magical ranged): a GCD counts as late when it's more than
   that late. Defaults: 50 ms, and 100 ms for healers and magical ranged.
 - **Practice on a training dummy**: outside a duty, a fight against a striking dummy is recorded too, from when you
-  attack it until you leave combat.
+  attack it until you leave combat: reset the dummy (right-click it) to end the fight and get its report.
 - **The last 20 fights are kept**, across restarts; save any report to keep it for good. The chat summary after each
   fight has a **[Report]** link that opens it.
 

@@ -1,8 +1,11 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
 namespace AlwaysBeCasting.Game;
 
@@ -173,13 +176,17 @@ internal sealed unsafe class GameReader(GameData data)
         return snapshot;
     }
 
+    /// <summary>The entity ids on the player's enmity list, refilled by each scan.</summary>
+    private static readonly HashSet<uint> Haters = [];
+
     /// <summary>
-    /// Enemies that can be targeted and are fighting, and whether one is a training dummy. A dummy the player targets
-    /// counts even if the game doesn't flag it as fighting.
+    /// Enemies that can be targeted and are fighting, and whether one is a training dummy. A dummy fights the player
+    /// while it is on their enmity list (seen in game by the user: attacking one puts it there and the player in
+    /// combat, until it is reset from its menu), or has the in-combat flag.
     /// </summary>
     private static (int Count, bool Dummy) CountEnemiesInCombat()
     {
-        var target = Service.TargetManager.Target?.GameObjectId ?? 0;
+        ReadEnmityList();
         var count = 0;
         var dummy = false;
         foreach (var obj in Service.ObjectTable) {
@@ -188,9 +195,11 @@ internal sealed unsafe class GameReader(GameData data)
             }
 
             var fighting = (npc.StatusFlags & StatusFlags.InCombat) != 0;
-            if (GameData.DummyNameIds.Contains(npc.NameId) && (fighting || npc.GameObjectId == target)) {
-                count++;
-                dummy = true;
+            if (GameData.DummyNameIds.Contains(npc.NameId)) {
+                if (fighting || Haters.Contains(npc.EntityId)) {
+                    count++;
+                    dummy = true;
+                }
             }
             else if (npc.BattleNpcKind is BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart
                 && fighting && (npc.StatusFlags & StatusFlags.Hostile) != 0) {
@@ -199,5 +208,22 @@ internal sealed unsafe class GameReader(GameData data)
         }
 
         return (count, dummy);
+    }
+
+    /// <summary>The enemies on the player's enmity list (<see cref="UIState.Hater"/>), into <see cref="Haters"/>.</summary>
+    private static void ReadEnmityList()
+    {
+        Haters.Clear();
+        var state = UIState.Instance();
+        if (state == null) {
+            return;
+        }
+
+        ref var hater = ref state->Hater;
+        var haters = hater.Haters;
+        var count = Math.Clamp(hater.HaterCount, 0, haters.Length);
+        for (var i = 0; i < count; i++) {
+            Haters.Add(haters[i].EntityId);
+        }
     }
 }

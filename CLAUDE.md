@@ -117,9 +117,11 @@ the game does.
   `IChatGui.LogMessage` gives the range messages (ids in `GameData.RangeMessageIds`). `FightRecorder` runs a tracker
   per fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count). Dummy fights
   (the user wants to test on them): a battle NPC named BNpcName 541 "striking dummy" or 13078 "timeworn striking
-  dummy" (`GameData.DummyNameIds`, checked in the sheet), targetable and alive, that the player targets or that has the
-  `InCombat` flag starts one outside a duty; it lasts while the player is in combat and counts as an enemy, so no
-  downtime while it's there. Its report is named "Striking dummy (place)".
+  dummy" (`GameData.DummyNameIds`, checked in the sheet), targetable and alive, on the player's enmity list
+  (`UIState.Hater`) or with the `InCombat` flag, starts one outside a duty; it lasts while the player is in combat and
+  counts as an enemy, so no downtime while it's there. Seen in game by the user: attacking a dummy puts the player in
+  combat and the dummy on the enmity list, until the dummy is reset from its right-click menu, which ends the combat,
+  and so the fight (a pause without a reset is delay). Its report is named "Striking dummy (place)".
 - **Reports** (`Reports/`): `ReportStore` (tested) keeps `recent/` (20) and `saved/` JSON files under the plugin's
   config folder; `ReportService` does the file work on a background task. The chat summary has a `[Report]` link:
   `IChatGui.AddChatLinkHandler` with one command id per report (ids start at the load time in Unix seconds, so links
@@ -166,7 +168,7 @@ and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Light
 gaps cut by downtime and casts the downtime cancels.
 
 Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): from 0.1.3.0, fights
-against a training dummy (whether a dummy gets the `InCombat` flag; target one, or the fight may end as downtime),
+against a training dummy (the enmity list read, the dummy's `NameId`),
 the knockback, draw-in and interrupt effect types on the player, a stun cancelling a cast, the Stun icon in the corner,
 and the size of reports with their logs; from before: which range message ids arrive through
 `IChatGui.LogMessage`, which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`, the chat link, and the
