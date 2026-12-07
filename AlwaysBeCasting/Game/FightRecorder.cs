@@ -371,7 +371,7 @@ internal sealed class FightRecorder : IDisposable
                 target.ServerCancelledCast(cancelled.Time, cancelled.ActionId);
                 break;
 
-            case LogMessageEvent message when GameData.RangeMessageIds.Contains(message.MessageId):
+            case LogMessageEvent message when message.Counted:
                 target.RangeRefused(message.Time, message.MessageId);
                 break;
 
@@ -475,12 +475,20 @@ internal sealed class FightRecorder : IDisposable
         return castStopped || recastStopped;
     }
 
-    /// <summary>The log message hook (Dalamud's <c>IChatGui.LogMessage</c>): only the id is read.</summary>
+    /// <summary>
+    /// The log message hook (Dalamud's <c>IChatGui.LogMessage</c>): only the id is read. A range message is flagged when
+    /// it is about a press the game refused, or a cast cancelled for range (<see cref="RangeMessages.Counts"/>).
+    /// </summary>
     public void OnLogMessage(uint messageId)
     {
-        if (GameData.RangeMessageIds.Contains(messageId)) {
-            hooks.Events.Enqueue(new LogMessageEvent(clock.Elapsed.TotalSeconds, messageId));
+        if (!RangeMessages.All.Contains(messageId)) {
+            return;
         }
+
+        var press = hooks.PressBehindMessage();
+        var counted = RangeMessages.Counts(messageId, hooks.HasPressHook, press is not null);
+        hooks.Events.Enqueue(new LogMessageEvent(
+            clock.Elapsed.TotalSeconds, messageId, counted, press?.Type ?? 0, press?.Id ?? 0));
     }
 
     private void Publish(GameSnapshot snapshot)

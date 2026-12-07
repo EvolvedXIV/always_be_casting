@@ -50,8 +50,11 @@ internal sealed record CastCancelledByServerEvent(double Time, uint ActionId, ui
 /// <param name="EffectType">The effect: 32 knockback, 33 draw-in, 75 interrupt (<see cref="ActionHooks.ForcingEffects"/>).</param>
 internal sealed record ForcedEvent(double Time, byte ActionType, uint ActionId, byte EffectType) : GameEvent(Time);
 
-/// <summary>A message from the LogMessage sheet that the game showed.</summary>
-internal sealed record LogMessageEvent(double Time, uint MessageId) : GameEvent(Time);
+/// <summary>A range message from the LogMessage sheet that the game showed (<see cref="Analysis.RangeMessages"/>).</summary>
+/// <param name="Counted">It is flagged in the report: about a press the game refused, or a cast cancelled for range.</param>
+/// <param name="PressType">The press it came with (type and id), if any.</param>
+internal sealed record LogMessageEvent(double Time, uint MessageId, bool Counted = true, byte PressType = 0, uint PressId = 0)
+    : GameEvent(Time);
 
 internal abstract record GameEvent(double Time);
 
@@ -90,6 +93,9 @@ internal sealed unsafe class ActionHooks : IDisposable
     /// <summary>A press kept longer than this without its action being used is forgotten.</summary>
     private const double StalePress = 5;
 
+    /// <summary>A message shown this long after a refused press is taken to be about it.</summary>
+    private const double RefusedPressMessageWindow = 0.25;
+
     private readonly Stopwatch clock;
     private readonly Hook<ActionManager.Delegates.UseActionLocation> useActionLocationHook;
     private readonly Hook<ActionEffectHandler.Delegates.Receive> receiveHook;
@@ -110,6 +116,27 @@ internal sealed unsafe class ActionHooks : IDisposable
 
     /// <summary>The press that started placing an area-targeted action.</summary>
     private Press? aimPress;
+
+    /// <summary>The last press the game didn't use, queue or start placing (<c>UseAction</c> returned false).</summary>
+    private Press? refusedPress;
+
+    /// <summary>The plugin sees presses: its optional <c>UseAction</c> hook is on.</summary>
+    public bool HasPressHook => useActionHook is not null;
+
+    /// <summary>
+    /// The press a message the game shows now is about: the <c>UseAction</c> call in progress, or a press the game
+    /// refused just before. Null when there is none: the message isn't about a press.
+    /// </summary>
+    public (byte Type, uint Id)? PressBehindMessage()
+    {
+        if (useCall is { } call) {
+            return ((byte)call.Type, call.Id);
+        }
+
+        return refusedPress is { } refused && clock.Elapsed.TotalSeconds - refused.Time is >= 0 and <= RefusedPressMessageWindow
+            ? ((byte)refused.Type, refused.Id)
+            : null;
+    }
 
     public ActionHooks(Stopwatch clock)
     {
@@ -238,6 +265,11 @@ internal sealed unsafe class ActionHooks : IDisposable
         try {
             if (manager != null && mode != ActionManager.UseActionMode.Queue) {
                 NotePress(manager, call.Time, aimingBefore);
+            }
+
+            // Not used, queued or being placed: refused (out of range, not ready...).
+            if (!result && manager != null && !manager->ActionQueued && manager->AreaTargetingActionId == 0) {
+                refusedPress = new Press(clock.Elapsed.TotalSeconds, actionType, actionId);
             }
         }
         catch (Exception e) {

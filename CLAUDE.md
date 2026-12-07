@@ -114,7 +114,12 @@ the game does.
   Action sheet's).
   `GameReader` reads the lock, GCD recast and cast each frame, and downtime: dead, statuses with
   `LockActions`/`LockControl`, cutscene, between areas, limit break, no targetable hostile enemy in combat.
-  `IChatGui.LogMessage` gives the range messages (ids in `GameData.RangeMessageIds`). `FightRecorder` runs a tracker
+  `IChatGui.LogMessage` gives the range messages (`RangeMessages`, tested). One about a press is flagged only when it
+  came during a `UseAction` call or within 0.25 s after a press the game refused (`UseAction` returned false with
+  nothing queued or being placed; `ActionHooks.PressBehindMessage`); a cast cancelled for range (543–545) always is;
+  without the press hook, only the press errors (562, 565, 566). Seen in game (0.1.3.0, the user's Red Mage
+  at a dummy, in range): 598 "Target out of range." twice with no press refused and no GCD late, which 0.1.3.0
+  flagged; likely the auto-attack's (not yet seen which). `FightRecorder` runs a tracker
   per fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count). Dummy fights
   (the user wants to test on them): a battle NPC named BNpcName 541 "striking dummy" or 13078 "timeworn striking
   dummy" (`GameData.DummyNameIds`, checked in the sheet), targetable and alive, on the player's enmity list
@@ -186,10 +191,10 @@ Not yet seen in game (check with `/abc debug` or a report's Debug log in a testi
 against a training dummy (the enmity list read, the dummy's `NameId`, the end after 10 s without an action), the
 grouping into duty runs (whether the duty flags hold across a duty's areas), the fights' enemy names, the new list,
 the knockback, draw-in and interrupt effect types on the player, a stun cancelling a cast, the Stun icon in the corner,
-and the size of reports with their logs; from before: which range message ids arrive through
-`IChatGui.LogMessage`, which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`, the chat link, and the
-report's timeline (0.1.2.0: the row drawn across the table, its tooltips, the clickable rows), and from 0.1.2.0:
-answers before the cast bar ends (a forum claim; the likely reason hardcasts showed no answer), the lock measured from
+and the size of reports with their logs; from 0.1.3.1: whether "Target is not in range." (565/566) arrives through
+`IChatGui.LogMessage` during or just after the refused press; from before: which `BoundByDuty` flags a duty sets,
+`IDutyState.DutyCompleted`, the chat link, and the report's timeline (0.1.2.0: the row drawn across the table, its
+tooltips, the clickable rows), and from 0.1.2.0: answers before the cast bar ends (a forum claim; the likely reason hardcasts showed no answer), the lock measured from
 frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the Buffs column, and
 every optional hook: the presses (queue, area targeting), the server's cast start message for the player, whether
 ActorControlSelf goes through `HandleActorControlPacket` and its args (the debug log prints them), the refused and
