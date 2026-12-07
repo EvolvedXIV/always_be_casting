@@ -35,8 +35,11 @@ the game does.
   - downtime is never measured (the user's rule): it cuts the open gap (`BeforeDowntime`: no trailing GCD; its delay
     is the time the GCD had been ready, or 0, then not recorded), and when it ends a gap starts with no leading GCD
     (`AfterDowntime`), whose GCD may come `ReturnGrace` (0.5 s) after, or when the recast ends if later. Downtime seen
-    by the 10 Hz scans (no target, stun) is back-dated to the last scan that saw uptime. A cast cancelled up to 0.5 s
-    before downtime was the downtime's doing: the cut gap ends at its start. Death resets (no gap before or after); a
+    by the 10 Hz scans (no target, stun) is back-dated to the last scan that saw uptime. The cut gap's delay leaves
+    out the cast of the last GCD used (`CastNeeded`; the user's rule: a GCD that couldn't finish before the downtime
+    isn't lost), so a cast the downtime cancels isn't idle time; if the game's cancel comes up to 0.5 s after the
+    downtime is seen, the cast's gap is withdrawn and the one before it is cut instead (`Interruption`; a heal that
+    keeps casting is left alone). Death resets (no gap before or after); a
     GCD within 0.5 s before the end keeps its gap. Format-1 reports (0.1.0.0) drop their gaps across downtime on load;
   - clipping = the part of the delay spent locked; lag = min(clipping, the response times of actions that started
     waiting on the server since the player was last free before the GCD was ready);
@@ -71,10 +74,11 @@ the game does.
   (`IDutyState.DutyCompleted`, after the fight that completed it, or leaving the duty; once per duty) it stays up
   `SummarySeconds` (30) with the last fight's numbers and a Report button, clickable even when locked.
 
-Not yet seen in game (check with `/abc debug` in a testing build): GCD recast and cast time read right after
-`UseActionLocation`, the answer's sequence matching, cancel detection, the range message ids arriving through
-`IChatGui.LogMessage`, the enemy scan for downtime, and which `BoundByDuty` flags a duty sets. Since 0.1.1.0: the
-answers' `AnimationLock` values (0.6 s for most actions, 0.1 s after a cast, as assumed), `IDutyState.DutyCompleted`,
-and the chat link.
+Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is 0.1 s after a hardcast (Fall Malefic)
+and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);
+gaps cut by downtime and casts the downtime cancels.
+
+Not yet seen in game (check with `/abc debug` in a testing build): which range message ids arrive through
+`IChatGui.LogMessage`, which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`, and the chat link.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

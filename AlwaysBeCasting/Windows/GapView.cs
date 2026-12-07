@@ -110,7 +110,8 @@ internal static class GapView
         Widgets.Tooltip((gap.AfterDowntime, gap.BeforeDowntime) switch
         {
             (false, false) => $"{between} between the two GCDs; the first one gives {expected}.",
-            (false, true) => $"{between} from the GCD until you couldn't act ({CouldNotAct}); it gives {expected}.",
+            (false, true) => $"{between} from the GCD until you couldn't act ({CouldNotAct}); it gives {expected}" +
+                (gap.CastNeeded >= 0.005 ? $", and the next needed {Widgets.Seconds(gap.CastNeeded)} to cast before then." : "."),
             (true, false) => $"{between} from when you could act again until the GCD. It may take {expected}: " +
                 $"{Widgets.Seconds(GcdTracker.ReturnGrace)} to target and start, or what was left of the recast.",
             _ => $"{between} between two downtimes, with no GCD.",
@@ -146,8 +147,11 @@ internal static class GapView
             var delay = Widgets.Seconds(gap.Delay);
             switch (gap.AfterDowntime, gap.BeforeDowntime) {
                 case (false, true):
-                    Flag(ref first, FontAwesomeIcon.HourglassEnd, Widgets.IdleColor,
-                        $"Idle before downtime: the GCD was ready {delay} before you couldn't act ({CouldNotAct}), and none came.");
+                    Flag(ref first, FontAwesomeIcon.HourglassEnd, Widgets.IdleColor, gap.CastNeeded >= 0.005
+                        ? $"Idle before downtime: the GCD was ready {Widgets.Seconds(gap.Delay + gap.CastNeeded)} before you " +
+                            $"couldn't act ({CouldNotAct}). Less the {Widgets.Seconds(gap.CastNeeded)} cast it needed to finish, " +
+                            $"that's {delay} in which a GCD could still have gone off, and none did."
+                        : $"Idle before downtime: the GCD was ready {delay} before you couldn't act ({CouldNotAct}), and none came.");
                     break;
                 case (true, false):
                     Flag(ref first, FontAwesomeIcon.HourglassStart, Widgets.IdleColor,

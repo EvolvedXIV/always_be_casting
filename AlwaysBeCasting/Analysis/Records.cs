@@ -223,6 +223,12 @@ public sealed class GapRecord
     /// </summary>
     public bool AfterDowntime { get; set; }
 
+    /// <summary>
+    /// For a gap cut by downtime: the cast a GCD needed to finish before it (the last GCD's; 0 if instant). Only the
+    /// time the GCD was ready beyond that is a delay.
+    /// </summary>
+    public double CastNeeded { get; set; }
+
     /// <summary>The GCD that opened the gap, if one did.</summary>
     [JsonIgnore]
     public ActionRecord? Leading => AfterDowntime || Actions.Count == 0 ? null : Actions[0];

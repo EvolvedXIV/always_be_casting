@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
     <PropertyGroup>
-        <Version>0.1.1.0</Version>
+        <Version>0.1.1.1</Version>
         <Description>See the GCD time you lose, live and after every fight.</Description>
         <PackageProjectUrl>https://github.com/EvolvedXIV/always_be_casting</PackageProjectUrl>
         <IsPackable>false</IsPackable>
