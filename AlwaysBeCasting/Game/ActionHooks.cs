@@ -42,6 +42,14 @@ internal sealed record RejectedEvent(double Time, uint ActionId, ushort Sequence
 /// <param name="Args">The message's numbers, for the debug window.</param>
 internal sealed record CastCancelledByServerEvent(double Time, uint ActionId, uint[] Args) : GameEvent(Time);
 
+/// <summary>
+/// Something in the fight forced the player: an action's effect on them knocked them back, drew them in or
+/// interrupted them. A cast cancelled then wasn't the player's doing.
+/// </summary>
+/// <param name="ActionType">The forcing action's type and id (an enemy's, usually).</param>
+/// <param name="EffectType">The effect: 32 knockback, 33 draw-in, 75 interrupt (<see cref="ActionHooks.ForcingEffects"/>).</param>
+internal sealed record ForcedEvent(double Time, byte ActionType, uint ActionId, byte EffectType) : GameEvent(Time);
+
 /// <summary>A message from the LogMessage sheet that the game showed.</summary>
 internal sealed record LogMessageEvent(double Time, uint MessageId) : GameEvent(Time);
 
@@ -68,6 +76,16 @@ internal sealed unsafe class ActionHooks : IDisposable
 
     /// <summary>ActorControl: the server cancelled a cast (args: 3 the action).</summary>
     public const uint CancelCast = 0x0F;
+
+    /// <summary>
+    /// Action effects on the player that force them, from DeathRecap's ActionEffectType: 32 knockback, 75 interrupt;
+    /// 33 is the draw-in next to the knockback (not yet seen).
+    /// </summary>
+    public const byte KnockbackEffect = 32;
+
+    public const byte DrawInEffect = 33;
+
+    public const byte InterruptEffect = 75;
 
     /// <summary>A press kept longer than this without its action being used is forgotten.</summary>
     private const double StalePress = 5;
@@ -392,7 +410,10 @@ internal sealed unsafe class ActionHooks : IDisposable
         }
     }
 
-    /// <summary>Called by the game for every action effect it receives, anyone's.</summary>
+    /// <summary>
+    /// Called by the game for every action effect it receives, anyone's: the player's own are answers to their
+    /// requests, and anyone else's may knock the player back, draw them in or interrupt them.
+    /// </summary>
     private void ReceiveDetour(
         uint casterEntityId, Character* casterPtr, Vector3* targetPos, ActionEffectHandler.Header* header,
         ActionEffectHandler.TargetEffects* effects, GameObjectId* targetEntityIds)
@@ -400,11 +421,19 @@ internal sealed unsafe class ActionHooks : IDisposable
         receiveHook.Original(casterEntityId, casterPtr, targetPos, header, effects, targetEntityIds);
         try {
             var local = LocalEntityId;
-            if (header != null && local != 0 && casterEntityId == local) {
+            if (header == null || local == 0) {
+                return;
+            }
+
+            var time = clock.Elapsed.TotalSeconds;
+            if (casterEntityId == local) {
                 var manager = ActionManager.Instance();
                 Events.Enqueue(new AnswerEvent(
-                    clock.Elapsed.TotalSeconds, header->SourceSequence, header->ActionId, header->ActionType,
+                    time, header->SourceSequence, header->ActionId, header->ActionType,
                     header->AnimationLock, manager != null ? manager->AnimationLock : -1));
+            }
+            else if (effects != null && targetEntityIds != null && Forcing(header->NumTargets, effects, targetEntityIds, local) is { } effect) {
+                Events.Enqueue(new ForcedEvent(time, header->ActionType, header->ActionId, effect));
             }
         }
         catch (Exception e) {
@@ -413,5 +442,24 @@ internal sealed unsafe class ActionHooks : IDisposable
                 loggedReceiveError = true;
             }
         }
+    }
+
+    /// <summary>A knockback, draw-in or interrupt among the effects on the player, if there is one.</summary>
+    private static byte? Forcing(
+        byte targets, ActionEffectHandler.TargetEffects* effects, GameObjectId* targetEntityIds, uint player)
+    {
+        for (var i = 0; i < targets; i++) {
+            if (targetEntityIds[i].ObjectId != player) {
+                continue;
+            }
+
+            foreach (var effect in effects[i].Effects) {
+                if (effect.Type is KnockbackEffect or DrawInEffect or InterruptEffect) {
+                    return effect.Type;
+                }
+            }
+        }
+
+        return null;
     }
 }

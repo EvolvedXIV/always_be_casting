@@ -37,6 +37,10 @@ internal readonly record struct GameSnapshot
     public bool Cutscene { get; init; }
     public bool BetweenAreas { get; init; }
     public int EnemiesInCombat { get; init; }
+
+    /// <summary>A training dummy the player targets, or that is in combat: outside duties, its fights are recorded.</summary>
+    public bool DummyFight { get; init; }
+
     public bool LimitBreak { get; init; }
 
     /// <summary>
@@ -60,8 +64,6 @@ internal readonly record struct GameSnapshot
     public float CastElapsed { get; init; }
     public float CastTotal { get; init; }
 
-    public bool InFight => InDuty && InCombat && !PvP;
-
     public Downtime Downtime =>
         Dead ? Downtime.Dead
         : BetweenAreas ? Downtime.BetweenAreas
@@ -84,6 +86,7 @@ internal sealed unsafe class GameReader(GameData data)
     private double lastScan = double.NegativeInfinity;
     private double lastUptimeScan = double.NegativeInfinity;
     private int enemiesInCombat;
+    private bool dummyFight;
     private bool cantAct;
     private float lastCastElapsed;
     private double limitBreakSince = double.NaN;
@@ -101,7 +104,7 @@ internal sealed unsafe class GameReader(GameData data)
 
         if (time - lastScan >= ScanInterval) {
             lastScan = time;
-            enemiesInCombat = inCombat ? CountEnemiesInCombat() : 0;
+            (enemiesInCombat, dummyFight) = inCombat ? CountEnemiesInCombat() : (0, false);
             cantAct = player is not null && player.StatusList.Any(s => s.StatusId != 0 && data.IsLockingStatus(s.StatusId));
             if ((enemiesInCombat > 0 || !inCombat) && !cantAct) {
                 lastUptimeScan = time;
@@ -125,6 +128,7 @@ internal sealed unsafe class GameReader(GameData data)
                 || condition[ConditionFlag.WatchingCutscene78],
             BetweenAreas = condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51],
             EnemiesInCombat = enemiesInCombat,
+            DummyFight = dummyFight,
             UptimeScanAt = lastUptimeScan,
         };
 
@@ -169,19 +173,31 @@ internal sealed unsafe class GameReader(GameData data)
         return snapshot;
     }
 
-    /// <summary>Enemies that can be targeted and are fighting.</summary>
-    private static int CountEnemiesInCombat()
+    /// <summary>
+    /// Enemies that can be targeted and are fighting, and whether one is a training dummy. A dummy the player targets
+    /// counts even if the game doesn't flag it as fighting.
+    /// </summary>
+    private static (int Count, bool Dummy) CountEnemiesInCombat()
     {
+        var target = Service.TargetManager.Target?.GameObjectId ?? 0;
         var count = 0;
+        var dummy = false;
         foreach (var obj in Service.ObjectTable) {
-            if (obj is IBattleNpc npc
-                && npc.BattleNpcKind is BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart
-                && npc.IsTargetable && !npc.IsDead
-                && (npc.StatusFlags & (StatusFlags.Hostile | StatusFlags.InCombat)) == (StatusFlags.Hostile | StatusFlags.InCombat)) {
+            if (obj is not IBattleNpc npc || !npc.IsTargetable || npc.IsDead) {
+                continue;
+            }
+
+            var fighting = (npc.StatusFlags & StatusFlags.InCombat) != 0;
+            if (GameData.DummyNameIds.Contains(npc.NameId) && (fighting || npc.GameObjectId == target)) {
+                count++;
+                dummy = true;
+            }
+            else if (npc.BattleNpcKind is BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart
+                && fighting && (npc.StatusFlags & StatusFlags.Hostile) != 0) {
                 count++;
             }
         }
 
-        return count;
+        return (count, dummy);
     }
 }

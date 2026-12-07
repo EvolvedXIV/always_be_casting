@@ -40,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly OverlayWindow overlayWindow;
 #if TESTING
     private readonly DebugWindow debugWindow;
+    private readonly ReportLogWindow reportLogWindow = new();
 #endif
     private readonly bool shortCommand;
     private readonly Dictionary<uint, string> reportLinks = [];
@@ -69,6 +70,7 @@ public sealed class Plugin : IDalamudPlugin
 #if TESTING
         debugWindow = new DebugWindow(this);
         windowSystem.AddWindow(debugWindow);
+        windowSystem.AddWindow(reportLogWindow);
 #endif
 
         Service.Framework.Update += OnFrameworkUpdate;
@@ -96,6 +98,11 @@ public sealed class Plugin : IDalamudPlugin
     internal FightRecorder Recorder { get; }
 
     internal bool SettingsOpen => configWindow.IsOpen;
+
+#if TESTING
+    /// <summary>Opens a report's debug log (testing builds).</summary>
+    internal void ShowLog(string title, Func<IReadOnlyList<string>?> lines) => reportLogWindow.Show(title, lines);
+#endif
 
     public void Dispose()
     {

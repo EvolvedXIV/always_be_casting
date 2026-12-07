@@ -67,7 +67,8 @@ internal sealed class OverlayWindow : Window
         }
 
         var live = plugin.Recorder.Live;
-        return SummaryLeft(live) > 0 || (live.InDuty && live.HasFight && (live.Fighting || !Settings.OnlyInCombat));
+        // A dummy fight outside a duty shows only while it lasts.
+        return SummaryLeft(live) > 0 || live.Fighting || (live.InDuty && live.HasFight && !Settings.OnlyInCombat);
     }
 
     public override void PreDraw()

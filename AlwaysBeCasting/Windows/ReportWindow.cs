@@ -261,6 +261,26 @@ internal sealed class ReportWindow : Window
         ImGui.SameLine();
         ImGui.TextDisabled($"·  {report.StartedUtc.ToLocalTime():f}  ·  {Widgets.Clock(report.Duration)}{(live ? " so far" : "")}");
 
+#if TESTING
+        // Testing builds: everything the plugin saw in this fight.
+        if (live || report.DebugLog is { Count: > 0 }) {
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Debug log")) {
+                var logTitle = $"{(string.IsNullOrEmpty(report.Duty) ? "Fight" : report.Duty)}  {Who(report)}  {report.StartedUtc.ToLocalTime():f}";
+                if (live) {
+                    var log = plugin.Recorder.FightLog;
+                    plugin.ShowLog(logTitle, () => log?.Lines);
+                }
+                else {
+                    var lines = report.DebugLog;
+                    plugin.ShowLog(logTitle, () => lines);
+                }
+            }
+
+            Widgets.Tooltip("Every event the plugin saw in this fight, at its time in the fight (testing builds).");
+        }
+#endif
+
         if (!live) {
             if (!saved) {
                 ImGui.SameLine();

@@ -72,6 +72,8 @@ public sealed class ReportStoreTests : IDisposable
         report.Gaps[0].Actions[0].CastConfirmedAt = 12.05;
         report.Gaps[0].Actions[1].RejectedAt = 12.9;
         report.Gaps[0].Actions[1].ServerCancelledAt = 12.95;
+        report.Gaps[0].Actions[1].CancelCause = CancelCause.Knockback;
+        report.DebugLog = ["0:12.000  USE Glare III", "0:12.050  ANSWER Glare III"];
         report.Gaps[0].RangeFlags.Add(new RangeFlag { Time = 13, MessageId = 565 });
         store.Add(report);
         store.Add(Report(4));
@@ -102,6 +104,9 @@ public sealed class ReportStoreTests : IDisposable
         Assert.Equal(12.9, gap.Actions[1].RejectedAt!.Value, 9);
         Assert.Equal(12.95, gap.Actions[1].ServerCancelledAt!.Value, 9);
         Assert.Equal(PressKind.None, gap.Actions[1].Press);
+        Assert.Equal(CancelCause.Knockback, gap.Actions[1].CancelCause);
+        Assert.Equal(CancelCause.None, gap.Actions[0].CancelCause);
+        Assert.Equal(["0:12.000  USE Glare III", "0:12.050  ANSWER Glare III"], saved.DebugLog!);
     }
 
     [Fact]

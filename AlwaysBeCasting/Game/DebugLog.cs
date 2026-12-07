@@ -1,20 +1,80 @@
 #if TESTING
+using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using AlwaysBeCasting.Windows;
 
 namespace AlwaysBeCasting.Game;
 
-/// <summary>The last events the plugin saw, for the testing builds' debug window.</summary>
+/// <summary>
+/// Readable text for what the hooks saw, for the testing builds' logs: action and status names, and how long after
+/// its use each of the server's messages came.
+/// </summary>
+internal sealed class EventText(GameData data)
+{
+    private readonly Dictionary<ushort, (double Time, string Name)> bySequence = [];
+    private (double Time, string Name)? lastUse;
+
+    public string? Describe(GameEvent e)
+    {
+        var c = CultureInfo.InvariantCulture;
+        switch (e) {
+            case ActionUsedEvent u:
+                var info = data.Action(u.Kind, u.Id);
+                bySequence[u.Sequence] = (u.Time, info.Name);
+                lastUse = (u.Time, info.Name);
+                var press = u.PressedAt is { } pressedAt
+                    ? string.Create(c, $"pressed {Ms(u.Time - pressedAt)} before ({u.Press})")
+                    : "press not seen";
+                var statuses = u.Buffs.Length > 0 ? " | statuses " + string.Join(", ", u.Buffs.Select(id => data.Status(id).Name)) : "";
+                return string.Create(c,
+                    $"USE {info.Name} ({(info.Gcd ? "GCD" : "oGCD")}, type {u.Kind} id {u.Id}) seq {u.Sequence} | {press} | cast {u.CastTime:0.000}s | GCD recast {(u.GcdActive ? $"{u.GcdElapsed:0.000}/{u.GcdTotal:0.000}" : "off")}{statuses}");
+            case AnswerEvent a:
+                return string.Create(c,
+                    $"ANSWER {Name(a.ActionType, a.ActionId)} seq {a.Sequence} | {SinceUse(a.Sequence, a.Time)} | lock {a.AnimationLock:0.000}s, the game's lock after it {a.LockAfter:0.000}s");
+            case CastConfirmedEvent cast:
+                return string.Create(c,
+                    $"CAST STARTED (server) {Name(cast.ActionType, cast.ActionId)}, cast {cast.CastTime:0.000}s | {SinceLastUse(cast.Time)}");
+            case RejectedEvent r:
+                return string.Create(c,
+                    $"REFUSED (server) {Name(GameData.KindAction, r.ActionId)} seq {r.Sequence} | {SinceUse(r.Sequence, r.Time)} | args {string.Join(",", r.Args)}");
+            case CastCancelledByServerEvent x:
+                return string.Create(c,
+                    $"CAST CANCELLED (server) {Name(GameData.KindAction, x.ActionId)} | {SinceLastUse(x.Time)} | args {string.Join(",", x.Args)}");
+            case ForcedEvent f:
+                var what = f.EffectType switch
+                {
+                    ActionHooks.KnockbackEffect => "KNOCKED BACK",
+                    ActionHooks.DrawInEffect => "DRAWN IN",
+                    _ => "INTERRUPTED",
+                };
+                return string.Create(c, $"{what} by {Name(f.ActionType, f.ActionId)} (effect type {f.EffectType})");
+            case LogMessageEvent m:
+                return $"MESSAGE {m.MessageId}: {data.Message(m.MessageId)}";
+            default:
+                return null;
+        }
+    }
+
+    private string Name(byte type, uint id) => data.Action(type, id).Name;
+
+    private string SinceUse(ushort sequence, double time) =>
+        sequence != 0 && bySequence.TryGetValue(sequence, out var use) ? $"{Ms(time - use.Time)} after its use" : "its use not seen";
+
+    private string SinceLastUse(double time) =>
+        lastUse is { } use ? $"{Ms(time - use.Time)} after the last use ({use.Name})" : "no use seen";
+
+    private static string Ms(double seconds) => (seconds * 1000).ToString("0", CultureInfo.InvariantCulture) + " ms";
+}
+
+/// <summary>The last events the plugin saw, newest first, for the testing builds' debug window.</summary>
 internal sealed class DebugLog
 {
-    private const int Capacity = 200;
+    private const int Capacity = 300;
 
     private readonly object gate = new();
     private readonly LinkedList<string> lines = new();
-    private readonly Dictionary<ushort, double> used = [];
-
-    /// <summary>The last action used, for the server's messages that name no sequence.</summary>
-    private double lastUse;
 
     public string[] Lines
     {
@@ -36,39 +96,29 @@ internal sealed class DebugLog
             }
         }
     }
+}
 
-    public void Add(GameEvent e)
+/// <summary>One fight's events in order, at their time in the fight, saved with its report (testing builds).</summary>
+internal sealed class FightLog(double origin)
+{
+    private readonly object gate = new();
+    private readonly List<string> lines = [];
+    private List<string>? copy;
+
+    /// <summary>The lines so far, a copy made again only when lines were added since the last.</summary>
+    public List<string> Lines
     {
-        switch (e) {
-            case ActionUsedEvent u:
-                used[u.Sequence] = u.Time;
-                lastUse = u.Time;
-                var press = u.PressedAt is { } pressedAt
-                    ? string.Create(CultureInfo.InvariantCulture, $" | pressed {(u.Time - pressedAt) * 1000:0} ms before ({u.Press})")
-                    : " | press not seen";
-                Add(u.Time, string.Create(CultureInfo.InvariantCulture,
-                    $"USE type {u.Kind} id {u.Id} seq {u.Sequence}{press} | GCD {(u.GcdActive ? "on" : "off")} {u.GcdElapsed:0.000}/{u.GcdTotal:0.000} | cast {u.CastTime:0.000} (id {u.CastActionId} {u.CastElapsed:0.000}/{u.CastTotal:0.000}){(u.Buffs.Length > 0 ? " | statuses " + string.Join(",", u.Buffs) : "")}"));
-                break;
-            case AnswerEvent a:
-                var response = used.TryGetValue(a.Sequence, out var at) ? $"{(a.Time - at) * 1000:0} ms after use" : "use not seen";
-                Add(a.Time, string.Create(CultureInfo.InvariantCulture,
-                    $"ANSWER seq {a.Sequence} type {a.ActionType} id {a.ActionId} lock {a.AnimationLock:0.000}, game's lock after {a.LockAfter:0.000} | {response}"));
-                break;
-            case CastConfirmedEvent c:
-                Add(c.Time, string.Create(CultureInfo.InvariantCulture,
-                    $"CAST STARTED (server) id {c.ActionId} spell {c.SpellId} type {c.ActionType} cast {c.CastTime:0.000} | {(c.Time - lastUse) * 1000:0} ms after the last use"));
-                break;
-            case RejectedEvent r:
-                Add(r.Time, string.Create(CultureInfo.InvariantCulture,
-                    $"REFUSED (server) id {r.ActionId} seq {r.Sequence} | args {string.Join(",", r.Args)}"));
-                break;
-            case CastCancelledByServerEvent x:
-                Add(x.Time, string.Create(CultureInfo.InvariantCulture,
-                    $"CAST CANCELLED (server) id {x.ActionId} | args {string.Join(",", x.Args)}"));
-                break;
-            case LogMessageEvent m:
-                Add(m.Time, $"LOG MESSAGE {m.MessageId}");
-                break;
+        get {
+            lock (gate) {
+                return copy is { } done && done.Count == lines.Count ? done : copy = [.. lines];
+            }
+        }
+    }
+
+    public void Add(double time, string text)
+    {
+        lock (gate) {
+            lines.Add($"{Widgets.ClockMs(time - origin)}  {text}");
         }
     }
 }
