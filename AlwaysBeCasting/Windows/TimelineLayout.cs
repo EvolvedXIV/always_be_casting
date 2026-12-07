@@ -69,7 +69,7 @@ internal static class TimelinePalette
         TimelineInk.CancelledCast => "Cancelled cast",
         TimelineInk.AnimationLock => "Animation lock",
         TimelineInk.Lag => "Lag",
-        TimelineInk.Waiting => "Waiting for the GCD",
+        TimelineInk.Waiting => "Waiting CD",
         TimelineInk.Delay => "Delay",
         TimelineInk.Ready => "GCD ready",
         TimelineInk.CouldNotAct => "Couldn't act",

@@ -86,7 +86,8 @@ the game does.
   draws it and the tooltips. To check a layout change, draw `TimelineLayout`'s output as SVG in a scratch console app
   and screenshot it with Playwright (that's how it was designed). Colours (`TimelinePalette`): the dataviz skill's dark
   palette, checked with its validator as a set where every pair can touch: cast blue, animation lock teal, lag amber,
-  delay red (the user's orange lag failed next to red), waiting grey; "couldn't act" ends hatched grey.
+  delay red (the user's orange lag failed next to red), "Waiting CD" grey (the user's name: the GCD's cooldown);
+  "couldn't act" ends hatched grey.
 - **Overlay options** (the overlay only; the report shows everything): leave GCDs late only because of lag out of the
   counts (and the last late GCD), and lag out of the times (`CategoryTotals.Of`, tested). After a duty ends
   (`IDutyState.DutyCompleted`, after the fight that completed it, or leaving the duty; once per duty) it stays up
