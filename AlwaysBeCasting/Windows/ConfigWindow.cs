@@ -85,19 +85,45 @@ internal sealed class ConfigWindow : Window
             Widgets.HelpMarker("Like a row of the report: when it was, the time lost, the GCDs and the oGCDs between them.");
 
             ImGui.TextUnformatted("Counters (time lost and how many):");
+            Widgets.HelpMarker(
+                "Pure: two GCDs with nothing between. Single, double, multi: one, two, or three or more oGCDs woven " +
+                "between, where they fit. Over weaving: more oGCDs than fit before the next GCD even with no lag (the " +
+                "GCD's cast and every animation lock take longer than its recast). After a hardcast that can be one " +
+                "oGCD; after an instant cast (Swiftcast, Lightspeed) two fit.");
+            var first = true;
             foreach (var category in Categories.All) {
+                if (!first) {
+                    ImGui.SameLine();
+                }
+
+                first = false;
                 var on = o.Counters.Contains(category);
-                ImGui.SameLine();
                 if (ImGui.Checkbox(Categories.ShortName(category) + "##counter", ref on)) {
                     o.Counters = on ? o.Counters | Categories.ToSet(category) : o.Counters & ~Categories.ToSet(category);
                     changed = true;
                 }
             }
 
-            Widgets.HelpMarker("Pure: two GCDs with nothing between. Single, double, triple: one, two or three oGCDs woven between. Quad: four or more.");
             changed |= ImGui.Checkbox("Total of all categories", ref o.ShowTotal);
             changed |= ImGui.Checkbox("Only during fights", ref o.OnlyInCombat);
             Widgets.HelpMarker("Otherwise it stays up for the whole duty, with the last fight's numbers between pulls.");
+
+            Widgets.SectionHeader("Lag (the overlay only; the report shows everything)");
+            changed |= ImGui.Checkbox("Don't count GCDs late only because of lag", ref o.IgnoreLagInCounts);
+            Widgets.HelpMarker(
+                "A GCD is late only because of lag when it would be within your margin without its lag: for example " +
+                "70 ms of lag and 50 ms more, with a 100 ms margin. It adds nothing to the counts, and the last late " +
+                "GCD skips it. A GCD late anyway (70 ms of lag and 150 ms more) still counts.");
+            changed |= ImGui.Checkbox("Leave lag out of the times", ref o.IgnoreLagInTimes);
+            Widgets.HelpMarker(
+                "The times add each late GCD's delay without its lag (150 ms rather than 220 ms in the example above), " +
+                "and nothing for one late only because of lag.");
+
+            Widgets.SectionHeader("After a duty");
+            changed |= Widgets.SliderInt("Stay up as a summary", ref o.SummarySeconds, 0, OverlaySettings.MaxSummarySeconds, "%d s");
+            Widgets.HelpMarker(
+                "When a duty is completed, or you leave it, the overlay stays up this long with the last fight's " +
+                "numbers and a button to its report. 0 turns it off.");
 
             Widgets.SectionHeader("Look");
             changed |= ImGui.Checkbox("Lock in place (clicks go through it)", ref o.Locked);
@@ -113,9 +139,10 @@ internal sealed class ConfigWindow : Window
         var m = config.Misses;
         ImGui.PushTextWrapPos(0);
         ImGui.TextUnformatted(
-            "A GCD is late when it comes after the previous one's recast (or its cast and the 0.1s caster tax). " +
-            "Time you couldn't act is left out. Your lag is measured from the server's answers and taken out of " +
-            "the clipping it caused. What is left counts as a late GCD when it is over the margin for your role.");
+            "A GCD is late when it comes after the previous one's recast (or its cast and the 0.1s caster tax) by " +
+            "more than the margin for your role. Time you couldn't act is left out. Your lag is measured from the " +
+            "server's answers: a GCD that would be within the margin without its lag is marked as late only because " +
+            "of lag, and the overlay can leave those out (Overlay tab).");
         ImGui.PopTextWrapPos();
 
         Widgets.SectionHeader("Margin per role");
@@ -135,7 +162,7 @@ internal sealed class ConfigWindow : Window
         ImGui.TextDisabled($"{MissSettings.DefaultTankMs} ms, healers and magical ranged {MissSettings.DefaultHealerMs} ms");
 
         ImGui.Spacing();
-        ImGui.TextDisabled("Reports already made follow these margins too.");
+        ImGui.TextDisabled("Reports already made follow these margins too. The report window can try other margins.");
         return changed;
     }
 
@@ -143,7 +170,7 @@ internal sealed class ConfigWindow : Window
     {
         var r = config.Reports;
         var changed = ImGui.Checkbox("Summary in the chat log after each fight", ref r.ChatSummary);
-        Widgets.HelpMarker("Only you see it. The plugin never sends anything to the server.");
+        Widgets.HelpMarker("Only you see it, with a [Report] link that opens the fight's report. The plugin never sends anything to the server.");
         changed |= ImGui.Checkbox("Open the report after each fight", ref r.OpenWhenFightEnds);
 
         ImGui.Spacing();

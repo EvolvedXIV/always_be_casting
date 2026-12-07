@@ -6,18 +6,26 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV th
 your GCDs in duties ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in the
-  fight, the GCD delay, the clipping, the GCDs and the oGCDs woven between them (drawn small and raised), and the time
-  between the two GCDs. Summary per weave category, filter and sort.
-- **Your lag is taken out.** The plugin measures how long the server takes to answer each of your actions and takes
-  that out of the clipping it caused, so you see the time you could have saved. Idle time always counts.
-- **A live overlay** with your last late GCD and counters (time lost and how many) for *Pure* gaps (two GCDs with
-  nothing between) and *single*, *double*, *triple* and *quad* weaves. Choose which counters show; move, lock, resize.
+  fight, how it was woven, the GCD delay, the clipping, the lag, the GCDs and the oGCDs woven between them (drawn small
+  and raised), and the time between the two GCDs. Summary per weave category, filter and sort. Try another margin, or
+  show only gaps with some lag, right in the report (− and + change them by 50 ms) without touching the settings.
+- **Weave categories**: *Pure* (two GCDs with nothing between), *single*, *double* and *multi* (three or more) weaves,
+  and **over weaving**: more oGCDs than fit before the next GCD even with no lag. That is worked out from the GCD's real
+  cast and each action's animation lock, so a double weave after a Swiftcast or Lightspeed is fine, and one after a
+  hardcast is over weaving.
+- **Your lag is measured** from how long the server takes to answer each of your actions. A GCD that would be within
+  your margin without its lag is marked as *late only because of lag*. The overlay can leave those out of its counts
+  and lag out of its times; the report always shows everything.
+- **A live overlay** with your last late GCD and counters (time lost and how many) per weave category. Choose which
+  counters show; move, lock, resize. When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last
+  fight, with a button to its report.
 - **Downtime is left out**: time when no enemy can be targeted, you're dead or stunned, in a cutscene, or in a limit
   break. Actions the game refused because the target was out of range or line of sight, and casts it cancelled for
   range, are flagged in the report.
 - **A margin per role** (tank, healer, melee, physical ranged, magical ranged): a GCD counts as late when it's more than
-  that late after lag is taken out. Defaults: 50 ms, and 100 ms for healers and magical ranged.
-- **The last 20 fights are kept**, across restarts; save any report to keep it for good.
+  that late. Defaults: 50 ms, and 100 ms for healers and magical ranged.
+- **The last 20 fights are kept**, across restarts; save any report to keep it for good. The chat summary after each
+  fight has a **[Report]** link that opens it.
 
 Open the reports with `/abc` (or `/alwaysbecasting`) and the settings with `/abc settings`.
 
@@ -27,10 +35,16 @@ without the plugin. The chat summary is only shown to you.
 ## How a late GCD is measured
 
 For two GCDs in a row, the **GCD delay** is the time between them, less the first one's recast (or its cast time
-plus the 0.1s caster tax, if longer), less any time after the GCD was ready when you couldn't act. **Clipping** is the
-part of the delay you spent in an animation lock. Every action's animation lock also includes the time until the
-server's answer; the sum of those answers, up to the clipping, is the **lag**, and the delay without it is the time
-**lost**. A gap is one late GCD when the time lost is over your role's margin.
+plus the 0.1s caster tax, if longer), less any time after the GCD was ready when you couldn't act. The GCD is **late**
+when the delay is over your role's margin.
+
+**Clipping** is the part of the delay you spent in an animation lock. Every action's animation lock also includes the
+time until the server's answer; the sum of those answers, up to the clipping, is the **lag**. A late GCD whose delay
+without the lag is within the margin is **late only because of lag**: with 70 ms of lag and a 100 ms margin, a GCD
+120 ms late is, one 220 ms late is not (it would be 150 ms late anyway).
+
+**Over weaving**: the first GCD's cast and the animation locks of it and every oGCD after it (as the server gave them;
+0.6s, or 0.1s after a cast, until it answers) take longer than the first GCD's recast.
 
 ## Installing
 

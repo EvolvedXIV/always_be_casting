@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using AlwaysBeCasting.Analysis;
 using Xunit;
@@ -35,8 +36,9 @@ public class GcdTrackerTests
         Assert.Equal(0.5, gap.Delay, 6);
         Assert.Equal(0, gap.Clipping, 6);
         Assert.Equal(0, gap.Lag, 6);
-        Assert.Equal(0.5, gap.Lost, 6);
+        Assert.Equal(0.5, gap.DelayWithoutLag, 6);
         Assert.True(gap.IsMiss(0.05));
+        Assert.False(gap.LateOnlyFromLag(0.05));
         Assert.Equal(WeaveCategory.Pure, gap.Category);
     }
 
@@ -53,10 +55,12 @@ public class GcdTrackerTests
         Assert.Equal(WeaveCategory.Double, gap.Category);
         Assert.Equal(2, gap.Weaves);
         Assert.Equal(0, gap.Delay, 6);
+        Assert.Equal(1.8, gap.WeaveTime, 6);
+        Assert.False(gap.IsOverWoven);
     }
 
     [Fact]
-    public void TripleWeaveClipFromLagIsForgiven()
+    public void TripleWeaveClippedByLagIsLateOnlyFromLag()
     {
         // 4 locks of 0.6 s fit a 2.5 s GCD at no ping; at 150 ms each takes 0.75 s and the GCD is 0.5 s late.
         var sim = new TrackerSim(rtt: 0.15);
@@ -67,16 +71,18 @@ public class GcdTrackerTests
         sim.Gcd(sim.FreeAt());
 
         var gap = Assert.Single(sim.Tracker.Gaps);
-        Assert.Equal(WeaveCategory.Triple, gap.Category);
+        Assert.Equal(WeaveCategory.Multi, gap.Category);
+        Assert.False(gap.IsOverWoven);
         Assert.Equal(0.5, gap.Delay, 6);
         Assert.Equal(0.5, gap.Clipping, FrameTolerance);
         Assert.Equal(0.5, gap.Lag, FrameTolerance);
-        Assert.Equal(0, gap.Lost, FrameTolerance);
-        Assert.False(gap.IsMiss(0.05));
+        Assert.Equal(0, gap.DelayWithoutLag, FrameTolerance);
+        Assert.True(gap.IsMiss(0.05));
+        Assert.True(gap.LateOnlyFromLag(0.05));
     }
 
     [Fact]
-    public void QuadWeaveKeepsTheClipThatHappensWithoutLag()
+    public void FourWeavesAreOverWeavingAndKeepTheClipThatHappensWithoutLag()
     {
         // 5 locks of 0.6 s are 0.5 s too long even at no ping; at 150 ms the GCD is 1.25 s late.
         var sim = new TrackerSim(rtt: 0.15);
@@ -88,12 +94,14 @@ public class GcdTrackerTests
         sim.Gcd(sim.FreeAt());
 
         var gap = Assert.Single(sim.Tracker.Gaps);
-        Assert.Equal(WeaveCategory.Quad, gap.Category);
+        Assert.Equal(WeaveCategory.OverWeaving, gap.Category);
+        Assert.Equal(3.0, gap.WeaveTime, 6);
         Assert.Equal(1.25, gap.Delay, 6);
         Assert.Equal(1.25, gap.Clipping, FrameTolerance);
         Assert.Equal(0.75, gap.Lag, FrameTolerance);
-        Assert.Equal(0.5, gap.Lost, FrameTolerance);
+        Assert.Equal(0.5, gap.DelayWithoutLag, FrameTolerance);
         Assert.True(gap.IsMiss(0.05));
+        Assert.False(gap.LateOnlyFromLag(0.05));
     }
 
     [Theory]
@@ -116,23 +124,105 @@ public class GcdTrackerTests
         Assert.Equal(1.185, gap.Delay, 6);
         Assert.Equal(1.185, gap.Clipping, frame + 1e-6);
         Assert.Equal(0.685, gap.Lag, frame + 1e-6);
-        Assert.Equal(0.5, gap.Lost, frame + 1e-6);
+        Assert.Equal(0.5, gap.DelayWithoutLag, frame + 1e-6);
     }
 
     [Fact]
-    public void FiveWeavesCountAsQuad()
+    public void FourWeavesThatFitALongGcdAreMulti()
     {
+        // A 4 s GCD (Six-sided Star): 5 locks of 0.6 s fit.
         var sim = new TrackerSim(rtt: 0.05);
-        sim.Gcd(0);
-        for (var i = 0; i < 5; i++) {
+        sim.Gcd(0, recast: 4.0);
+        for (var i = 0; i < 4; i++) {
             sim.OgcdWhenFree();
         }
 
-        sim.Gcd(sim.FreeAt());
+        sim.Gcd(4.0);
 
         var gap = Assert.Single(sim.Tracker.Gaps);
-        Assert.Equal(5, gap.Weaves);
-        Assert.Equal(WeaveCategory.Quad, gap.Category);
+        Assert.Equal(4, gap.Weaves);
+        Assert.Equal(WeaveCategory.Multi, gap.Category);
+        Assert.Equal(0, gap.Delay, 6);
+    }
+
+    [Theory]
+    [InlineData(1.5, WeaveCategory.OverWeaving)] // 1.5 cast + 0.1 tax + 2 locks of 0.6 = 2.8 > 2.5
+    [InlineData(0, WeaveCategory.Double)] // instant (Swiftcast, Lightspeed): 3 locks of 0.6 = 1.8
+    public void TwoWeavesFitAfterAnInstantCastButNotAfterAHardcast(double cast, WeaveCategory expected)
+    {
+        var sim = new TrackerSim(rtt: 0.1);
+        sim.Gcd(0, cast: cast);
+        if (cast > 0) {
+            sim.Advance(cast + sim.Rtt); // nothing can be used before the cast is done and answered
+        }
+
+        sim.OgcdWhenFree();
+        sim.OgcdWhenFree();
+        sim.Gcd(Math.Max(2.5, sim.FreeAt()));
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(2, gap.Weaves);
+        Assert.Equal(expected, gap.Category);
+        Assert.Equal(cast > 0 ? 0.1 : 0.6, gap.Actions[0].Lock!.Value, 6);
+        if (cast > 0) {
+            // 1.5 + 0.1 (answered at 1.6, free at 1.7), weaves at 1.7 and 2.4: the GCD at 3.1.
+            Assert.Equal(0.6, gap.Delay, 6);
+        }
+        else {
+            Assert.Equal(0, gap.Delay, 6);
+        }
+    }
+
+    [Fact]
+    public void TripleWeaveOnAFastGcdIsOverWeaving()
+    {
+        // 4 locks of 0.6 s don't fit a 2.12 s GCD.
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0, recast: 2.12);
+        for (var i = 0; i < 3; i++) {
+            sim.OgcdWhenFree();
+        }
+
+        sim.Gcd(sim.FreeAt(), recast: 2.12);
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(WeaveCategory.OverWeaving, gap.Category);
+        Assert.Equal(2.4, gap.WeaveTime, 6);
+    }
+
+    [Fact]
+    public void ShorterLocksFromTheServerLeaveMoreRoom()
+    {
+        // The same triple weave on a 2.12 s GCD fits when every lock is 0.5 s.
+        var sim = new TrackerSim(rtt: 0.02, serverLock: 0.5);
+        sim.Gcd(0, recast: 2.12);
+        for (var i = 0; i < 3; i++) {
+            sim.OgcdWhenFree();
+        }
+
+        sim.Gcd(2.12, recast: 2.12);
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(2.0, gap.WeaveTime, 6);
+        Assert.Equal(WeaveCategory.Multi, gap.Category);
+    }
+
+    [Fact]
+    public void UnansweredActionsUseTheUsualLock()
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Use(0, 1, true, 2.5, 0, answer: false);
+        sim.Use(0.6, 100, false, 0, 0, answer: false);
+        sim.Use(1.2, 100, false, 0, 0, answer: false);
+        sim.Use(2.5, 1, true, 2.5, 1.0, answer: false);
+        sim.Gcd(5.0);
+
+        Assert.Equal(2, sim.Tracker.Gaps.Count);
+        var first = sim.Tracker.Gaps[0];
+        Assert.Null(first.Actions[1].Lock);
+        Assert.Equal(1.8, first.WeaveTime, 6); // 3 × 0.6
+        var cast = sim.Tracker.Gaps[1].Actions[0];
+        Assert.Equal(GcdTracker.CasterTax, cast.LockOrDefault, 6);
     }
 
     [Fact]
@@ -148,7 +238,7 @@ public class GcdTrackerTests
         Assert.Equal(0.85, gap.Delay, 6);
         Assert.Equal(0.75, gap.Clipping, FrameTolerance);
         Assert.Equal(0.15, gap.Lag, FrameTolerance);
-        Assert.Equal(0.70, gap.Lost, FrameTolerance);
+        Assert.Equal(0.70, gap.DelayWithoutLag, FrameTolerance);
         Assert.Equal(WeaveCategory.Single, gap.Category);
     }
 
@@ -165,7 +255,7 @@ public class GcdTrackerTests
         Assert.Equal(0.4, gap.Delay, 6);
         Assert.Equal(0.4, gap.Clipping, FrameTolerance);
         Assert.Equal(0.3, gap.Lag, FrameTolerance); // only the weave's 0.3 s, not the GCD's
-        Assert.Equal(0.1, gap.Lost, FrameTolerance);
+        Assert.Equal(0.1, gap.DelayWithoutLag, FrameTolerance);
     }
 
     [Fact]
@@ -369,14 +459,15 @@ public class GcdTrackerTests
 
         sim.Gcd(sim.FreeAt());
         var gap = Assert.Single(sim.Tracker.Gaps);
-        var lostBefore = gap.Lost;
+        var lostBefore = gap.DelayWithoutLag;
         var version = sim.Tracker.Version;
 
         sim.Advance(3.8);
-        sim.Tracker.Answered(3.8, 1);
+        sim.Tracker.Answered(3.8, 1, 0.6);
 
         Assert.True(sim.Tracker.Version > version);
-        Assert.True(gap.Lost < lostBefore - 0.1);
+        Assert.True(gap.DelayWithoutLag < lostBefore - 0.1);
+        Assert.Equal(0.6, gap.Actions[0].Lock!.Value, 6);
         sim.Tracker.Answered(3.9, 0); // sequence 0: never matched
     }
 

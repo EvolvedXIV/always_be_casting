@@ -45,22 +45,107 @@ public class RulesTests
     [Fact]
     public void OverlaySettingsAreClamped()
     {
-        var overlay = new OverlaySettings { Scale = float.NaN, BackgroundAlpha = 7, Counters = (CategorySet)0xFFFF };
+        var overlay = new OverlaySettings { Scale = float.NaN, BackgroundAlpha = 7, Counters = (CategorySet)0xFFFF, SummarySeconds = -3 };
         overlay.Sanitize();
         Assert.Equal(1f, overlay.Scale);
         Assert.Equal(1f, overlay.BackgroundAlpha);
         Assert.Equal(CategorySet.All, overlay.Counters);
+        Assert.Equal(0, overlay.SummarySeconds);
+
+        overlay.SummarySeconds = 100000;
+        overlay.Sanitize();
+        Assert.Equal(OverlaySettings.MaxSummarySeconds, overlay.SummarySeconds);
+        Assert.Equal(30, new OverlaySettings().SummarySeconds);
+        Assert.False(new OverlaySettings().IgnoreLagInCounts);
+        Assert.False(new OverlaySettings().IgnoreLagInTimes);
     }
 
     [Fact]
-    public void CategoriesFoldFourOrMoreWeavesIntoQuad()
+    public void CategoriesFoldThreeOrMoreWeavesIntoMulti()
     {
         Assert.Equal(WeaveCategory.Pure, Categories.FromWeaves(0));
-        Assert.Equal(WeaveCategory.Triple, Categories.FromWeaves(3));
-        Assert.Equal(WeaveCategory.Quad, Categories.FromWeaves(4));
-        Assert.Equal(WeaveCategory.Quad, Categories.FromWeaves(9));
-        Assert.True(CategorySet.All.Contains(WeaveCategory.Quad));
+        Assert.Equal(WeaveCategory.Double, Categories.FromWeaves(2));
+        Assert.Equal(WeaveCategory.Multi, Categories.FromWeaves(3));
+        Assert.Equal(WeaveCategory.Multi, Categories.FromWeaves(9));
+        Assert.True(CategorySet.All.Contains(WeaveCategory.OverWeaving));
         Assert.False((CategorySet.Pure | CategorySet.Double).Contains(WeaveCategory.Single));
+        Assert.Equal(5, Categories.All.Length);
+    }
+
+    [Fact]
+    public void SavedCountersKeepTheirBits()
+    {
+        // Saved by number: 0.1.0.0's Triple (8) is Multi now, its Quad (16) Over weaving.
+        Assert.Equal(8, (int)CategorySet.Multi);
+        Assert.Equal(16, (int)CategorySet.OverWeaving);
+        Assert.Equal(31, (int)CategorySet.All);
+    }
+
+    [Fact]
+    public void OverWeavingFollowsTheCastAndTheLocks()
+    {
+        // A hardcast that leaves no room: 2.5 s cast + 0.1 s tax, then one weave.
+        var hardcast = Gap(delay: 0.6, weaves: 1, expected: 2.6);
+        hardcast.Actions[0].CastTime = 2.5;
+        hardcast.Actions[0].Lock = 0.1;
+        hardcast.Actions[1].Lock = 0.6;
+        Assert.Equal(3.2, hardcast.WeaveTime, 9);
+        Assert.Equal(WeaveCategory.OverWeaving, hardcast.Category);
+
+        // Three weaves with 0.6 s locks fit 2.5 s (2.4), not 2.3 s.
+        Assert.Equal(WeaveCategory.Multi, Gap(delay: 0, weaves: 3).Category);
+        Assert.Equal(WeaveCategory.OverWeaving, Gap(delay: 0.2, weaves: 3, expected: 2.3).Category);
+
+        // A long lock from the server: two weaves of 0.8 s after a 0.6 s GCD need 2.2 s.
+        var longLocks = Gap(delay: 0, weaves: 2, expected: 2.1);
+        longLocks.Actions[1].Lock = 0.8;
+        longLocks.Actions[2].Lock = 0.8;
+        Assert.Equal(WeaveCategory.OverWeaving, longLocks.Category);
+
+        // Pure can't be over woven, and a cancelled cast isn't a weave.
+        Assert.Equal(WeaveCategory.Pure, Gap(delay: 3, weaves: 0, expected: 0.5).Category);
+        var cancelled = Gap(delay: 1, weaves: 0);
+        cancelled.Actions.Insert(1, new ActionRecord { Id = 3, Gcd = true, Cancelled = true, CastTime = 2.0, Time = 2.5 });
+        Assert.Equal(0, cancelled.Weaves);
+        Assert.Equal(WeaveCategory.Pure, cancelled.Category);
+    }
+
+    [Theory]
+    [InlineData(0.12, 0.07, true, true)] // 50 ms late without its 70 ms of lag: within 100 ms
+    [InlineData(0.22, 0.07, true, false)] // 150 ms late without its lag: late anyway
+    [InlineData(0.09, 0.00, false, false)] // within the margin
+    [InlineData(0.10, 0.00, false, false)] // exactly the margin
+    public void LateIsTheWholeDelayAndLagOnlyIsMarked(double delay, double lag, bool late, bool lagOnly)
+    {
+        var gap = Lagged(delay, lag);
+        Assert.Equal(lag, gap.Lag, 9);
+        Assert.Equal(late, gap.IsMiss(0.1));
+        Assert.Equal(lagOnly, gap.LateOnlyFromLag(0.1));
+    }
+
+    [Fact]
+    public void OverlayOptionsLeaveOutLag()
+    {
+        // A: 70 ms of lag made it late (50 ms without). B: 150 ms late even without its 70 ms of lag.
+        var gaps = new List<GapRecord> { Lagged(0.12, 0.07), Lagged(0.22, 0.07) };
+
+        var all = CategoryTotals.Of(gaps, 0.1);
+        Assert.Equal(2, all.TotalCount);
+        Assert.Equal(0.34, all.TotalTime, 9);
+        Assert.Equal(1, all.LagOnlyCount);
+        Assert.Equal(0.14, all.Lag, 9);
+
+        var noLagCounts = CategoryTotals.Of(gaps, 0.1, skipLagOnlyCounts: true);
+        Assert.Equal(1, noLagCounts.TotalCount);
+        Assert.Equal(0.34, noLagCounts.TotalTime, 9);
+
+        var noLagTimes = CategoryTotals.Of(gaps, 0.1, takeOutLag: true);
+        Assert.Equal(2, noLagTimes.TotalCount);
+        Assert.Equal(0.15, noLagTimes.TotalTime, 9);
+
+        var both = CategoryTotals.Of(gaps, 0.1, skipLagOnlyCounts: true, takeOutLag: true);
+        Assert.Equal(1, both.Count(WeaveCategory.Pure));
+        Assert.Equal(0.15, both.Time(WeaveCategory.Pure), 9);
     }
 
     [Fact]
@@ -72,7 +157,7 @@ public class RulesTests
             Gap(delay: 0.02, weaves: 0), // under the margin
             Gap(delay: 0.3, weaves: 2),  // miss, double
             Gap(delay: 0.2, weaves: 2),  // miss, double
-            Gap(delay: 1.0, weaves: 6),  // miss, quad
+            Gap(delay: 1.0, weaves: 6),  // miss, over weaving
         };
 
         var totals = CategoryTotals.Of(gaps, 0.05);
@@ -80,7 +165,7 @@ public class RulesTests
         Assert.Equal(0.5, totals.Time(WeaveCategory.Pure), 9);
         Assert.Equal(2, totals.Count(WeaveCategory.Double));
         Assert.Equal(0.5, totals.Time(WeaveCategory.Double), 9);
-        Assert.Equal(1, totals.Count(WeaveCategory.Quad));
+        Assert.Equal(1, totals.Count(WeaveCategory.OverWeaving));
         Assert.Equal(0, totals.Count(WeaveCategory.Single));
         Assert.Equal(4, totals.TotalCount);
         Assert.Equal(2.0, totals.TotalTime, 9);
@@ -95,21 +180,30 @@ public class RulesTests
         gap.Actions[1].Response = 0.2;
         gap.Actions[^1].Response = 3; // the next gap's business
         Assert.Equal(0.25, gap.Lag, 9);
-        Assert.Equal(0.15, gap.Lost, 9);
+        Assert.Equal(0.15, gap.DelayWithoutLag, 9);
 
         gap.LagFrom = 0.5; // the leading GCD's wait started before the player was last free
         Assert.Equal(0.2, gap.Lag, 9);
     }
 
-    internal static GapRecord Gap(double delay, int weaves, double time = 0)
+    internal static GapRecord Gap(double delay, int weaves, double time = 0, double expected = 2.5)
     {
-        var gap = new GapRecord { Time = time, Delay = delay, Between = 2.5 + delay, Expected = 2.5 };
+        var gap = new GapRecord { Time = time, Delay = delay, Between = expected + delay, Expected = expected };
         gap.Actions.Add(new ActionRecord { Id = 1, Gcd = true, Time = time });
         for (var i = 0; i < weaves; i++) {
             gap.Actions.Add(new ActionRecord { Id = 100, Time = time + 0.7 * (i + 1) });
         }
 
-        gap.Actions.Add(new ActionRecord { Id = 2, Gcd = true, Time = time + 2.5 + delay });
+        gap.Actions.Add(new ActionRecord { Id = 2, Gcd = true, Time = time + expected + delay });
+        return gap;
+    }
+
+    /// <summary>A pure gap whose delay is all clipping, <paramref name="lag"/> of it the leading GCD's answer.</summary>
+    private static GapRecord Lagged(double delay, double lag)
+    {
+        var gap = Gap(delay, weaves: 0);
+        gap.Clipping = delay;
+        gap.Actions[0].Response = lag;
         return gap;
     }
 }

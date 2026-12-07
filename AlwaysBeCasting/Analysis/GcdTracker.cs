@@ -30,6 +30,9 @@ public sealed class GcdTracker
     /// <summary>Answers slower than this are not taken as the action's response time.</summary>
     private const double MaxResponse = 5.0;
 
+    /// <summary>A longer animation lock than this in an answer is not believed.</summary>
+    private const double MaxLock = 5.0;
+
     private readonly double origin;
     private readonly List<GapRecord> gaps = [];
     private readonly Dictionary<ushort, ActionRecord> bySequence = [];
@@ -126,7 +129,8 @@ public sealed class GcdTracker
     }
 
     /// <summary>The server answered the action with this sequence number.</summary>
-    public void Answered(double time, ushort sequence)
+    /// <param name="animationLock">The animation lock the answer gave (seconds), if known.</param>
+    public void Answered(double time, ushort sequence, double? animationLock = null)
     {
         if (sequence == 0 || !bySequence.TryGetValue(sequence, out var record)) {
             return;
@@ -135,6 +139,12 @@ public sealed class GcdTracker
         var response = time - origin - record.WaitStart;
         if (response is >= 0 and <= MaxResponse && record.Response is null) {
             record.Response = response;
+            Version++;
+        }
+
+        // The lock decides whether the weaves fit (over weaving); kept to the millisecond.
+        if (animationLock is >= 0 and <= MaxLock && record.Lock is null) {
+            record.Lock = Math.Round(animationLock.Value, 3);
             Version++;
         }
 

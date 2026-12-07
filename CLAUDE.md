@@ -33,8 +33,12 @@ the game does.
   - delay = time between − the leading GCD's recast (or cast + 0.1 s caster tax) − downtime after the GCD was ready,
     as XIVAnalysis's "GCD Delay" (`src/parser/core/modules/AlwaysBeCasting/`), but downtime only after the GCD was ready;
   - clipping = the part of the delay spent locked; lag = min(clipping, the response times of actions that started
-    waiting on the server since the player was last free before the GCD was ready); lost = delay − lag;
-  - a miss when lost > the role's margin (`Configuration/Settings.cs`); weave category by oGCD count, 4+ is Quad;
+    waiting on the server since the player was last free before the GCD was ready);
+  - late when the delay > the role's margin (`Configuration/Settings.cs`); *late only because of lag* when
+    delay − lag ≤ the margin (the user's choice: lag is part of the delay, not taken out first);
+  - weave category by oGCD count (3+ is Multi), or Over weaving when the leading GCD's cast plus its own and every
+    oGCD's animation lock (`ActionRecord.Lock`, from the server's answer; 0.6 s, 0.1 s after a cast, until it answers)
+    is longer than its recast (`GapRecord.WeaveTime` > `Expected`);
   - a cast GCD that is cancelled withdraws its gap and the gap before it stays open; an action during a cast, or a
     cancel signal before the cast's last 0.1 s, means cancelled; death resets the chain.
 - **Reading the game** (`Game/`): `ActionHooks` hooks `ActionManager.UseActionLocation` (every executed action,
@@ -44,12 +48,21 @@ the game does.
   hostile enemy in combat. `IChatGui.LogMessage` gives the range messages (ids in `GameData.RangeMessageIds`).
   `FightRecorder` runs a tracker per fight (in combat, in a duty, not PvP; actions from 5 s before count).
 - **Reports** (`Reports/`): `ReportStore` (tested) keeps `recent/` (20) and `saved/` JSON files under the plugin's
-  config folder; `ReportService` does the file work on a background task.
-- **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings,
-  and `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`).
+  config folder; `ReportService` does the file work on a background task. The chat summary has a `[Report]` link:
+  `IChatGui.AddChatLinkHandler` with one command id per report (ids start at the load time in Unix seconds, so links
+  from before a reload never open another report; the last 50 work).
+- **Windows**: report (`ReportWindow`: margin and lag filters with −/+ in 50 ms steps, for that look only, reset when
+  it closes), overlay (`OverlayWindow`, preview while the settings are open), settings, and `/abc debug`
+  (`DebugWindow`, testing builds only, `#if TESTING`).
+- **Overlay options** (the overlay only; the report shows everything): leave GCDs late only because of lag out of the
+  counts (and the last late GCD), and lag out of the times (`CategoryTotals.Of`, tested). After a duty ends
+  (`IDutyState.DutyCompleted`, after the fight that completed it, or leaving the duty; once per duty) it stays up
+  `SummarySeconds` (30) with the last fight's numbers and a Report button, clickable even when locked.
 
 Not yet seen in game (check with `/abc debug` in a testing build): GCD recast and cast time read right after
 `UseActionLocation`, the answer's sequence matching, cancel detection, the range message ids arriving through
-`IChatGui.LogMessage`, the enemy scan for downtime, and which `BoundByDuty` flags a duty sets.
+`IChatGui.LogMessage`, the enemy scan for downtime, and which `BoundByDuty` flags a duty sets. Since 0.1.1.0: the
+answers' `AnimationLock` values (0.6 s for most actions, 0.1 s after a cast, as assumed), `IDutyState.DutyCompleted`,
+and the chat link.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

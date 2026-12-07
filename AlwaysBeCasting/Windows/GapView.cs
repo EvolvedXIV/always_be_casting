@@ -66,6 +66,10 @@ internal static class GapView
                 if (action.Response is { } response) {
                     ImGui.TextDisabled($"Server answered in {Widgets.Milliseconds(response)}");
                 }
+
+                if (action.Lock is { } animationLock && !action.Cancelled) {
+                    ImGui.TextDisabled($"Animation lock {Widgets.Seconds(animationLock)}");
+                }
             }
 
             x += side + spacing;
@@ -94,7 +98,63 @@ internal static class GapView
         }
     }
 
-    /// <summary>The clipping, and the part of it that lag explains.</summary>
+    /// <summary>
+    /// The GCD delay: orange when late, blue with a mark when late only because of lag, grey when not late (listed
+    /// for an out-of-range flag).
+    /// </summary>
+    public static void Delay(GapRecord gap, double margin)
+    {
+        if (!gap.IsMiss(margin)) {
+            ImGui.TextDisabled(Widgets.Seconds(gap.Delay));
+            Widgets.Tooltip($"Within the {Widgets.Milliseconds(margin)} margin; listed for its out-of-range flag.");
+            return;
+        }
+
+        if (!gap.LateOnlyFromLag(margin)) {
+            ImGui.TextColored(Widgets.LateColor, Widgets.Seconds(gap.Delay));
+            return;
+        }
+
+        using (ImRaii.Group()) {
+            ImGui.TextColored(Widgets.LagColor, Widgets.Seconds(gap.Delay));
+            ImGui.SameLine(0, 3 * Widgets.Scale);
+            Widgets.Icon(FontAwesomeIcon.Wifi, Widgets.LagColor);
+        }
+
+        Widgets.Tooltip(LagOnlyText(gap, margin));
+    }
+
+    /// <summary>Why a GCD counts as late only because of lag.</summary>
+    public static string LagOnlyText(GapRecord gap, double margin) =>
+        $"Late only because of lag: without its {Widgets.Seconds(gap.Lag)} of lag it would be " +
+        $"{Widgets.Seconds(gap.DelayWithoutLag)} late, within the {Widgets.Milliseconds(margin)} margin.";
+
+    /// <summary>The weave category; over weaving says what didn't fit.</summary>
+    public static void Category(GapRecord gap)
+    {
+        var category = gap.Category;
+        if (category == WeaveCategory.OverWeaving) {
+            ImGui.TextColored(Widgets.OverWeavingColor, Categories.ShortName(category));
+            Widgets.Tooltip(OverWeavingText(gap));
+        }
+        else {
+            ImGui.TextUnformatted(Categories.ShortName(category));
+            Widgets.Tooltip(Categories.Description(category));
+        }
+    }
+
+    /// <summary>What didn't fit in an over-woven gap.</summary>
+    public static string OverWeavingText(GapRecord gap)
+    {
+        var leading = gap.Actions.Count > 0 ? gap.Actions[0] : null;
+        var takes = leading is { CastTime: > 0 }
+            ? $"Its {Widgets.Seconds(leading.CastTime)} cast and the animation locks take"
+            : "The animation locks take";
+        return $"Over weaving: {gap.Weaves} oGCD{(gap.Weaves == 1 ? "" : "s")} after a GCD that gives " +
+            $"{Widgets.Seconds(gap.Expected)}. {takes} {Widgets.Seconds(gap.WeaveTime)} even with no lag.";
+    }
+
+    /// <summary>The time spent in animation locks after the GCD was ready.</summary>
     public static void Clipping(GapRecord gap)
     {
         if (gap.Clipping < 0.005) {
@@ -103,9 +163,19 @@ internal static class GapView
         }
 
         ImGui.TextUnformatted(Widgets.Seconds(gap.Clipping));
-        if (gap.Lag >= 0.005) {
-            ImGui.TextDisabled($"lag {Widgets.Seconds(gap.Lag)}");
+        Widgets.Tooltip("Time after the GCD was ready that you were locked in an animation or waiting on the server.");
+    }
+
+    /// <summary>The part of the delay that lag explains.</summary>
+    public static void Lag(GapRecord gap)
+    {
+        if (gap.Lag < 0.005) {
+            ImGui.TextDisabled("-");
+            return;
         }
+
+        ImGui.TextUnformatted(Widgets.Seconds(gap.Lag));
+        Widgets.Tooltip("The part of the clipping that the server's answers explain: the time your actions waited on it.");
     }
 
     private static void Flag(ref bool first, FontAwesomeIcon icon, Vector4 color, string tooltip)

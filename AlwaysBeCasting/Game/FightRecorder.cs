@@ -3,10 +3,14 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using AlwaysBeCasting.Analysis;
+using Dalamud.Game.DutyState;
 
 namespace AlwaysBeCasting.Game;
 
-/// <summary>The fight in progress (or the last one, between pulls), for the overlay and the report window.</summary>
+/// <summary>
+/// The fight in progress, or the last one: between pulls, and after the duty until the next one starts. For the overlay
+/// and the report window.
+/// </summary>
 internal sealed class LiveView
 {
     public static readonly LiveView Empty = new();
@@ -14,6 +18,12 @@ internal sealed class LiveView
     public bool Fighting { get; init; }
 
     public bool InDuty { get; init; }
+
+    /// <summary>When the duty ended (completed, or left), if it has; null again once another fight starts.</summary>
+    public DateTime? DutyEndedUtc { get; init; }
+
+    /// <summary>The last finished fight's report, when it made one (it had a gap between GCDs).</summary>
+    public string? ReportId { get; init; }
 
     public DateTime StartedUtc { get; init; }
 
@@ -55,11 +65,23 @@ internal sealed class FightRecorder : IDisposable
     private bool lastInDuty;
     private GameSnapshot previous;
 
+    /// <summary>The last finished fight's report id, if it made one.</summary>
+    private string? lastReportId;
+
+    /// <summary>When the duty ended; set once per duty.</summary>
+    private DateTime? dutyEndedUtc;
+
+    private bool dutyEnded;
+    private bool dutyEndsPending;
+    private bool completionPending;
+    private volatile bool dutyCompleted;
+
     public FightRecorder(GameData data)
     {
         this.data = data;
         reader = new GameReader(data);
         hooks = new ActionHooks(clock);
+        Service.DutyState.DutyCompleted += OnDutyCompleted;
     }
 
     /// <summary>A fight with at least one gap between GCDs ended.</summary>
@@ -77,6 +99,7 @@ internal sealed class FightRecorder : IDisposable
 
     public void Dispose()
     {
+        Service.DutyState.DutyCompleted -= OnDutyCompleted;
         hooks.Dispose();
     }
 
@@ -113,8 +136,48 @@ internal sealed class FightRecorder : IDisposable
             EndFight(now);
         }
 
+        TrackDutyEnd(snapshot);
         Publish(snapshot);
         previous = snapshot;
+    }
+
+    /// <summary>Dalamud's duty state: the duty was completed. Only noted here; handled on the next update.</summary>
+    private void OnDutyCompleted(IDutyStateEventArgs args) => dutyCompleted = true;
+
+    /// <summary>
+    /// The duty ends when it is completed (after the fight that completed it), or when the player leaves it, whichever
+    /// comes first. A new duty starts over, and so does a fight after the end.
+    /// </summary>
+    private void TrackDutyEnd(GameSnapshot snapshot)
+    {
+        var inDuty = snapshot.InDuty && !snapshot.PvP;
+        if (dutyCompleted) {
+            dutyCompleted = false;
+            completionPending = inDuty;
+        }
+
+        if (inDuty && !lastInDuty) {
+            // A new duty: nothing has ended, and the last duty's fight is no longer shown.
+            dutyEnded = false;
+            dutyEndedUtc = null;
+            lastReportId = null;
+            dutyEndsPending = true;
+        }
+
+        if (dutyEnded || tracker is not null) {
+            return;
+        }
+
+        var left = !inDuty && lastInDuty;
+        if (completionPending || left) {
+#if TESTING
+            Log.Add(snapshot.Time, completionPending ? "duty completed" : "left the duty");
+#endif
+            completionPending = false;
+            dutyEnded = true;
+            dutyEndedUtc = DateTime.UtcNow;
+            dutyEndsPending = true;
+        }
     }
 
     private void StartFight(GameSnapshot snapshot)
@@ -130,6 +193,8 @@ internal sealed class FightRecorder : IDisposable
             Role = role,
         };
         tracker = new GcdTracker(snapshot.Time);
+        dutyEnded = false;
+        dutyEndedUtc = null;
 
         // The opener's first actions may come just before combat starts.
         foreach (var e in recent.Where(e => e.Time >= snapshot.Time - PrePullSeconds)) {
@@ -156,6 +221,7 @@ internal sealed class FightRecorder : IDisposable
 #if TESTING
         Log.Add(now, $"fight ended: {report.Gaps.Count} gaps, {report.GcdCount} GCDs");
 #endif
+        lastReportId = report.Gaps.Count > 0 ? report.Id : null;
         if (report.Gaps.Count > 0) {
             FightEnded?.Invoke(report);
         }
@@ -174,7 +240,7 @@ internal sealed class FightRecorder : IDisposable
                 break;
 
             case AnswerEvent answer:
-                target.Answered(answer.Time, answer.Sequence);
+                target.Answered(answer.Time, answer.Sequence, answer.AnimationLock);
                 break;
 
             case LogMessageEvent message when GameData.RangeMessageIds.Contains(message.MessageId):
@@ -226,12 +292,14 @@ internal sealed class FightRecorder : IDisposable
         var version = tracker?.Version ?? -1;
         var inDuty = snapshot.InDuty && !snapshot.PvP;
         var fightChanged = Live.Fighting != (tracker is not null);
-        if (!fightChanged && version == publishedVersion && inDuty == lastInDuty) {
+        if (!fightChanged && version == publishedVersion && inDuty == lastInDuty && !dutyEndsPending) {
             return;
         }
 
+        var enteredDuty = inDuty && !lastInDuty;
         publishedVersion = version;
         lastInDuty = inDuty;
+        dutyEndsPending = false;
 
         if (tracker is not null && fight is not null) {
             Live = new LiveView
@@ -247,21 +315,25 @@ internal sealed class FightRecorder : IDisposable
                 Gaps = tracker.Gaps.Select(g => g.Clone()).ToList(),
             };
         }
+        else if (enteredDuty || !Live.HasFight) {
+            // A new duty starts with nothing to show.
+            Live = inDuty ? new LiveView { InDuty = true } : LiveView.Empty;
+        }
         else {
-            // Between pulls: keep the last fight's numbers while in the duty.
-            Live = inDuty
-                ? new LiveView
-                {
-                    InDuty = true,
-                    StartedUtc = Live.StartedUtc,
-                    Duty = Live.Duty,
-                    Job = Live.Job,
-                    JobId = Live.JobId,
-                    Role = Live.Role,
-                    GcdCount = Live.GcdCount,
-                    Gaps = Live.Gaps,
-                }
-                : LiveView.Empty;
+            // Between pulls, and after the duty (for the overlay's summary): the last fight's numbers.
+            Live = new LiveView
+            {
+                InDuty = inDuty,
+                DutyEndedUtc = dutyEndedUtc,
+                ReportId = lastReportId,
+                StartedUtc = Live.StartedUtc,
+                Duty = Live.Duty,
+                Job = Live.Job,
+                JobId = Live.JobId,
+                Role = Live.Role,
+                GcdCount = Live.GcdCount,
+                Gaps = Live.Gaps,
+            };
         }
     }
 }
