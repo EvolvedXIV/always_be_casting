@@ -127,6 +127,9 @@ public sealed class ActionRecord
     /// <summary>A cast that was cancelled (the game gave the GCD back). Shown, but not a GCD of the chain.</summary>
     public bool Cancelled { get; set; }
 
+    /// <summary>A limit break: shown, but not a weave.</summary>
+    public bool LimitBreak { get; set; }
+
     /// <summary>Seconds from the fight's start; negative before the pull.</summary>
     public double Time { get; set; }
 
@@ -138,6 +141,9 @@ public sealed class ActionRecord
 
     /// <summary>The animation lock the server's answer gave (seconds), once it has answered.</summary>
     public double? Lock { get; set; }
+
+    /// <summary>For a GCD, the recast it started (seconds).</summary>
+    public double? Recast { get; set; }
 
     /// <summary>When the action started waiting on the server: its use, or the end of its cast.</summary>
     [JsonIgnore]
@@ -197,13 +203,57 @@ public sealed class GapRecord
     /// </summary>
     public double LagFrom { get; set; }
 
-    /// <summary>The leading GCD, what came between (oGCDs, cancelled casts), and the trailing GCD.</summary>
+    /// <summary>
+    /// The leading GCD, what came between (oGCDs, cancelled casts), and the trailing GCD. A gap after downtime has no
+    /// leading GCD, and one cut by downtime no trailing GCD.
+    /// </summary>
     public List<ActionRecord> Actions { get; set; } = [];
 
     public List<RangeFlag> RangeFlags { get; set; } = [];
 
+    /// <summary>
+    /// The gap ends where the player couldn't act any more (no target, stunned...) with no GCD to close it: its delay
+    /// is how long the GCD had been ready by then.
+    /// </summary>
+    public bool BeforeDowntime { get; set; }
+
+    /// <summary>
+    /// The gap starts where the player could act again, with no GCD to open it: its delay is how much later than
+    /// <see cref="GcdTracker.ReturnGrace"/> (or the GCD's recast, if longer) the first GCD came.
+    /// </summary>
+    public bool AfterDowntime { get; set; }
+
+    /// <summary>The GCD that opened the gap, if one did.</summary>
     [JsonIgnore]
-    public int Weaves => Actions.Count < 2 ? 0 : Actions.Skip(1).Take(Actions.Count - 2).Count(a => !a.Gcd);
+    public ActionRecord? Leading => AfterDowntime || Actions.Count == 0 ? null : Actions[0];
+
+    /// <summary>Where the actions between the GCDs start and end (exclusive) in <see cref="Actions"/>.</summary>
+    private (int Start, int End) Middle
+    {
+        get {
+            var count = Actions.Count;
+            var start = Math.Min(AfterDowntime ? 0 : 1, count);
+            var end = Math.Min(count, BeforeDowntime ? count : count - 1);
+            return (start, Math.Max(start, end));
+        }
+    }
+
+    /// <summary>The oGCDs between the GCDs (not cancelled casts or limit breaks).</summary>
+    [JsonIgnore]
+    public int Weaves
+    {
+        get {
+            var (start, end) = Middle;
+            var count = 0;
+            for (var i = start; i < end; i++) {
+                if (IsWeave(Actions[i])) {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
 
     /// <summary>
     /// The least time the leading GCD and the oGCDs after it take with no lag: the GCD's cast, then each one's
@@ -213,14 +263,10 @@ public sealed class GapRecord
     public double WeaveTime
     {
         get {
-            if (Actions.Count == 0) {
-                return 0;
-            }
-
-            var leading = Actions[0];
-            var time = leading.CastTime + leading.LockOrDefault;
-            for (var i = 1; i < Actions.Count - 1; i++) {
-                if (!Actions[i].Gcd) {
+            var time = Leading is { } leading ? leading.CastTime + leading.LockOrDefault : 0;
+            var (start, end) = Middle;
+            for (var i = start; i < end; i++) {
+                if (IsWeave(Actions[i])) {
                     time += Actions[i].LockOrDefault;
                 }
             }
@@ -243,17 +289,18 @@ public sealed class GapRecord
     [JsonIgnore]
     public bool HasCancelledCast => Actions.Any(a => a.Cancelled);
 
-    /// <summary>The part of the clipping that the server's answers explain.</summary>
+    /// <summary>The part of the delay that the server's answers explain (at most the clipping).</summary>
     [JsonIgnore]
     public double Lag
     {
         get {
-            if (Clipping <= 0 || Actions.Count < 2) {
+            if (Clipping <= 0) {
                 return 0;
             }
 
+            // Every action but the trailing GCD, whose wait is the next gap's.
             var waited = 0.0;
-            for (var i = 0; i < Actions.Count - 1; i++) {
+            for (var i = 0; i < Middle.End; i++) {
                 var action = Actions[i];
                 if (!action.Cancelled && action.Response is { } response && action.WaitStart >= LagFrom - 1e-9) {
                     waited += response;
@@ -276,6 +323,8 @@ public sealed class GapRecord
 
     /// <summary>Whether the report lists this gap: a miss, or one with an out-of-range flag.</summary>
     public bool IsListed(double margin) => IsMiss(margin) || RangeFlags.Count > 0;
+
+    private static bool IsWeave(ActionRecord action) => !action.Gcd && !action.LimitBreak;
 
     public GapRecord Clone()
     {
@@ -362,7 +411,11 @@ public sealed record GapFilter(double Margin, int MinLagMs = 0, CategorySet Show
 /// <summary>One fight's results, as saved on disk.</summary>
 public sealed class FightReport
 {
-    public const int CurrentFormat = 1;
+    /// <summary>
+    /// 2 (0.1.1.0): gaps stop at downtime (<see cref="GapRecord.BeforeDowntime"/>, <see cref="GapRecord.AfterDowntime"/>);
+    /// level, GCD recast and downtime. 1 (0.1.0.0): gaps went across downtime.
+    /// </summary>
+    public const int CurrentFormat = 2;
 
     public int Format { get; set; } = CurrentFormat;
 
@@ -384,6 +437,15 @@ public sealed class FightReport
 
     public Role Role { get; set; }
 
+    /// <summary>The player's level in the fight (synced, in a synced duty); 0 in reports from before 0.1.1.0.</summary>
+    public int Level { get; set; }
+
+    /// <summary>The GCD recast the player had most often (seconds); 0 in reports from before 0.1.1.0.</summary>
+    public double GcdRecast { get; set; }
+
+    /// <summary>Seconds the player couldn't act (no target, stunned...): not measured.</summary>
+    public double Downtime { get; set; }
+
     public int GcdCount { get; set; }
 
     /// <summary>Every gap between two GCDs of the fight.</summary>
@@ -393,10 +455,19 @@ public sealed class FightReport
     public double Lag => Gaps.Sum(g => g.Lag);
 
     [JsonIgnore]
-    public double Downtime => Gaps.Sum(g => g.Downtime);
-
-    [JsonIgnore]
     public int RangeFlagCount => Gaps.Sum(g => g.RangeFlags.Count);
+
+    /// <summary>
+    /// Brings a report read from disk up to this version. Gaps across downtime (format 1) aren't measured any more:
+    /// they are dropped.
+    /// </summary>
+    public void Upgrade()
+    {
+        if (Format < 2) {
+            Gaps.RemoveAll(g => g.Downtime >= 0.05);
+            Format = CurrentFormat;
+        }
+    }
 
     public static string NewId(DateTime startedUtc) =>
         $"{startedUtc:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";

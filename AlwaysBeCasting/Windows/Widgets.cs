@@ -21,6 +21,9 @@ internal static class Widgets
     /// <summary>Over weaving.</summary>
     public static readonly Vector4 OverWeavingColor = ImGuiColors.DalamudYellow;
 
+    /// <summary>Idle before downtime, or slow after it.</summary>
+    public static readonly Vector4 IdleColor = ImGuiColors.DalamudViolet;
+
     public static float Scale => ImGui.GetIO().FontGlobalScale;
 
     public static float ItemWidth => 220 * Scale;

@@ -15,6 +15,9 @@ namespace AlwaysBeCasting.Windows;
 /// <summary>How a gap is drawn, in the report's table and on the overlay.</summary>
 internal static class GapView
 {
+    /// <summary>What "couldn't act" covers, for tooltips.</summary>
+    private const string CouldNotAct = "no target, stunned, cutscene, limit break";
+
     private static readonly Vector4 CancelledTint = new(1, 1, 1, 0.4f);
     private static readonly Vector4 MissingIcon = new(0.3f, 0.3f, 0.3f, 1f);
 
@@ -78,31 +81,49 @@ internal static class GapView
         }
     }
 
-    /// <summary>"3.44s between GCDs", and the gap's flags below it (the overlay's row).</summary>
+    /// <summary>"3.44s between GCDs" (or until or after downtime) and the gap's flags, on one line (the overlay's row).</summary>
     public static void Info(GapRecord gap, GameData data, double margin)
     {
-        ImGui.TextUnformatted($"{Widgets.Seconds(gap.Between)} between GCDs");
-        Flags(gap, data, margin);
+        ImGui.TextUnformatted(BetweenText(gap));
+        Flags(gap, data, margin, sameLine: true);
     }
 
-    /// <summary>The time between the two GCDs (the report's Total column).</summary>
+    /// <summary>The gap's length in words: between two GCDs, or up to or from downtime.</summary>
+    public static string BetweenText(GapRecord gap)
+    {
+        var between = Widgets.Seconds(gap.Between);
+        return (gap.AfterDowntime, gap.BeforeDowntime) switch
+        {
+            (false, false) => $"{between} between GCDs",
+            (false, true) => $"{between} until downtime",
+            (true, false) => $"{between} after downtime",
+            _ => $"{between} between downtimes",
+        };
+    }
+
+    /// <summary>The time between the two GCDs, or up to or from downtime (the report's Total column).</summary>
     public static void Total(GapRecord gap)
     {
         ImGui.TextUnformatted(Widgets.Seconds(gap.Between));
-        var downtime = gap.Downtime >= 0.005
-            ? $" {Widgets.Seconds(gap.Downtime)} when you couldn't act is left out of the delay."
-            : "";
-        Widgets.Tooltip(
-            $"{Widgets.Seconds(gap.Between)} between the two GCDs; the first one gives {Widgets.Seconds(gap.Expected)}.{downtime}");
+        var between = Widgets.Seconds(gap.Between);
+        var expected = Widgets.Seconds(gap.Expected);
+        Widgets.Tooltip((gap.AfterDowntime, gap.BeforeDowntime) switch
+        {
+            (false, false) => $"{between} between the two GCDs; the first one gives {expected}.",
+            (false, true) => $"{between} from the GCD until you couldn't act ({CouldNotAct}); it gives {expected}.",
+            (true, false) => $"{between} from when you could act again until the GCD. It may take {expected}: " +
+                $"{Widgets.Seconds(GcdTracker.ReturnGrace)} to target and start, or what was left of the recast.",
+            _ => $"{between} between two downtimes, with no GCD.",
+        });
     }
 
     /// <summary>
     /// Icons for what else happened in the gap, on one line: out of range, a cancelled cast, late only because of lag,
-    /// over weaving, time you couldn't act. Nothing when there's none.
+    /// over weaving, idle before or slow after downtime. Nothing when there's none.
     /// </summary>
-    public static void Flags(GapRecord gap, GameData data, double margin)
+    public static void Flags(GapRecord gap, GameData data, double margin, bool sameLine = false)
     {
-        var first = true;
+        var first = !sameLine;
         if (gap.RangeFlags.Count > 0) {
             Flag(ref first, FontAwesomeIcon.RulerHorizontal, ImGuiColors.DalamudOrange,
                 "Out of range: the game refused an action\n" + string.Join("\n",
@@ -121,15 +142,29 @@ internal static class GapView
             Flag(ref first, FontAwesomeIcon.LayerGroup, Widgets.OverWeavingColor, OverWeavingText(gap));
         }
 
-        if (gap.Downtime >= 0.05) {
-            Flag(ref first, FontAwesomeIcon.Clock, ImGuiColors.DalamudGrey,
-                $"{Widgets.Seconds(gap.Downtime)} when you couldn't act (no target, dead, stunned, cutscene, limit break) is left out of the delay.");
+        if (gap.IsMiss(margin)) {
+            var delay = Widgets.Seconds(gap.Delay);
+            switch (gap.AfterDowntime, gap.BeforeDowntime) {
+                case (false, true):
+                    Flag(ref first, FontAwesomeIcon.HourglassEnd, Widgets.IdleColor,
+                        $"Idle before downtime: the GCD was ready {delay} before you couldn't act ({CouldNotAct}), and none came.");
+                    break;
+                case (true, false):
+                    Flag(ref first, FontAwesomeIcon.HourglassStart, Widgets.IdleColor,
+                        $"Slow after downtime: the first GCD came {Widgets.Seconds(gap.Between)} after you could act again, " +
+                        $"{delay} more than the {Widgets.Seconds(gap.Expected)} it may take.");
+                    break;
+                case (true, true):
+                    Flag(ref first, FontAwesomeIcon.HourglassHalf, Widgets.IdleColor,
+                        $"Idle between downtimes: you could act for {Widgets.Seconds(gap.Between)}, and no GCD came.");
+                    break;
+            }
         }
     }
 
     /// <summary>
     /// The GCD delay: orange when late, blue when late only because of lag, grey when not late (listed for an
-    /// out-of-range flag). Hover for how much of it you were locked.
+    /// out-of-range flag). Hover for what it's made of.
     /// </summary>
     public static void Delay(GapRecord gap, double margin)
     {
@@ -147,7 +182,10 @@ internal static class GapView
         }
     }
 
-    /// <summary>Why the delay has its colour, and how much of it you were locked (the clipping).</summary>
+    /// <summary>
+    /// Why the delay has its colour, and what it's made of: lag (actions waiting on the server), over weaving
+    /// (animation locks that don't fit even with no lag), and the rest, slow (the GCD or a weave came late).
+    /// </summary>
     public static string DelayText(GapRecord gap, double margin)
     {
         var lines = new List<string>();
@@ -158,35 +196,39 @@ internal static class GapView
             lines.Add(LagOnlyText(gap, margin));
         }
 
-        if (gap.Delay >= 0.005) {
-            var free = Math.Max(0, gap.Delay - gap.Clipping);
-            lines.Add(free < 0.005 ? "All of it locked: animation locks and waiting on the server (clipping)."
-                : gap.Clipping < 0.005 ? "None of it locked: the GCD was used late."
-                : $"{Widgets.Seconds(gap.Clipping)} of it locked (animation locks and waiting on the server), " +
-                    $"{Widgets.Seconds(free)} not: the GCD was used late.");
+        var (lag, overWeaving, slow) = Parts(gap);
+        var parts = new List<string>();
+        if (lag >= 0.005) {
+            parts.Add($"{Widgets.Seconds(lag)} lag");
+        }
+
+        if (overWeaving >= 0.005) {
+            parts.Add($"{Widgets.Seconds(overWeaving)} over weaving");
+        }
+
+        if (slow >= 0.005) {
+            parts.Add($"{Widgets.Seconds(slow)} slow");
+        }
+
+        if (parts.Count > 0) {
+            lines.Add($"{Widgets.Seconds(gap.Delay)} late: {string.Join(", ", parts)}.");
         }
 
         return string.Join("\n", lines);
+    }
+
+    /// <summary>The delay as lag, over weaving (the locks past the GCD's window with no lag) and the rest.</summary>
+    public static (double Lag, double OverWeaving, double Slow) Parts(GapRecord gap)
+    {
+        var lag = Math.Min(gap.Lag, gap.Delay);
+        var overWeaving = gap.IsOverWoven ? Math.Clamp(gap.WeaveTime - gap.Expected, 0, gap.Delay - lag) : 0;
+        return (lag, overWeaving, Math.Max(0, gap.Delay - lag - overWeaving));
     }
 
     /// <summary>Why a GCD counts as late only because of lag.</summary>
     public static string LagOnlyText(GapRecord gap, double margin) =>
         $"Late only because of lag: without its {Widgets.Seconds(gap.Lag)} of lag it would be " +
         $"{Widgets.Seconds(gap.DelayWithoutLag)} late, within the {Widgets.Milliseconds(margin)} margin.";
-
-    /// <summary>The weave category; over weaving says what didn't fit.</summary>
-    public static void Category(GapRecord gap)
-    {
-        var category = gap.Category;
-        if (category == WeaveCategory.OverWeaving) {
-            ImGui.TextColored(Widgets.OverWeavingColor, Categories.ShortName(category));
-            Widgets.Tooltip(OverWeavingText(gap));
-        }
-        else {
-            ImGui.TextUnformatted(Categories.ShortName(category));
-            Widgets.Tooltip(Categories.Description(category));
-        }
-    }
 
     /// <summary>What didn't fit in an over-woven gap.</summary>
     public static string OverWeavingText(GapRecord gap)

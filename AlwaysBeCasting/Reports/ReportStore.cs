@@ -203,6 +203,7 @@ public sealed class ReportStore
 
             // The file name is the id: a renamed file must still delete the right file.
             report.Id = Path.GetFileNameWithoutExtension(path);
+            report.Upgrade();
             yield return report;
         }
     }

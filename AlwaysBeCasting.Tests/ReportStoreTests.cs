@@ -87,6 +87,47 @@ public sealed class ReportStoreTests : IDisposable
     }
 
     [Fact]
+    public void KeepsTheNewFieldsAndUpgradesOldReports()
+    {
+        var store = new ReportStore(root);
+        var report = Report(5);
+        report.Level = 100;
+        report.GcdRecast = 2.41;
+        report.Downtime = 12.5;
+        var cut = RulesTests.Gap(delay: 1.59, weaves: 0);
+        cut.Actions.RemoveAt(1);
+        cut.BeforeDowntime = true;
+        cut.Actions[0].Lock = 0.6;
+        cut.Actions[0].Recast = 2.41;
+        report.Gaps.Add(cut);
+        store.Add(report);
+
+        // A report from 0.1.0.0: a gap across 18s of downtime.
+        var old = Report(6);
+        old.Format = 1;
+        var across = RulesTests.Gap(delay: 2.0, weaves: 0);
+        across.Downtime = 18;
+        old.Gaps.Add(across);
+        old.Gaps.Add(RulesTests.Gap(delay: 0.3, weaves: 0));
+        store.Add(old);
+
+        var reloaded = new ReportStore(root);
+        reloaded.Load();
+        var mine = reloaded.Recent.Single(r => r.Report.Id == report.Id).Report;
+        Assert.Equal(100, mine.Level);
+        Assert.Equal(2.41, mine.GcdRecast, 9);
+        Assert.Equal(12.5, mine.Downtime, 9);
+        var gap = Assert.Single(mine.Gaps);
+        Assert.True(gap.BeforeDowntime);
+        Assert.Equal(0.6, gap.Actions[0].Lock!.Value, 9);
+        Assert.Equal(2.41, gap.Actions[0].Recast!.Value, 9);
+
+        var upgraded = reloaded.Recent.Single(r => r.Report.Id == old.Id).Report;
+        Assert.Equal(FightReport.CurrentFormat, upgraded.Format);
+        Assert.Equal(0.3, Assert.Single(upgraded.Gaps).Delay, 9);
+    }
+
+    [Fact]
     public void DeletesRecentAndSaved()
     {
         var store = new ReportStore(root);

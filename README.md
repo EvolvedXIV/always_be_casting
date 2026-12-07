@@ -6,9 +6,10 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV th
 your GCDs in duties ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in the
-  fight, how it was woven, the GCD delay, the lag, the GCDs and the oGCDs woven between them (drawn small and raised),
-  the total time between the two GCDs, and flags for out of range, a cancelled cast, late only because of lag and over
-  weaving. Summary per weave category, filter and sort. Try another margin, show only gaps with some lag, or hide the
+  fight, the GCD delay, the lag, the GCDs and the oGCDs woven between them (drawn small and raised), the total time
+  between the two GCDs, and flags for out of range, a cancelled cast, late only because of lag, over weaving, and idle
+  before or slow after downtime. The header has your job, level and GCD recast. Summary per weave category, filter
+  and sort. Try another margin, show only gaps with some lag, or hide the
   GCDs late only because of lag, right in the report (− and + change the numbers by 50 ms) without touching the
   settings.
 - **Weave categories**: *Pure* (two GCDs with nothing between), *single*, *double* and *multi* (three or more) weaves,
@@ -21,9 +22,10 @@ your GCDs in duties ("always be casting").
 - **A live overlay** with your last late GCD and counters (time lost and how many) per weave category. Choose which
   counters show; move, lock, resize. When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last
   fight, with a button to its report.
-- **Downtime is left out**: time when no enemy can be targeted, you're dead or stunned, in a cutscene, or in a limit
-  break. Actions the game refused because the target was out of range or line of sight, and casts it cancelled for
-  range, are flagged in the report.
+- **Downtime isn't measured**: time when no enemy can be targeted, you're dead or stunned, in a cutscene, or in a
+  limit break. Waiting before it (the GCD was ready, and none came before it) and after it (more than half a second to
+  target and start a GCD) is. Actions the game refused because the target was out of range or line of sight, and casts
+  it cancelled for range, are flagged in the report.
 - **A margin per role** (tank, healer, melee, physical ranged, magical ranged): a GCD counts as late when it's more than
   that late. Defaults: 50 ms, and 100 ms for healers and magical ranged.
 - **The last 20 fights are kept**, across restarts; save any report to keep it for good. The chat summary after each
@@ -37,13 +39,18 @@ without the plugin. The chat summary is only shown to you.
 ## How a late GCD is measured
 
 For two GCDs in a row, the **GCD delay** is the time between them, less the first one's recast (or its cast time
-plus the 0.1s caster tax, if longer), less any time after the GCD was ready when you couldn't act. The GCD is **late**
-when the delay is over your role's margin.
+plus the 0.1s caster tax, if longer). The GCD is **late** when the delay is over your role's margin.
 
-**Clipping** is the part of the delay you spent in an animation lock. Every action's animation lock also includes the
-time until the server's answer; the sum of those answers, up to the clipping, is the **lag**. A late GCD whose delay
-without the lag is within the margin is **late only because of lag**: with 70 ms of lag and a 100 ms margin, a GCD
-120 ms late is, one 220 ms late is not (it would be 150 ms late anyway).
+When you can't act (downtime), nothing is measured. A gap that downtime interrupts ends there: if the GCD had been
+ready for a while and none came, that time is its delay (idle before downtime), with only the GCD before it in the
+row. When you can act again, the first GCD may take half a second (to target and start), or what's left of the
+recast if that's longer; beyond that it's late (slow after downtime).
+
+Each action locks you for a moment (its animation lock, 0.6s for most), and the lock lasts until the server answers.
+A lock is no problem while it fits before the GCD is ready. The **lag** is the part of the delay your actions spent
+waiting on the server's answers. A late GCD whose delay without the lag is within the margin is **late only because
+of lag**: with 70 ms of lag and a 100 ms margin, a GCD 120 ms late is, one 220 ms late is not (it would be 150 ms late
+anyway). The report splits each delay into lag, over weaving and slow (the rest: the GCD or a weave came late).
 
 **Over weaving**: the first GCD's cast and the animation locks of it and every oGCD after it (as the server gave them;
 0.6s, or 0.1s after a cast, until it answers) take longer than the first GCD's recast.

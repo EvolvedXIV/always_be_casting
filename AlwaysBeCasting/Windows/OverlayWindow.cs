@@ -158,16 +158,23 @@ internal sealed class OverlayWindow : Window
         using (ImRaii.Group()) {
             GapView.Info(last, plugin.Data, margin);
 
-            var details = new List<string> { Categories.Name(last.Category) };
-            if (last.Lag >= 0.005) {
-                details.Add($"lag {Widgets.Seconds(last.Lag)}");
+            // What the delay is made of (the overlay may take no hovering for tooltips).
+            var (lag, overWeaving, slow) = GapView.Parts(last);
+            var parts = new List<string>();
+            if (lag >= 0.005) {
+                parts.Add($"lag {Widgets.Seconds(lag)}");
             }
 
-            if (last.Category == WeaveCategory.OverWeaving) {
-                ImGui.TextColored(Widgets.OverWeavingColor, string.Join(", ", details));
+            if (overWeaving >= 0.005) {
+                parts.Add($"over weaving {Widgets.Seconds(overWeaving)}");
             }
-            else {
-                ImGui.TextDisabled(string.Join(", ", details));
+
+            if (slow >= 0.005) {
+                parts.Add($"slow {Widgets.Seconds(slow)}");
+            }
+
+            if (parts.Count > 0) {
+                ImGui.TextDisabled(string.Join(", ", parts));
             }
         }
     }

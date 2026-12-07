@@ -161,6 +161,8 @@ internal sealed class ReportWindow : Window
         Job = live.Job,
         JobId = live.JobId,
         Role = live.Role,
+        Level = live.Level,
+        GcdRecast = live.GcdRecast,
         GcdCount = live.GcdCount,
         Gaps = [.. live.Gaps],
     };
@@ -219,6 +221,14 @@ internal sealed class ReportWindow : Window
         wantedMissing = false;
     }
 
+    /// <summary>"AST Lv100  GCD 2.41s": the job, and the level and GCD recast when the report has them.</summary>
+    private static string Who(FightReport report)
+    {
+        var level = report.Level > 0 ? $" Lv{report.Level}" : "";
+        var gcd = report.GcdRecast > 0 ? $"  GCD {Widgets.Seconds(report.GcdRecast)}" : "";
+        return report.Job + level + gcd;
+    }
+
     /// <summary>The margin from the settings, which the list and the chat summary use.</summary>
     private double Margin(FightReport report) => plugin.Configuration.Misses.MarginSeconds(report.Role);
 
@@ -234,7 +244,9 @@ internal sealed class ReportWindow : Window
         // Title and actions.
         ImGui.TextColored(ImGuiColors.DalamudViolet, string.IsNullOrEmpty(report.Duty) ? "Fight" : report.Duty);
         ImGui.SameLine();
-        ImGui.TextDisabled($"{report.Job}  ·  {report.StartedUtc.ToLocalTime():f}  ·  {Widgets.Clock(report.Duration)}{(live ? " so far" : "")}");
+        ImGui.TextUnformatted(Who(report));
+        ImGui.SameLine();
+        ImGui.TextDisabled($"·  {report.StartedUtc.ToLocalTime():f}  ·  {Widgets.Clock(report.Duration)}{(live ? " so far" : "")}");
 
         if (!live) {
             if (!saved) {
@@ -274,7 +286,7 @@ internal sealed class ReportWindow : Window
         ImGui.TextUnformatted(string.Join("   ", parts));
 
         ImGui.TextDisabled(
-            $"Lag in the late GCDs: {Widgets.Seconds(totals.Lag)}.  Downtime left out: {Widgets.Seconds(report.Downtime)}.  " +
+            $"Lag in the late GCDs: {Widgets.Seconds(totals.Lag)}.  Couldn't act (not measured): {Widgets.Seconds(report.Downtime)}.  " +
             $"Out of range: {report.RangeFlagCount}.");
 
         // Filters and order.
@@ -369,7 +381,7 @@ internal sealed class ReportWindow : Window
 
         const ImGuiTableFlags Flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.ScrollY
             | ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.PadOuterX;
-        using var table = ImRaii.Table("##gaps", 7, Flags);
+        using var table = ImRaii.Table("##gaps", 6, Flags);
         if (!table) {
             return;
         }
@@ -377,7 +389,6 @@ internal sealed class ReportWindow : Window
         var scale = Widgets.Scale;
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("Time", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
-        ImGui.TableSetupColumn("Weaving", ImGuiTableColumnFlags.WidthFixed, 85 * scale, 0);
         ImGui.TableSetupColumn("GCD Delay", ImGuiTableColumnFlags.WidthFixed, 70 * scale, 0);
         ImGui.TableSetupColumn("Lag", ImGuiTableColumnFlags.WidthFixed, 50 * scale, 0);
         ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthStretch, 1, 0);
@@ -391,9 +402,6 @@ internal sealed class ReportWindow : Window
 
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(Widgets.Clock(gap.Time));
-
-            ImGui.TableNextColumn();
-            GapView.Category(gap);
 
             ImGui.TableNextColumn();
             GapView.Delay(gap, margin);

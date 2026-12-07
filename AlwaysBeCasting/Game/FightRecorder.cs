@@ -35,6 +35,11 @@ internal sealed class LiveView
 
     public Role Role { get; init; }
 
+    public int Level { get; init; }
+
+    /// <summary>The GCD recast the player had most often (seconds).</summary>
+    public double GcdRecast { get; init; }
+
     public int GcdCount { get; init; }
 
     /// <summary>Copies: safe to read from any thread.</summary>
@@ -129,8 +134,14 @@ internal sealed class FightRecorder : IDisposable
                 tracker.CastCancelled(now);
             }
 
-            tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead);
+            tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead, DowntimeSince(previous, snapshot));
         }
+
+#if TESTING
+        if (snapshot.Downtime != previous.Downtime) {
+            Log.Add(now, $"downtime: {snapshot.Downtime}");
+        }
+#endif
 
         if (tracker is not null && !snapshot.InFight) {
             EndFight(now);
@@ -140,6 +151,15 @@ internal sealed class FightRecorder : IDisposable
         Publish(snapshot);
         previous = snapshot;
     }
+
+    /// <summary>
+    /// When downtime that starts on this frame began: the scans that find no target or a stun run 10 times a second,
+    /// so it began after the last scan that saw the player able to act. Other downtime is seen on its frame.
+    /// </summary>
+    private static double? DowntimeSince(GameSnapshot before, GameSnapshot now) =>
+        before.Downtime == Downtime.None && now.Downtime is Downtime.NoTarget or Downtime.CantAct
+            ? Math.Max(now.UptimeScanAt, before.Time - 0.2)
+            : null;
 
     /// <summary>Dalamud's duty state: the duty was completed. Only noted here; handled on the next update.</summary>
     private void OnDutyCompleted(IDutyStateEventArgs args) => dutyCompleted = true;
@@ -191,6 +211,7 @@ internal sealed class FightRecorder : IDisposable
             JobId = snapshot.ClassJobId,
             Job = job,
             Role = role,
+            Level = snapshot.Level,
         };
         tracker = new GcdTracker(snapshot.Time);
         dutyEnded = false;
@@ -215,6 +236,8 @@ internal sealed class FightRecorder : IDisposable
 
         report.Duration = now - done.Origin;
         report.GcdCount = done.GcdCount;
+        report.GcdRecast = done.TypicalRecast;
+        report.Downtime = done.Downtime;
         report.Gaps = [.. done.Gaps];
         report.Id = FightReport.NewId(report.StartedUtc);
 
@@ -236,7 +259,9 @@ internal sealed class FightRecorder : IDisposable
                     reader.LimitBreakUsed(used.Time);
                 }
 
-                target.ActionUsed(used.Time, used.Kind, used.Id, info.Gcd, used.Sequence, info.Gcd ? used.GcdTotal : 0, used.CastTime);
+                var record = target.ActionUsed(
+                    used.Time, used.Kind, used.Id, info.Gcd, used.Sequence, info.Gcd ? used.GcdTotal : 0, used.CastTime);
+                record.LimitBreak = info.LimitBreak;
                 break;
 
             case AnswerEvent answer:
@@ -311,6 +336,8 @@ internal sealed class FightRecorder : IDisposable
                 Job = fight.Job,
                 JobId = fight.JobId,
                 Role = fight.Role,
+                Level = fight.Level,
+                GcdRecast = tracker.TypicalRecast,
                 GcdCount = tracker.GcdCount,
                 Gaps = tracker.Gaps.Select(g => g.Clone()).ToList(),
             };
@@ -331,6 +358,8 @@ internal sealed class FightRecorder : IDisposable
                 Job = Live.Job,
                 JobId = Live.JobId,
                 Role = Live.Role,
+                Level = Live.Level,
+                GcdRecast = Live.GcdRecast,
                 GcdCount = Live.GcdCount,
                 Gaps = Live.Gaps,
             };

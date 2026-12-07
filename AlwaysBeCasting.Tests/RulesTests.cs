@@ -188,6 +188,66 @@ public class RulesTests
     }
 
     [Fact]
+    public void GapsAtDowntimeHaveNoLeadingOrNoTrailingGcd()
+    {
+        // Cut by downtime: the GCD and a weave, no GCD after.
+        var before = new GapRecord { Delay = 1.0, Expected = 2.5, Clipping = 0.2, BeforeDowntime = true };
+        before.Actions.Add(new ActionRecord { Id = 1, Gcd = true, Response = 0.05 });
+        before.Actions.Add(new ActionRecord { Id = 100, Time = 2.0, Response = 0.1 });
+        Assert.Same(before.Actions[0], before.Leading);
+        Assert.Equal(1, before.Weaves);
+        Assert.Equal(1.2, before.WeaveTime, 9);
+        Assert.Equal(0.15, before.Lag, 9); // the weave's wait counts: there's no trailing GCD
+
+        // After downtime: a weave, then the GCD.
+        var after = new GapRecord { Delay = 0.4, Expected = 0.5, Clipping = 0.4, AfterDowntime = true };
+        after.Actions.Add(new ActionRecord { Id = 100, Time = 10.1, Response = 0.1 });
+        after.Actions.Add(new ActionRecord { Id = 2, Gcd = true, Time = 10.9, Response = 3 });
+        Assert.Null(after.Leading);
+        Assert.Equal(1, after.Weaves);
+        Assert.Equal(0.6, after.WeaveTime, 9);
+        Assert.Equal(WeaveCategory.OverWeaving, after.Category);
+        Assert.Equal(0.1, after.Lag, 9); // not the GCD's own wait
+
+        // Neither: back from downtime, nothing used, gone again.
+        var idle = new GapRecord { Delay = 2.5, Expected = 0.5, BeforeDowntime = true, AfterDowntime = true };
+        Assert.Equal(0, idle.Weaves);
+        Assert.Equal(0, idle.WeaveTime, 9);
+        Assert.Equal(WeaveCategory.Pure, idle.Category);
+    }
+
+    [Fact]
+    public void ALimitBreakIsNotAWeave()
+    {
+        var gap = Gap(delay: 0.5, weaves: 1);
+        gap.Actions[1].LimitBreak = true;
+        gap.Actions[1].Lock = 3.1;
+        Assert.Equal(0, gap.Weaves);
+        Assert.Equal(WeaveCategory.Pure, gap.Category);
+    }
+
+    [Fact]
+    public void ReportsFromBeforeDropGapsAcrossDowntime()
+    {
+        var report = new FightReport { Format = 1 };
+        report.Gaps.Add(Gap(delay: 0.3, weaves: 0));
+        var across = Gap(delay: 2.0, weaves: 0);
+        across.Downtime = 18;
+        report.Gaps.Add(across);
+
+        report.Upgrade();
+        Assert.Equal(FightReport.CurrentFormat, report.Format);
+        Assert.DoesNotContain(across, report.Gaps);
+        Assert.Single(report.Gaps);
+
+        // A current report keeps what it has.
+        var current = new FightReport();
+        current.Gaps.Add(across);
+        current.Upgrade();
+        Assert.Single(current.Gaps);
+    }
+
+    [Fact]
     public void TotalsCountOnlyMisses()
     {
         var gaps = new List<GapRecord>

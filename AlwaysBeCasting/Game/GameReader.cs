@@ -25,6 +25,9 @@ internal readonly record struct GameSnapshot
     public bool LoggedIn { get; init; }
     public uint EntityId { get; init; }
     public uint ClassJobId { get; init; }
+
+    /// <summary>The player's level (synced, in a synced duty).</summary>
+    public int Level { get; init; }
     public uint TerritoryId { get; init; }
     public bool InDuty { get; init; }
     public bool InCombat { get; init; }
@@ -35,6 +38,11 @@ internal readonly record struct GameSnapshot
     public bool BetweenAreas { get; init; }
     public int EnemiesInCombat { get; init; }
     public bool LimitBreak { get; init; }
+
+    /// <summary>
+    /// The last scan (enemies, statuses) that saw the player able to act. Downtime the scans find started after it.
+    /// </summary>
+    public double UptimeScanAt { get; init; }
 
     public float AnimationLock { get; init; }
     public bool GcdActive { get; init; }
@@ -74,6 +82,7 @@ internal sealed unsafe class GameReader(GameData data)
     private const double ScanInterval = 0.1;
 
     private double lastScan = double.NegativeInfinity;
+    private double lastUptimeScan = double.NegativeInfinity;
     private int enemiesInCombat;
     private bool cantAct;
     private float lastCastElapsed;
@@ -94,6 +103,9 @@ internal sealed unsafe class GameReader(GameData data)
             lastScan = time;
             enemiesInCombat = inCombat ? CountEnemiesInCombat() : 0;
             cantAct = player is not null && player.StatusList.Any(s => s.StatusId != 0 && data.IsLockingStatus(s.StatusId));
+            if ((enemiesInCombat > 0 || !inCombat) && !cantAct) {
+                lastUptimeScan = time;
+            }
         }
 
         var snapshot = new GameSnapshot
@@ -102,6 +114,7 @@ internal sealed unsafe class GameReader(GameData data)
             LoggedIn = player is not null,
             EntityId = player?.EntityId ?? 0,
             ClassJobId = player?.ClassJob.RowId ?? 0,
+            Level = player?.Level ?? 0,
             TerritoryId = Service.ClientState.TerritoryType,
             InDuty = condition[ConditionFlag.BoundByDuty] || condition[ConditionFlag.BoundByDuty56] || condition[ConditionFlag.BoundByDuty95],
             InCombat = inCombat,
@@ -112,6 +125,7 @@ internal sealed unsafe class GameReader(GameData data)
                 || condition[ConditionFlag.WatchingCutscene78],
             BetweenAreas = condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51],
             EnemiesInCombat = enemiesInCombat,
+            UptimeScanAt = lastUptimeScan,
         };
 
         var manager = ActionManager.Instance();
