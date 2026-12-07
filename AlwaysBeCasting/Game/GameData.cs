@@ -23,6 +23,12 @@ internal sealed class GameData
     /// and "Target out of range. Your ... was canceled.".</summary>
     public static readonly HashSet<uint> RangeMessageIds = [562, 565, 566, 597, 598, 543, 544, 545];
 
+    /// <summary>BNpcName rows of the training dummies: "striking dummy" and "timeworn striking dummy".</summary>
+    public static readonly HashSet<uint> DummyNameIds = [541, 13078];
+
+    /// <summary>The Status row of Stun: its icon marks a cast the fight cancelled (knockback, stun, interrupt).</summary>
+    public const uint StunStatus = 2;
+
     private readonly ConcurrentDictionary<(byte, uint), ActionInfo> actions = new();
     private readonly ConcurrentDictionary<uint, StatusInfo> statuses = new();
     private readonly ConcurrentDictionary<uint, string> messages = new();
@@ -49,6 +55,15 @@ internal sealed class GameData
 
     public string Message(uint id) => messages.GetOrAdd(id, static id =>
         Service.DataManager.GetExcelSheet<LogMessage>().GetRowOrDefault(id)?.Text.ExtractText() ?? $"Message {id}");
+
+    /// <summary>A fight against a training dummy: "Striking dummy (Summerford Farms)".</summary>
+    public static string DummyFightName(uint territoryId)
+    {
+        var dummy = Service.DataManager.GetExcelSheet<BNpcName>().GetRowOrDefault(541)?.Singular.ExtractText();
+        dummy = string.IsNullOrEmpty(dummy) ? "Striking dummy" : char.ToUpperInvariant(dummy[0]) + dummy[1..];
+        var place = DutyName(territoryId);
+        return place.Length > 0 ? $"{dummy} ({place})" : dummy;
+    }
 
     /// <summary>The duty's name: the Duty Finder's, or the place's.</summary>
     public static string DutyName(uint territoryId)

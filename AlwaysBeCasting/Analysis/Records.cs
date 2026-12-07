@@ -127,6 +127,30 @@ public enum PressKind : byte
     Placed,
 }
 
+/// <summary>
+/// What cancelled a cast when it wasn't the player's own doing (saved by number: new values go at the end). None
+/// means nothing in the fight was seen to do it: the player moved, or used something else.
+/// </summary>
+public enum CancelCause : byte
+{
+    None,
+
+    /// <summary>A knockback hit the player.</summary>
+    Knockback,
+
+    /// <summary>The player was drawn in.</summary>
+    DrawIn,
+
+    /// <summary>An interrupt hit the player.</summary>
+    Interrupt,
+
+    /// <summary>The player was stunned (or slept, or anything that stops them acting).</summary>
+    Stun,
+
+    /// <summary>Downtime: the target went away (untargetable, gone).</summary>
+    Downtime,
+}
+
 /// <summary>One action the player used, as kept in a gap.</summary>
 public sealed class ActionRecord
 {
@@ -208,6 +232,13 @@ public sealed class ActionRecord
 
     /// <summary>For a cast the server stopped (an interrupt, or the target gone), when its message came.</summary>
     public double? ServerCancelledAt { get; set; }
+
+    /// <summary>For a cancelled cast: what in the fight cancelled it, if something did (reports from 0.1.3.0 on).</summary>
+    public CancelCause CancelCause { get; set; }
+
+    /// <summary>A cast the fight cancelled (knockback, stun, downtime...), not the player.</summary>
+    [JsonIgnore]
+    public bool CancelledByFight => Cancelled && RejectedAt is null && CancelCause != CancelCause.None;
 
     /// <summary>
     /// How long the server took to reply to the request sent when the action was used (seconds): its result for an
@@ -390,6 +421,11 @@ public sealed class GapRecord
     [JsonIgnore]
     public bool HasCancelledCast => Actions.Any(a => a.Cancelled && a.RejectedAt is null);
 
+    /// <summary>Every cancelled cast in the gap was cancelled by the fight (knockback, stun...), none by the player.</summary>
+    [JsonIgnore]
+    public bool CastsCancelledOnlyByFight =>
+        Actions.Where(a => a.Cancelled && a.RejectedAt is null).All(a => a.CancelCause != CancelCause.None);
+
     /// <summary>The server refused one of the gap's actions: it didn't happen.</summary>
     [JsonIgnore]
     public bool HasRefusedAction => Actions.Any(a => a.RejectedAt is not null);
@@ -493,6 +529,23 @@ public sealed class CategoryTotals
 
         return totals;
     }
+
+    /// <summary>Several fights' totals added up (a duty run's, each fight at its own role's margin).</summary>
+    public static CategoryTotals Sum(IEnumerable<CategoryTotals> parts)
+    {
+        var sum = new CategoryTotals();
+        foreach (var part in parts) {
+            for (var i = 0; i < sum.counts.Length; i++) {
+                sum.counts[i] += part.counts[i];
+                sum.times[i] += part.times[i];
+            }
+
+            sum.Lag += part.Lag;
+            sum.LagOnlyCount += part.LagOnlyCount;
+        }
+
+        return sum;
+    }
 }
 
 /// <summary>Which gaps the report window counts and lists.</summary>
@@ -538,6 +591,22 @@ public sealed class FightReport
 
     public string Duty { get; set; } = "";
 
+    /// <summary>
+    /// The duty run the fight was part of: the fights from one entry into a duty, or at training dummies in one place,
+    /// share it (<see cref="DutyRuns"/>). Null in reports from before 0.1.3.0: such a fight is a run of its own.
+    /// </summary>
+    public string? RunId { get; set; }
+
+    /// <summary>The run's key: <see cref="RunId"/>, or the fight's own id when it has none.</summary>
+    [JsonIgnore]
+    public string RunKey => string.IsNullOrEmpty(RunId) ? Id : RunId;
+
+    /// <summary>
+    /// The enemy with the most HP the player fought (the boss, or the biggest in a pull), to tell the fights of a duty
+    /// apart; empty in reports from before 0.1.3.0.
+    /// </summary>
+    public string Enemy { get; set; } = "";
+
     public uint TerritoryId { get; set; }
 
     public uint JobId { get; set; }
@@ -559,6 +628,17 @@ public sealed class FightReport
 
     /// <summary>Every gap between two GCDs of the fight.</summary>
     public List<GapRecord> Gaps { get; set; } = [];
+
+    /// <summary>
+    /// What the plugin saw during the fight, one line per event at its time in the fight (testing builds only; the
+    /// report's Debug log button shows it). Not in the report's file: the store writes it to a file of its own, read
+    /// only when wanted (<see cref="HasDebugLog"/>).
+    /// </summary>
+    [JsonIgnore]
+    public List<string>? DebugLog { get; set; }
+
+    /// <summary>The store has the fight's debug log in a file of its own.</summary>
+    public bool HasDebugLog { get; set; }
 
     [JsonIgnore]
     public double Lag => Gaps.Sum(g => g.Lag);

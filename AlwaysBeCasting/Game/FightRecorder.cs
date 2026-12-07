@@ -29,6 +29,12 @@ internal sealed class LiveView
 
     public string Duty { get; init; } = "";
 
+    /// <summary>The fight's duty run (<see cref="FightReport.RunId"/>).</summary>
+    public string? RunId { get; init; }
+
+    /// <summary>The biggest enemy fought so far (<see cref="FightReport.Enemy"/>).</summary>
+    public string Enemy { get; init; } = "";
+
     public string Job { get; init; } = "";
 
     public uint JobId { get; init; }
@@ -58,11 +64,17 @@ internal sealed class FightRecorder : IDisposable
     /// <summary>Actions this long before a fight's start still count (a precast, the opener's first GCD).</summary>
     private const double PrePullSeconds = 5;
 
+    /// <summary>
+    /// A fight at a training dummy ends this long after the player's last action (the user's choice): the dummy keeps
+    /// them in combat until it is reset, and a pause would otherwise be delay. The next action starts another fight.
+    /// </summary>
+    public const double DummyIdleSeconds = 10;
+
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly GameData data;
     private readonly GameReader reader;
     private readonly ActionHooks hooks;
-    private readonly Queue<GameEvent> recent = new();
+    private readonly Queue<(GameEvent Event, string? Text)> recent = new();
 
     private GcdTracker? tracker;
     private FightReport? fight;
@@ -76,6 +88,20 @@ internal sealed class FightRecorder : IDisposable
     /// <summary>When the duty ended; set once per duty.</summary>
     private DateTime? dutyEndedUtc;
 
+    /// <summary>The fight in progress is against a training dummy, outside a duty.</summary>
+    private bool dummyFight;
+
+    /// <summary>A dummy fight ended for lack of action: no other starts until the player acts again.</summary>
+    private bool dummyIdle;
+
+    /// <summary>When the player last used an action (any).</summary>
+    private double lastActionAt = double.NegativeInfinity;
+
+    /// <summary>The max HP of the fight's <see cref="FightReport.Enemy"/>.</summary>
+    private uint enemyMaxHp;
+
+    private readonly DutyRuns runs = new();
+
     private bool dutyEnded;
     private bool dutyEndsPending;
     private bool completionPending;
@@ -86,6 +112,9 @@ internal sealed class FightRecorder : IDisposable
         this.data = data;
         reader = new GameReader(data);
         hooks = new ActionHooks(clock);
+#if TESTING
+        eventText = new EventText(data);
+#endif
         Service.DutyState.DutyCompleted += OnDutyCompleted;
     }
 
@@ -98,8 +127,16 @@ internal sealed class FightRecorder : IDisposable
     public GameSnapshot Snapshot => reader.Current;
 
 #if TESTING
+    private readonly EventText eventText;
+    private readonly HashSet<GapRecord> loggedGaps = [];
+    private int loggedVersion = -1;
+    private FightLog? fightLog;
+
     /// <summary>The last events, for the debug window.</summary>
     public DebugLog Log { get; } = new();
+
+    /// <summary>The fight in progress's log, for its report's Debug log button (it keeps its lines after the fight).</summary>
+    public FightLog? FightLog => fightLog;
 #endif
 
     public void Dispose()
@@ -114,37 +151,59 @@ internal sealed class FightRecorder : IDisposable
         var snapshot = reader.Read(now);
         hooks.LocalEntityId = snapshot.EntityId;
         hooks.Frame();
+        runs.Frame(snapshot.InDuty && !snapshot.PvP, snapshot.BetweenAreas, snapshot.TerritoryId);
+        if (!snapshot.InCombat || snapshot.InDuty) {
+            dummyIdle = false;
+        }
 
-        if (tracker is null && snapshot.InFight) {
+        if (tracker is null && Fighting(snapshot)) {
             StartFight(snapshot);
+        }
+
+        if (fight is not null && snapshot.MainEnemyMaxHp > enemyMaxHp && !string.IsNullOrEmpty(snapshot.MainEnemy)) {
+            fight.Enemy = snapshot.MainEnemy;
+            enemyMaxHp = snapshot.MainEnemyMaxHp;
         }
 
         // Events happened between the last update and this one: before this frame.
         while (hooks.Events.TryDequeue(out var e)) {
-            Remember(e);
+            if (e is ActionUsedEvent) {
+                lastActionAt = e.Time;
+                dummyIdle = false;
+            }
+
+            var text = Remember(e);
             if (tracker is not null) {
                 Apply(tracker, e);
+                FightNote(e.Time, text);
             }
         }
 
+        if (snapshot.Downtime != previous.Downtime) {
+            Note(now, $"DOWNTIME {snapshot.Downtime}");
+        }
+
         if (tracker is not null) {
+            // A stun (sleep...) starting: a cast it cancels wasn't the player's doing.
+            if (snapshot.Downtime == Downtime.CantAct && previous.Downtime != Downtime.CantAct) {
+                tracker.Forced(now, CancelCause.Stun);
+            }
+
             if (CastCancelled(previous, snapshot)) {
-#if TESTING
-                Log.Add(now, "cast cancelled (cast or GCD recast stopped early)");
-#endif
+                Note(now, "CAST STOPPED (the cast or the GCD recast stopped early)");
                 tracker.CastCancelled(now);
             }
 
             tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead, DowntimeSince(previous, snapshot));
+            NoteGaps(tracker, now);
         }
 
-#if TESTING
-        if (snapshot.Downtime != previous.Downtime) {
-            Log.Add(now, $"downtime: {snapshot.Downtime}");
+        if (tracker is not null && dummyFight && now - lastActionAt > DummyIdleSeconds) {
+            Note(now, $"NO ACTION FOR {DummyIdleSeconds:0} S: the dummy fight ends at the last action");
+            dummyIdle = true;
+            EndFight(now, lastActionAt);
         }
-#endif
-
-        if (tracker is not null && !snapshot.InFight) {
+        else if (tracker is not null && !Fighting(snapshot)) {
             EndFight(now);
         }
 
@@ -152,6 +211,14 @@ internal sealed class FightRecorder : IDisposable
         Publish(snapshot);
         previous = snapshot;
     }
+
+    /// <summary>
+    /// A fight is every combat in a duty (not PvP), and outside duties a combat with a training dummy, which goes on
+    /// while the player is in combat (whatever they target), until they stop acting (<see cref="DummyIdleSeconds"/>).
+    /// </summary>
+    private bool Fighting(GameSnapshot snapshot) =>
+        snapshot.InCombat && !snapshot.PvP
+        && (snapshot.InDuty || (!dummyIdle && (snapshot.DummyFight || (tracker is not null && dummyFight))));
 
     /// <summary>
     /// When downtime that starts on this frame began: the scans that find no target or a stun run 10 times a second,
@@ -191,9 +258,7 @@ internal sealed class FightRecorder : IDisposable
 
         var left = !inDuty && lastInDuty;
         if (completionPending || left) {
-#if TESTING
-            Log.Add(snapshot.Time, completionPending ? "duty completed" : "left the duty");
-#endif
+            Note(snapshot.Time, completionPending ? "DUTY COMPLETED" : "LEFT THE DUTY");
             completionPending = false;
             dutyEnded = true;
             dutyEndedUtc = DateTime.UtcNow;
@@ -204,10 +269,13 @@ internal sealed class FightRecorder : IDisposable
     private void StartFight(GameSnapshot snapshot)
     {
         var (job, role) = GameData.Job(snapshot.ClassJobId);
+        dummyFight = !snapshot.InDuty;
+        var started = DateTime.UtcNow;
         fight = new FightReport
         {
-            StartedUtc = DateTime.UtcNow,
-            Duty = GameData.DutyName(snapshot.TerritoryId),
+            StartedUtc = started,
+            RunId = runs.FightStarted(started, dummyFight, snapshot.TerritoryId),
+            Duty = dummyFight ? GameData.DummyFightName(snapshot.TerritoryId) : GameData.DutyName(snapshot.TerritoryId),
             TerritoryId = snapshot.TerritoryId,
             JobId = snapshot.ClassJobId,
             Job = job,
@@ -217,33 +285,44 @@ internal sealed class FightRecorder : IDisposable
         tracker = new GcdTracker(snapshot.Time);
         dutyEnded = false;
         dutyEndedUtc = null;
-
-        // The opener's first actions may come just before combat starts.
-        foreach (var e in recent.Where(e => e.Time >= snapshot.Time - PrePullSeconds)) {
-            Apply(tracker, e);
-        }
+        enemyMaxHp = 0;
+        lastActionAt = Math.Max(lastActionAt, snapshot.Time);
 
 #if TESTING
-        Log.Add(snapshot.Time, $"fight started: {fight.Duty} {fight.Job} ({role})");
+        fightLog = new FightLog(snapshot.Time);
+        loggedGaps.Clear();
+        loggedVersion = -1;
 #endif
+
+        // The opener's first actions may come just before combat starts.
+        foreach (var (e, text) in recent.Where(r => r.Event.Time >= snapshot.Time - PrePullSeconds)) {
+            Apply(tracker, e);
+            FightNote(e.Time, text);
+        }
+
+        Note(snapshot.Time, $"FIGHT STARTED: {fight.Duty}, {fight.Job} ({role}) level {fight.Level}" +
+            (dummyFight ? ", a training dummy outside a duty" : ""));
     }
 
-    private void EndFight(double now)
+    /// <param name="endedAt">When the fight ended, if before now (a dummy fight: the last action).</param>
+    private void EndFight(double now, double? endedAt = null)
     {
         var report = fight!;
         var done = tracker!;
         tracker = null;
         fight = null;
 
-        report.Duration = now - done.Origin;
+        report.Duration = Math.Max(0, (endedAt ?? now) - done.Origin);
         report.GcdCount = done.GcdCount;
         report.GcdRecast = done.TypicalRecast;
         report.Downtime = done.Downtime;
         report.Gaps = [.. done.Gaps];
         report.Id = FightReport.NewId(report.StartedUtc);
 
+        Note(now, $"FIGHT ENDED: {report.Gaps.Count} gaps, {report.GcdCount} GCDs");
 #if TESTING
-        Log.Add(now, $"fight ended: {report.Gaps.Count} gaps, {report.GcdCount} GCDs");
+        report.DebugLog = fightLog?.Lines;
+        fightLog = null;
 #endif
         lastReportId = report.Gaps.Count > 0 ? report.Id : null;
         if (report.Gaps.Count > 0) {
@@ -289,21 +368,94 @@ internal sealed class FightRecorder : IDisposable
             case LogMessageEvent message when GameData.RangeMessageIds.Contains(message.MessageId):
                 target.RangeRefused(message.Time, message.MessageId);
                 break;
+
+            case ForcedEvent forced:
+                target.Forced(forced.Time, forced.EffectType switch
+                {
+                    ActionHooks.KnockbackEffect => CancelCause.Knockback,
+                    ActionHooks.DrawInEffect => CancelCause.DrawIn,
+                    _ => CancelCause.Interrupt,
+                });
+                break;
         }
     }
 
-    /// <summary>Keeps the last few seconds of events, for a fight that starts just after them.</summary>
-    private void Remember(GameEvent e)
+    /// <summary>
+    /// Keeps the last few seconds of events, for a fight that starts just after them. In testing builds, returns the
+    /// event's text for the logs.
+    /// </summary>
+    private string? Remember(GameEvent e)
     {
-        recent.Enqueue(e);
-        while (recent.Count > 0 && recent.Peek().Time < e.Time - PrePullSeconds) {
+        string? text = null;
+#if TESTING
+        text = eventText.Describe(e);
+        if (text is not null) {
+            Log.Add(e.Time, text);
+        }
+#endif
+        recent.Enqueue((e, text));
+        while (recent.Count > 0 && recent.Peek().Event.Time < e.Time - PrePullSeconds) {
             recent.Dequeue();
         }
 
+        return text;
+    }
+
+    /// <summary>A line in the debug window's log and the fight's (testing builds only).</summary>
+    [Conditional("TESTING")]
+    private void Note(double time, string text)
+    {
 #if TESTING
-        Log.Add(e);
+        Log.Add(time, text);
+        fightLog?.Add(time, text);
 #endif
     }
+
+    /// <summary>An event's line in the fight's log (testing builds only).</summary>
+    [Conditional("TESTING")]
+    private void FightNote(double time, string? text)
+    {
+#if TESTING
+        if (text is not null) {
+            fightLog?.Add(time, text);
+        }
+#endif
+    }
+
+    /// <summary>The gaps the tracker closed or withdrew since the last frame, in the fight's log (testing builds only).</summary>
+    [Conditional("TESTING")]
+    private void NoteGaps(GcdTracker current, double time)
+    {
+#if TESTING
+        if (fightLog is null || current.Version == loggedVersion) {
+            return;
+        }
+
+        loggedVersion = current.Version;
+        var now = current.Gaps.ToHashSet();
+        foreach (var gone in loggedGaps.Where(g => !now.Contains(g)).ToList()) {
+            loggedGaps.Remove(gone);
+            fightLog.Add(time, $"GAP WITHDRAWN (the one from {Windows.Widgets.ClockMs(gone.Time)})");
+        }
+
+        foreach (var gap in current.Gaps) {
+            if (loggedGaps.Add(gap)) {
+                fightLog.Add(time, GapText(gap));
+            }
+        }
+#endif
+    }
+
+#if TESTING
+    private string GapText(GapRecord gap)
+    {
+        var names = string.Join(", ", gap.Actions.Select(a => data.Action(a.Kind, a.Id).Name + (a.Cancelled ? " (cancelled)" : "")));
+        return $"GAP from {Windows.Widgets.ClockMs(gap.Time)}: {Windows.Widgets.Seconds(gap.Between)} between, " +
+            $"GCD ready after {Windows.Widgets.Seconds(gap.Expected)}, delay {Windows.Widgets.Milliseconds(gap.Delay)}, " +
+            $"lag {Windows.Widgets.Milliseconds(gap.Lag)}, clipping {Windows.Widgets.Milliseconds(gap.Clipping)}, " +
+            $"{Categories.Name(gap.Category)}{(gap.BeforeDowntime ? ", before downtime" : "")}{(gap.AfterDowntime ? ", after downtime" : "")} | {names}";
+    }
+#endif
 
     /// <summary>
     /// A cast stopped before its end, or the GCD recast stopped before its end (the game gives the GCD back when a
@@ -346,6 +498,8 @@ internal sealed class FightRecorder : IDisposable
                 InDuty = inDuty,
                 StartedUtc = fight.StartedUtc,
                 Duty = fight.Duty,
+                RunId = fight.RunId,
+                Enemy = fight.Enemy,
                 Job = fight.Job,
                 JobId = fight.JobId,
                 Role = fight.Role,
@@ -368,6 +522,8 @@ internal sealed class FightRecorder : IDisposable
                 ReportId = lastReportId,
                 StartedUtc = Live.StartedUtc,
                 Duty = Live.Duty,
+                RunId = Live.RunId,
+                Enemy = Live.Enemy,
                 Job = Live.Job,
                 JobId = Live.JobId,
                 Role = Live.Role,

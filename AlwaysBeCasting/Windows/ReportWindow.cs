@@ -14,12 +14,16 @@ using Dalamud.Interface.Windowing;
 namespace AlwaysBeCasting.Windows;
 
 /// <summary>
-/// Fight reports: the last fights and the saved ones on the left; the selected fight's summary and its late GCDs on
-/// the right, in a table like XIVAnalysis's "Always Be Casting".
+/// Fight reports: on the left the last duties and the saved ones, each with its fights (the user's design: two lines a
+/// duty, its name, then the date, job and time lost); on the right a duty's overview, or a fight's summary and its late
+/// GCDs in a table like XIVAnalysis's "Always Be Casting".
 /// </summary>
 internal sealed class ReportWindow : Window
 {
     private const string LiveId = "#live";
+
+    /// <summary>Selects a duty run's overview: this, then the run's key.</summary>
+    private const string RunPrefix = "#run:";
 
     /// <summary>The filters' − and + buttons change them by this much.</summary>
     private const int FilterStepMs = 50;
@@ -32,8 +36,13 @@ internal sealed class ReportWindow : Window
     private static readonly TimeSpan WantedWait = TimeSpan.FromSeconds(10);
 
     private readonly Plugin plugin;
-    private readonly Dictionary<string, (double Margin, double Lost)> lostCache = [];
+    private readonly Dictionary<string, (double Margin, CategoryTotals Totals)> totalsCache = [];
+
+    /// <summary>A fight's id, <see cref="LiveId"/>, or <see cref="RunPrefix"/> and a run's key.</summary>
     private string? selectedId;
+
+    /// <summary>The run whose fights the list shows.</summary>
+    private string? expandedRun;
     private string? wantedId;
     private DateTime wantedUntil;
     private bool wantedMissing;
@@ -99,12 +108,16 @@ internal sealed class ReportWindow : Window
     public override void Draw()
     {
         var live = plugin.Recorder.Live;
-        var recent = plugin.Reports.Store.Recent;
-        var saved = plugin.Reports.Store.Saved;
+        var store = plugin.Reports.Store;
+        var recent = store.Recent;
+        var saved = store.Saved;
+        var recentRuns = store.RecentRuns;
+        var savedRuns = store.SavedRuns;
 
         if (wantedId is not null) {
-            if (Find(wantedId, live, recent, saved) is not null) {
-                selectedId = wantedId;
+            if (Find(wantedId, live, recent, saved) is { } wanted) {
+                Select(wantedId);
+                expandedRun = wanted.Report.RunKey;
                 wantedId = null;
             }
             else if (DateTime.UtcNow > wantedUntil) {
@@ -113,17 +126,26 @@ internal sealed class ReportWindow : Window
             }
         }
 
-        // The selected report, or the newest.
-        var report = Find(selectedId, live, recent, saved);
-        if (report is null) {
-            selectedId = live.Fighting ? LiveId : recent.FirstOrDefault()?.Report.Id ?? saved.FirstOrDefault()?.Report.Id;
-            report = Find(selectedId, live, recent, saved);
+        // The selected duty or fight, or the newest.
+        var run = FindRun(selectedId, recentRuns, savedRuns);
+        var report = run is null ? Find(selectedId, live, recent, saved) : null;
+        if (run is null && report is null) {
+            selectedId = null;
+            if (live.Fighting) {
+                selectedId = LiveId;
+                report = Find(LiveId, live, recent, saved);
+            }
+            else if ((recentRuns.FirstOrDefault() ?? savedRuns.FirstOrDefault()) is { } newest) {
+                OpenRun(newest);
+                run = FindRun(selectedId, recentRuns, savedRuns);
+                report = run is null ? Find(selectedId, live, recent, saved) : null;
+            }
         }
 
-        var listWidth = 250 * Widgets.Scale;
+        var listWidth = 280 * Widgets.Scale;
         using (var list = ImRaii.Child("##list", new Vector2(listWidth, 0), true)) {
             if (list) {
-                DrawList(live, recent, saved);
+                DrawList(live, recentRuns, savedRuns);
             }
         }
 
@@ -132,11 +154,15 @@ internal sealed class ReportWindow : Window
             if (details) {
                 if (wantedMissing) {
                     ImGui.TextColored(ImGuiColors.DalamudGrey, "That fight's report is no longer kept: only the last " +
-                        $"{ReportStore.RecentLimit} fights and the saved ones are.");
+                        $"{ReportStore.RecentLimit} duties and the saved ones are.");
                 }
 
-                if (report is null) {
-                    ImGui.TextWrapped("No fights yet. A report is made after every fight in a duty (dungeons, trials, raids; not PvP).");
+                if (run is not null) {
+                    DrawRun(run);
+                }
+                else if (report is null) {
+                    ImGui.TextWrapped("No fights yet. A report is made after every fight in a duty (dungeons, trials, " +
+                        "raids; not PvP) and at training dummies, grouped by duty.");
                 }
                 else {
                     DrawReport(report.Value.Report, report.Value.Saved, report.Value.Live);
@@ -160,12 +186,24 @@ internal sealed class ReportWindow : Window
         return stored is null ? null : (stored.Report, stored.Saved, false);
     }
 
+    private static ReportRun? FindRun(string? id, IReadOnlyList<ReportRun> recentRuns, IReadOnlyList<ReportRun> savedRuns)
+    {
+        if (id is null || !id.StartsWith(RunPrefix, StringComparison.Ordinal)) {
+            return null;
+        }
+
+        var key = id[RunPrefix.Length..];
+        return recentRuns.FirstOrDefault(r => r.Key == key) ?? savedRuns.FirstOrDefault(r => r.Key == key);
+    }
+
     private static FightReport LiveReport(Game.LiveView live) => new()
     {
         Id = LiveId,
         StartedUtc = live.StartedUtc,
         Duration = (DateTime.UtcNow - live.StartedUtc).TotalSeconds,
         Duty = live.Duty,
+        RunId = live.RunId,
+        Enemy = live.Enemy,
         Job = live.Job,
         JobId = live.JobId,
         Role = live.Role,
@@ -175,52 +213,166 @@ internal sealed class ReportWindow : Window
         Gaps = [.. live.Gaps],
     };
 
-    private void DrawList(Game.LiveView live, IReadOnlyList<StoredReport> recent, IReadOnlyList<StoredReport> saved)
+    private void DrawList(Game.LiveView live, IReadOnlyList<ReportRun> recentRuns, IReadOnlyList<ReportRun> savedRuns)
     {
         if (live.Fighting) {
             Widgets.SectionHeader("Now");
-            if (ImGui.Selectable($"Current fight: {live.Job} {live.Duty}##{LiveId}", selectedId == LiveId)) {
+            var what = string.IsNullOrEmpty(live.Enemy) ? live.Duty : live.Enemy;
+            if (ImGui.Selectable($"Current fight: {live.Job} {what}##{LiveId}", selectedId == LiveId)) {
                 Select(LiveId);
             }
         }
 
-        Widgets.SectionHeader($"Last fights ({recent.Count}/{ReportStore.RecentLimit})");
-        if (recent.Count == 0) {
+        Widgets.SectionHeader($"Last duties ({recentRuns.Count}/{ReportStore.RecentLimit})");
+        if (recentRuns.Count == 0) {
             ImGui.TextDisabled("None yet.");
         }
 
-        foreach (var entry in recent) {
-            ListEntry(entry.Report);
+        foreach (var run in recentRuns) {
+            RunEntry(run);
         }
 
-        Widgets.SectionHeader($"Saved ({saved.Count})");
-        if (saved.Count == 0) {
-            ImGui.TextDisabled("Save a fight to keep it.");
+        Widgets.SectionHeader($"Saved ({savedRuns.Count})");
+        if (savedRuns.Count == 0) {
+            ImGui.TextDisabled("Save a duty to keep it.");
         }
 
-        foreach (var entry in saved) {
-            ListEntry(entry.Report);
+        foreach (var run in savedRuns) {
+            RunEntry(run);
         }
     }
 
-    private void ListEntry(FightReport report)
+    /// <summary>
+    /// A duty in the list, on two lines: its name, then when, the job and the time lost (the user's design). A duty
+    /// with several fights opens to list them, and shows its overview.
+    /// </summary>
+    private void RunEntry(ReportRun run)
     {
-        // Reports don't change; only the margins can.
-        var margin = Margin(report);
-        if (!lostCache.TryGetValue(report.Id, out var cached) || cached.Margin != margin) {
-            cached = (margin, CategoryTotals.Of(report.Gaps, margin).TotalTime);
-            lostCache[report.Id] = cached;
+        using var id = ImRaii.PushId(run.Key);
+        var several = run.Fights.Count > 1;
+        var expanded = several && expandedRun == run.Key;
+        var selected = selectedId == RunPrefix + run.Key || (!several && selectedId == run.First.Id);
+        var totals = Totals(run);
+
+        var scale = Widgets.Scale;
+        var lineHeight = ImGui.GetTextLineHeight();
+        var pos = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var height = lineHeight * 2 + 2 * scale;
+        if (ImGui.Selectable("##run", selected, ImGuiSelectableFlags.None, new Vector2(0, height))) {
+            if (!several) {
+                Select(run.First.Id);
+                expandedRun = null;
+            }
+            else if (selectedId == RunPrefix + run.Key) {
+                expandedRun = expanded ? null : run.Key;
+            }
+            else {
+                OpenRun(run);
+            }
         }
 
-        var lost = cached.Lost;
-        var when = report.StartedUtc.ToLocalTime();
-        var label = $"{when:MMM d, HH:mm}  {report.Job}  {Widgets.Seconds(lost)}##{report.Id}";
-        if (ImGui.Selectable(label, selectedId == report.Id)) {
+        if (ImGui.IsItemHovered()) {
+            using var tooltip = ImRaii.Tooltip();
+            ImGui.TextUnformatted(run.Duty);
+            ImGui.TextDisabled($"{run.StartedUtc.ToLocalTime():f}");
+            ImGui.TextUnformatted(
+                $"{Fights(run.Fights.Count)}, {Widgets.Clock(run.FightTime)} in combat\n" +
+                $"{Widgets.Seconds(totals.TotalTime)} lost in {totals.TotalCount} late GCDs");
+        }
+
+        // The arrow of a duty with several fights, then the two lines, cut at the list's edge.
+        var drawList = ImGui.GetWindowDrawList();
+        var indent = lineHeight * 0.56f + 4 * scale;
+        if (several) {
+            var half = lineHeight * 0.28f;
+            var center = new Vector2(pos.X + half, pos.Y + lineHeight / 2);
+            var arrow = ImGui.GetColorU32(ImGuiCol.TextDisabled);
+            if (expanded) {
+                drawList.AddTriangleFilled(center + new Vector2(-half, -half * 0.6f), center + new Vector2(half, -half * 0.6f),
+                    center + new Vector2(0, half * 0.8f), arrow);
+            }
+            else {
+                drawList.AddTriangleFilled(center + new Vector2(-half * 0.6f, -half), center + new Vector2(-half * 0.6f, half),
+                    center + new Vector2(half * 0.8f, 0), arrow);
+            }
+        }
+
+        var when = run.StartedUtc.ToLocalTime();
+        drawList.PushClipRect(pos, pos + new Vector2(width, height), true);
+        drawList.AddText(pos + new Vector2(indent, 0), ImGui.GetColorU32(ImGuiCol.Text),
+            string.IsNullOrEmpty(run.Duty) ? "Duty" : run.Duty);
+        drawList.AddText(pos + new Vector2(indent, lineHeight + 2 * scale), ImGui.GetColorU32(ImGuiCol.TextDisabled),
+            $"{when:MMM d, HH:mm}  ·  {string.Join(", ", run.Jobs)}  ·  {Widgets.Seconds(totals.TotalTime)} lost");
+        drawList.PopClipRect();
+
+        if (!expanded) {
+            return;
+        }
+
+        for (var i = 0; i < run.Fights.Count; i++) {
+            FightEntry(run.Fights[i].Report, i + 1, indent);
+        }
+    }
+
+    /// <summary>A fight under its duty: its number, the enemy, and the time lost on the right.</summary>
+    private void FightEntry(FightReport report, int number, float indent)
+    {
+        using var id = ImRaii.PushId(report.Id);
+        var totals = Totals(report);
+        var pos = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var lineHeight = ImGui.GetTextLineHeight();
+        ImGui.SetCursorScreenPos(pos + new Vector2(indent, 0));
+        if (ImGui.Selectable("##fight", selectedId == report.Id, ImGuiSelectableFlags.None, new Vector2(width - indent, lineHeight))) {
             Select(report.Id);
         }
 
-        Widgets.Tooltip($"{report.Duty}\n{when:f}, {Widgets.Clock(report.Duration)} long\n{Widgets.Seconds(lost)} lost");
+        Widgets.Tooltip(
+            $"{FightName(report)}\n{report.StartedUtc.ToLocalTime():t}, {Widgets.Clock(report.Duration)} long\n" +
+            $"{Widgets.Seconds(totals.TotalTime)} lost in {totals.TotalCount} late GCDs");
+
+        var drawList = ImGui.GetWindowDrawList();
+        var lost = Widgets.Seconds(totals.TotalTime);
+        var lostWidth = ImGui.CalcTextSize(lost).X;
+        var right = pos.X + width - ImGui.GetStyle().FramePadding.X;
+        drawList.PushClipRect(pos, new Vector2(right - lostWidth - 6 * Widgets.Scale, pos.Y + lineHeight), true);
+        drawList.AddText(pos + new Vector2(indent + 4 * Widgets.Scale, 0), ImGui.GetColorU32(ImGuiCol.Text), $"{number}. {FightName(report)}");
+        drawList.PopClipRect();
+        drawList.AddText(new Vector2(right - lostWidth, pos.Y), ImGui.GetColorU32(ImGuiCol.TextDisabled), lost);
     }
+
+    /// <summary>Shows a run: its overview when it has several fights, else its fight.</summary>
+    private void OpenRun(ReportRun run)
+    {
+        if (run.Fights.Count > 1) {
+            Select(RunPrefix + run.Key);
+            expandedRun = run.Key;
+        }
+        else {
+            Select(run.First.Id);
+            expandedRun = null;
+        }
+    }
+
+    private static string FightName(FightReport report) => string.IsNullOrEmpty(report.Enemy) ? "Fight" : report.Enemy;
+
+    private static string Fights(int count) => count == 1 ? "1 fight" : $"{count} fights";
+
+    /// <summary>A fight's late GCDs at the margin from the settings (reports don't change; only the margins can).</summary>
+    private CategoryTotals Totals(FightReport report)
+    {
+        var margin = Margin(report);
+        if (!totalsCache.TryGetValue(report.Id, out var cached) || cached.Margin != margin) {
+            cached = (margin, CategoryTotals.Of(report.Gaps, margin));
+            totalsCache[report.Id] = cached;
+        }
+
+        return cached.Totals;
+    }
+
+    /// <summary>A duty's late GCDs: its fights', each at its role's margin.</summary>
+    private CategoryTotals Totals(ReportRun run) => CategoryTotals.Sum(run.Fights.Select(f => Totals(f.Report)));
 
     private void Select(string id)
     {
@@ -240,6 +392,96 @@ internal sealed class ReportWindow : Window
     /// <summary>The margin from the settings, which the list and the chat summary use.</summary>
     private double Margin(FightReport report) => plugin.Configuration.Misses.MarginSeconds(report.Role);
 
+    /// <summary>A duty's overview: its totals, then its fights, each opening its report.</summary>
+    private void DrawRun(ReportRun run)
+    {
+        var totals = Totals(run);
+        ImGui.TextColored(ImGuiColors.DalamudViolet, string.IsNullOrEmpty(run.Duty) ? "Duty" : run.Duty);
+        ImGui.SameLine();
+        ImGui.TextUnformatted(string.Join(", ", run.Jobs));
+        ImGui.SameLine();
+        ImGui.TextDisabled(
+            $"·  {run.StartedUtc.ToLocalTime():f}  ·  {Fights(run.Fights.Count)}, {Widgets.Clock(run.FightTime)} in combat");
+
+        if (!run.Saved) {
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Save duty")) {
+                plugin.Reports.SaveRun(run.Key);
+            }
+
+            Widgets.Tooltip($"Keep this duty's fights for good. Saved duties don't count toward the last {ReportStore.RecentLimit}.");
+        }
+
+        ImGui.SameLine();
+        using (ImRaii.Disabled(!ImGui.GetIO().KeyCtrl)) {
+            if (ImGui.SmallButton("Delete duty")) {
+                plugin.Reports.DeleteRun(run.Key);
+                selectedId = null;
+            }
+        }
+
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
+            using var tooltip = ImRaii.Tooltip();
+            ImGui.TextUnformatted("Hold Ctrl and click to delete the reports of all this duty's fights.");
+        }
+
+        // Summary: the fights added up, each at its role's margin.
+        ImGui.Spacing();
+        ImGui.TextUnformatted($"Time lost: {Widgets.Seconds(totals.TotalTime)} in {totals.TotalCount} late GCDs");
+        ImGui.SameLine();
+        ImGui.TextDisabled($"({run.Fights.Sum(f => f.Report.GcdCount)} GCDs; late means over the margins in the settings)");
+        var parts = Categories.All.Select(c => $"{Categories.ShortName(c)} {Widgets.Seconds(totals.Time(c))} ({totals.Count(c)})");
+        ImGui.TextUnformatted(string.Join("   ", parts));
+        ImGui.TextDisabled(
+            $"Lag in the late GCDs: {Widgets.Seconds(totals.Lag)}.  " +
+            $"Couldn't act (not measured): {Widgets.Seconds(run.Fights.Sum(f => f.Report.Downtime))}.");
+
+        ImGui.Spacing();
+        ImGui.TextDisabled("Click a fight for its report.");
+        const ImGuiTableFlags Flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.ScrollY
+            | ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.PadOuterX;
+        using var table = ImRaii.Table("##fights", 7, Flags);
+        if (!table) {
+            return;
+        }
+
+        var scale = Widgets.Scale;
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("#", ImGuiTableColumnFlags.WidthFixed, 24 * scale, 0);
+        ImGui.TableSetupColumn("Fight", ImGuiTableColumnFlags.WidthStretch, 1, 0);
+        ImGui.TableSetupColumn("Started", ImGuiTableColumnFlags.WidthFixed, 60 * scale, 0);
+        ImGui.TableSetupColumn("Length", ImGuiTableColumnFlags.WidthFixed, 60 * scale, 0);
+        ImGui.TableSetupColumn("GCDs", ImGuiTableColumnFlags.WidthFixed, 45 * scale, 0);
+        ImGui.TableSetupColumn("Late", ImGuiTableColumnFlags.WidthFixed, 45 * scale, 0);
+        ImGui.TableSetupColumn("Time lost", ImGuiTableColumnFlags.WidthFixed, 70 * scale, 0);
+        ImGui.TableHeadersRow();
+
+        for (var i = 0; i < run.Fights.Count; i++) {
+            var fight = run.Fights[i].Report;
+            var fightTotals = Totals(fight);
+            using var id = ImRaii.PushId(fight.Id);
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            if (ImGui.Selectable($"{i + 1}", false, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap)) {
+                Select(fight.Id);
+                expandedRun = run.Key;
+            }
+
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(run.Jobs.Skip(1).Any() ? $"{FightName(fight)}  ({fight.Job})" : FightName(fight));
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted($"{fight.StartedUtc.ToLocalTime():HH:mm}");
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(Widgets.Clock(fight.Duration));
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted($"{fight.GcdCount}");
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted($"{fightTotals.TotalCount}");
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(Widgets.Seconds(fightTotals.TotalTime));
+        }
+    }
+
     private void DrawReport(FightReport report, bool saved, bool live)
     {
         if (report.Id != openRowsReport) {
@@ -256,19 +498,48 @@ internal sealed class ReportWindow : Window
 
         // Title and actions.
         ImGui.TextColored(ImGuiColors.DalamudViolet, string.IsNullOrEmpty(report.Duty) ? "Fight" : report.Duty);
+        if (!string.IsNullOrEmpty(report.Enemy)) {
+            ImGui.SameLine();
+            ImGui.TextUnformatted(report.Enemy);
+        }
+
         ImGui.SameLine();
         ImGui.TextUnformatted(Who(report));
         ImGui.SameLine();
         ImGui.TextDisabled($"·  {report.StartedUtc.ToLocalTime():f}  ·  {Widgets.Clock(report.Duration)}{(live ? " so far" : "")}");
 
+#if TESTING
+        // Testing builds: everything the plugin saw in this fight.
+        if (live || report.HasDebugLog) {
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Debug log")) {
+                var logTitle = $"{(string.IsNullOrEmpty(report.Duty) ? "Fight" : report.Duty)}  {FightName(report)}  {Who(report)}  " +
+                    $"{report.StartedUtc.ToLocalTime():f}";
+                if (live) {
+                    var log = plugin.Recorder.FightLog;
+                    plugin.ShowLog(logTitle, () => log?.Lines ?? []);
+                }
+                else {
+                    // Read from its file; null while it loads.
+                    var reading = plugin.Reports.ReadLog(report.Id);
+                    plugin.ShowLog(logTitle, () => !reading.IsCompleted ? null
+                        : reading.IsCompletedSuccessfully ? reading.Result ?? [] : []);
+                }
+            }
+
+            Widgets.Tooltip("Every event the plugin saw in this fight, at its time in the fight (testing builds).");
+        }
+#endif
+
         if (!live) {
             if (!saved) {
                 ImGui.SameLine();
-                if (ImGui.SmallButton("Save")) {
-                    plugin.Reports.Save(report.Id);
+                if (ImGui.SmallButton("Save duty")) {
+                    plugin.Reports.SaveRun(report.RunKey);
                 }
 
-                Widgets.Tooltip("Keep this fight for good. Saved fights don't count toward the last 20.");
+                Widgets.Tooltip("Keep this fight's duty, all its fights, for good. Saved duties don't count toward the last " +
+                    $"{ReportStore.RecentLimit}.");
             }
 
             ImGui.SameLine();
@@ -282,7 +553,7 @@ internal sealed class ReportWindow : Window
 
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
                 using var tooltip = ImRaii.Tooltip();
-                ImGui.TextUnformatted("Hold Ctrl and click to delete this report.");
+                ImGui.TextUnformatted("Hold Ctrl and click to delete this fight's report.");
             }
         }
 

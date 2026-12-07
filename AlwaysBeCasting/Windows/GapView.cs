@@ -55,7 +55,10 @@ internal static class GapView
     /// <summary>How much higher the oGCDs are drawn than the GCDs.</summary>
     private static float Raise(float size) => size * 0.3f;
 
-    /// <summary>An action's icon; a cancelled cast's faded and crossed out.</summary>
+    /// <summary>
+    /// An action's icon; a cancelled cast's faded and crossed out: in red when the player cancelled it, in yellow when
+    /// the fight did, with the Stun status's icon in the corner for a knockback, draw-in, interrupt or stun.
+    /// </summary>
     public static void ActionIcon(ImDrawListPtr drawList, ActionRecord action, GameData data, Vector2 min, Vector2 max)
     {
         var info = data.Action(action.Kind, action.Id);
@@ -68,12 +71,34 @@ internal static class GapView
             drawList.AddRectFilled(min, max, ImGui.GetColorU32(MissingIcon));
         }
 
-        if (action.Cancelled) {
-            var red = ImGui.GetColorU32(ImGuiColors.DalamudRed);
-            drawList.AddLine(min, max, red, 2 * Widgets.Scale);
-            drawList.AddLine(new Vector2(min.X, max.Y), new Vector2(max.X, min.Y), red, 2 * Widgets.Scale);
+        if (!action.Cancelled) {
+            return;
+        }
+
+        var cross = ImGui.GetColorU32(action.CancelledByFight ? ImGuiColors.DalamudYellow : ImGuiColors.DalamudRed);
+        drawList.AddLine(min, max, cross, 2 * Widgets.Scale);
+        drawList.AddLine(new Vector2(min.X, max.Y), new Vector2(max.X, min.Y), cross, 2 * Widgets.Scale);
+
+        // Forced by the fight: the Stun status's icon (3:4), small, in the bottom right corner.
+        if (action.CancelledByFight && action.CancelCause != CancelCause.Downtime
+            && data.Status(GameData.StunStatus).Icon is var stunIcon and not 0) {
+            var height = (max.Y - min.Y) * 0.55f;
+            var badgeMin = new Vector2(max.X - height * 0.75f, max.Y - height);
+            var wrap = Service.TextureProvider.GetFromGameIcon(new GameIconLookup(stunIcon)).GetWrapOrEmpty();
+            drawList.AddImage(wrap.Handle, badgeMin, max);
         }
     }
+
+    /// <summary>What cancelled a cast, in words: "knocked back", "stunned"...; null when the player did.</summary>
+    public static string? CauseText(CancelCause cause) => cause switch
+    {
+        CancelCause.Knockback => "knocked back",
+        CancelCause.DrawIn => "drawn in",
+        CancelCause.Interrupt => "interrupted",
+        CancelCause.Stun => "stunned",
+        CancelCause.Downtime => "downtime (the target went away)",
+        _ => null,
+    };
 
     /// <summary>
     /// An action's name, then everything seen of it from the press on (<see cref="ActionTrace"/>), each moment to the
@@ -83,7 +108,8 @@ internal static class GapView
     {
         using var tooltip = ImRaii.Tooltip();
         ImGui.TextUnformatted(data.Action(action.Kind, action.Id).Name);
-        var kind = action.RejectedAt is not null ? "Refused by the server" : action.Cancelled ? "Cast cancelled"
+        var kind = action.RejectedAt is not null ? "Refused by the server"
+            : action.Cancelled ? CauseText(action.CancelCause) is { } cause ? $"Cast cancelled: {cause}" : "Cast cancelled"
             : action.Gcd ? "GCD" : "oGCD";
         ImGui.TextDisabled($"{kind}, {Widgets.ClockMs(action.Time)} (+{Widgets.Seconds(action.Time - gap.Time)})");
         if (AnswerText(action) is { } answer) {
@@ -170,7 +196,7 @@ internal static class GapView
             case TraceKind.CastEnded:
                 return "The cast bar ended";
             case TraceKind.Cancelled:
-                return "The cast was cancelled";
+                return CauseText(action.CancelCause) is { } cause ? $"The cast was cancelled: {cause}" : "The cast was cancelled";
             case TraceKind.ServerCancelled:
                 return "The server cancelled the cast";
             case TraceKind.Rejected:
@@ -294,7 +320,14 @@ internal static class GapView
         }
 
         if (gap.HasCancelledCast) {
-            Flag(ref first, FontAwesomeIcon.Ban, ImGuiColors.DalamudRed, "A cast was cancelled: its time is in the delay.");
+            var causes = gap.Actions.Where(a => a.CancelledByFight).Select(a => CauseText(a.CancelCause)).Distinct().ToList();
+            if (gap.CastsCancelledOnlyByFight) {
+                Flag(ref first, FontAwesomeIcon.Ban, ImGuiColors.DalamudYellow,
+                    $"A cast was cancelled by the fight ({string.Join(", ", causes)}), not by you: its time is in the delay.");
+            }
+            else {
+                Flag(ref first, FontAwesomeIcon.Ban, ImGuiColors.DalamudRed, "A cast was cancelled: its time is in the delay.");
+            }
         }
 
         if (gap.HasRefusedAction) {

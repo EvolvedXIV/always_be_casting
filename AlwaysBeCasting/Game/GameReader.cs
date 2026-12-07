@@ -1,8 +1,11 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
 namespace AlwaysBeCasting.Game;
 
@@ -37,6 +40,15 @@ internal readonly record struct GameSnapshot
     public bool Cutscene { get; init; }
     public bool BetweenAreas { get; init; }
     public int EnemiesInCombat { get; init; }
+
+    /// <summary>A training dummy the player targets, or that is in combat: outside duties, its fights are recorded.</summary>
+    public bool DummyFight { get; init; }
+
+    /// <summary>The enemy with the most HP among those fighting (the boss, or the biggest in a pull), and that HP.</summary>
+    public string? MainEnemy { get; init; }
+
+    public uint MainEnemyMaxHp { get; init; }
+
     public bool LimitBreak { get; init; }
 
     /// <summary>
@@ -60,8 +72,6 @@ internal readonly record struct GameSnapshot
     public float CastElapsed { get; init; }
     public float CastTotal { get; init; }
 
-    public bool InFight => InDuty && InCombat && !PvP;
-
     public Downtime Downtime =>
         Dead ? Downtime.Dead
         : BetweenAreas ? Downtime.BetweenAreas
@@ -83,7 +93,7 @@ internal sealed unsafe class GameReader(GameData data)
 
     private double lastScan = double.NegativeInfinity;
     private double lastUptimeScan = double.NegativeInfinity;
-    private int enemiesInCombat;
+    private EnemyScan enemies;
     private bool cantAct;
     private float lastCastElapsed;
     private double limitBreakSince = double.NaN;
@@ -101,9 +111,9 @@ internal sealed unsafe class GameReader(GameData data)
 
         if (time - lastScan >= ScanInterval) {
             lastScan = time;
-            enemiesInCombat = inCombat ? CountEnemiesInCombat() : 0;
+            enemies = inCombat ? ScanEnemies() : default;
             cantAct = player is not null && player.StatusList.Any(s => s.StatusId != 0 && data.IsLockingStatus(s.StatusId));
-            if ((enemiesInCombat > 0 || !inCombat) && !cantAct) {
+            if ((enemies.Count > 0 || !inCombat) && !cantAct) {
                 lastUptimeScan = time;
             }
         }
@@ -124,7 +134,10 @@ internal sealed unsafe class GameReader(GameData data)
             Cutscene = condition[ConditionFlag.OccupiedInCutSceneEvent] || condition[ConditionFlag.WatchingCutscene]
                 || condition[ConditionFlag.WatchingCutscene78],
             BetweenAreas = condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51],
-            EnemiesInCombat = enemiesInCombat,
+            EnemiesInCombat = enemies.Count,
+            DummyFight = enemies.Dummy,
+            MainEnemy = enemies.Main,
+            MainEnemyMaxHp = enemies.MainMaxHp,
             UptimeScanAt = lastUptimeScan,
         };
 
@@ -169,19 +182,64 @@ internal sealed unsafe class GameReader(GameData data)
         return snapshot;
     }
 
-    /// <summary>Enemies that can be targeted and are fighting.</summary>
-    private static int CountEnemiesInCombat()
+    /// <summary>The entity ids on the player's enmity list, refilled by each scan.</summary>
+    private static readonly HashSet<uint> Haters = [];
+
+    /// <summary>
+    /// Enemies that can be targeted and are fighting, and whether one is a training dummy. A dummy fights the player
+    /// while it is on their enmity list (seen in game by the user: attacking one puts it there and the player in
+    /// combat, until it is reset from its menu), or has the in-combat flag.
+    /// </summary>
+    private static EnemyScan ScanEnemies()
     {
+        ReadEnmityList();
         var count = 0;
+        var dummy = false;
+        IBattleNpc? main = null;
         foreach (var obj in Service.ObjectTable) {
-            if (obj is IBattleNpc npc
-                && npc.BattleNpcKind is BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart
-                && npc.IsTargetable && !npc.IsDead
-                && (npc.StatusFlags & (StatusFlags.Hostile | StatusFlags.InCombat)) == (StatusFlags.Hostile | StatusFlags.InCombat)) {
+            if (obj is not IBattleNpc npc || !npc.IsTargetable || npc.IsDead) {
+                continue;
+            }
+
+            var fighting = (npc.StatusFlags & StatusFlags.InCombat) != 0;
+            bool counts;
+            if (GameData.DummyNameIds.Contains(npc.NameId)) {
+                counts = fighting || Haters.Contains(npc.EntityId);
+                dummy |= counts;
+            }
+            else {
+                counts = npc.BattleNpcKind is BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart
+                    && fighting && (npc.StatusFlags & StatusFlags.Hostile) != 0;
+            }
+
+            if (counts) {
                 count++;
+                if (main is null || npc.MaxHp > main.MaxHp) {
+                    main = npc;
+                }
             }
         }
 
-        return count;
+        return new EnemyScan(count, dummy, main?.Name.TextValue, main?.MaxHp ?? 0);
+    }
+
+    /// <summary>What a scan of the enemies found.</summary>
+    private readonly record struct EnemyScan(int Count, bool Dummy, string? Main, uint MainMaxHp);
+
+    /// <summary>The enemies on the player's enmity list (<see cref="UIState.Hater"/>), into <see cref="Haters"/>.</summary>
+    private static void ReadEnmityList()
+    {
+        Haters.Clear();
+        var state = UIState.Instance();
+        if (state == null) {
+            return;
+        }
+
+        ref var hater = ref state->Hater;
+        var haters = hater.Haters;
+        var count = Math.Clamp(hater.HaterCount, 0, haters.Length);
+        for (var i = 0; i < count; i++) {
+            Haters.Add(haters[i].EntityId);
+        }
     }
 }

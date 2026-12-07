@@ -3,7 +3,7 @@
 See the GCD time you lose, live and after every fight.
 
 A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV that measures the time lost between
-your GCDs in duties ("always be casting").
+your GCDs in duties and against training dummies ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in the
   fight, the GCD delay, the lag, flags for out of range, a cancelled cast, an action the server refused, late only
@@ -11,7 +11,9 @@ your GCDs in duties ("always be casting").
   and the oGCDs woven between them (drawn small and raised), and the buffs that changed their cast or recast (Swiftcast,
   Lightspeed, Presence of Mind, Ley Lines...). Hover an action for how long the server took to answer it, then
   everything that happened to it, to the millisecond: when you pressed it (and how long it waited in the queue), when
-  the game used it and sent it to the server, the server's reply, its cast and result, and when you could act again. The
+  the game used it and sent it to the server, the server's reply, its cast and result, and when you could act again.
+  A cancelled cast is crossed out: in red when you cancelled it, in yellow when the fight did, with a small stun icon
+  in the corner when a knockback, draw-in, interrupt or stun did it. The
   header has your job, level and GCD recast. Summary per weave category, filter and sort. Try another margin, show only
   gaps with some lag, or hide the GCDs late only because of lag, right in the report (− and + change the numbers by 50
   ms) without touching the settings. **Click a row for its timeline**, opened under it: each action's icon over its
@@ -34,7 +36,14 @@ your GCDs in duties ("always be casting").
   it cancelled for range, are flagged in the report.
 - **A margin per role** (tank, healer, melee, physical ranged, magical ranged): a GCD counts as late when it's more than
   that late. Defaults: 50 ms, and 100 ms for healers and magical ranged.
-- **The last 20 fights are kept**, across restarts; save any report to keep it for good. The chat summary after each
+- **Practice on a training dummy**: outside a duty, a fight against a striking dummy is recorded too, from when you
+  attack it until 10 seconds pass without an action (or you leave combat: reset the dummy from its right-click menu).
+  Your next action starts another fight.
+- **Reports grouped by duty**: each duty is one entry in the list (its name, then the date, job and time lost),
+  holding all its fights, trash pulls and bosses, wipes included, each named after the biggest enemy in it. Click a
+  duty for its overview (its fights added up, and a table of them), or one of its fights for its report. Fights at
+  the dummies in one place are grouped the same way.
+- **The last 20 duties are kept**, across restarts; save a duty to keep it for good. The chat summary after each
   fight has a **[Report]** link that opens it.
 
 Open the reports with `/abc` (or `/alwaysbecasting`) and the settings with `/abc settings`.
@@ -104,4 +113,5 @@ The plugin is `AlwaysBeCasting/bin/x64/Release/AlwaysBeCasting/latest.zip`.
 
 Releases are made with the **Release** workflow (see the comment at the top of `.github/workflows/release.yml`).
 Testing builds (`-p:TestingBuild=true`, the workflow's *testing* channel) also have `/abc debug`, a window showing
-what the plugin reads from the game and every action, server answer and message it saw; releases leave it out.
+what the plugin reads from the game and every action, server answer and message it saw, and a **Debug log** button in
+each report with everything seen during that fight; releases leave both out.

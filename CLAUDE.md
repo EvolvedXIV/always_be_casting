@@ -73,6 +73,14 @@ the game does.
   - a cast GCD that is cancelled withdraws its gap and the gap before it stays open; an action during a cast, or a
     cancel signal before the cast's last 0.1 s, means cancelled (`ActionRecord.CancelledAt`, from 0.1.2.0); death
     resets the chain;
+  - a cancelled cast's cause (`ActionRecord.CancelCause`, from 0.1.3.0; None means the player's doing): the fight's
+    when it forced the player (`GcdTracker.Forced`: a knockback, draw-in or interrupt from the hooks, a stun when
+    `CantAct` downtime starts) up to 1 s before the cancel or 0.5 s after it (`ForcedBefore`/`ForcedAfter`), or
+    `Downtime` when downtime is seen up to 0.5 s after it or the cancel came after the downtime (`Interruption`); not
+    when the player dies. A refused action has none. The user's design: a cast the fight cancelled has a yellow X (the
+    player's own, red), and for a knockback, draw-in, interrupt or stun the Stun status's icon (Status row 2, icon
+    215004, 3:4) small in the bottom right corner (`GapView.ActionIcon`); the Info flag is yellow when every cancel in
+    the gap was the fight's;
   - `Timeline` (tested) lays a gap out for the report's timeline, in seconds from its start: each action's cast, then
     its animation lock and lag as the game counted them (`LockedUntil`: the lock up to `LockOrDefault`, lag for the
     rest; nothing after a cast whose lock ended before its cast bar), in older reports the lock then the response time,
@@ -83,7 +91,10 @@ the game does.
     GCD ready to the next GCD.
 - **Reading the game** (`Game/`): `ActionHooks` hooks `ActionManager.UseActionLocation` (every executed action,
   queued ones included; reads the GCD recast group 57, cast fields, `LastUsedActionSequence` and the player's
-  statuses after the original) and `ActionEffectHandler.Receive` (the player's answers, and the game's lock after).
+  statuses after the original) and `ActionEffectHandler.Receive` (the player's answers, and the game's lock after; on
+  anyone else's action, an effect on the player of type 32 knockback, 33 draw-in or 75 interrupt is a `ForcedEvent`:
+  types from DeathRecap's `ActionEffectType`, 33 a guess; the targets are `targetEntityIds[i].ObjectId` for
+  `i < header->NumTargets`, their effects `effects[i].Effects`).
   Optional hooks (the plugin works without them; each is created in its own try/catch):
   - `ActionManager.UseAction`: the press. The `UseActionLocation` inside a call is a direct press; mode `Queue` is the
     game using the queued action, whose press is the one that put it in the queue (`QueuedActionType`/`Id` after the
@@ -104,13 +115,39 @@ the game does.
   `GameReader` reads the lock, GCD recast and cast each frame, and downtime: dead, statuses with
   `LockActions`/`LockControl`, cutscene, between areas, limit break, no targetable hostile enemy in combat.
   `IChatGui.LogMessage` gives the range messages (ids in `GameData.RangeMessageIds`). `FightRecorder` runs a tracker
-  per fight (in combat, in a duty, not PvP; actions from 5 s before count).
-- **Reports** (`Reports/`): `ReportStore` (tested) keeps `recent/` (20) and `saved/` JSON files under the plugin's
-  config folder; `ReportService` does the file work on a background task. The chat summary has a `[Report]` link:
+  per fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count). Dummy fights
+  (the user wants to test on them): a battle NPC named BNpcName 541 "striking dummy" or 13078 "timeworn striking
+  dummy" (`GameData.DummyNameIds`, checked in the sheet), targetable and alive, on the player's enmity list
+  (`UIState.Hater`) or with the `InCombat` flag, starts one outside a duty; it counts as an enemy, so no downtime while
+  it's there. Seen in game by the user: attacking a dummy puts the player in combat and the dummy on the enmity list,
+  until the dummy is reset from its right-click menu, which ends the combat. So a dummy fight also ends 10 s after the
+  player's last action (`FightRecorder.DummyIdleSeconds`, the user's choice; its length ends at that action), and the
+  next action starts another. Its report is named "Striking dummy (place)".
+  Each fight's `Enemy` is the counted enemy with the most max HP seen (`GameReader`'s scan), to tell a duty's fights
+  apart.
+- **Reports** (`Reports/`), grouped by duty run (the user: a dungeon or an alliance raid made so many reports that they
+  pushed the others out, and were hard to follow). A run (`FightReport.RunId`, given by `DutyRuns`, tested) is every
+  fight from entering a duty to leaving it (wipes included; between areas, as on a duty's floors, doesn't end it), or
+  the dummy fights in one place until the player goes elsewhere; a report from before 0.1.3.0 is a run of its own
+  (`RunKey`). `ReportStore` (tested) keeps the fights of the last 20 runs in `recent/` and saved runs in `saved/`
+  under the plugin's config folder, one JSON file per fight, its debug log beside it (`<id>.log`, read only when asked
+  for, so twenty duties of logs aren't held in memory); a new fight of a saved run is saved. `ReportRun.Group` makes the
+  list's entries. `ReportService` does the file work on a background task. The chat summary has a `[Report]` link:
   `IChatGui.AddChatLinkHandler` with one command id per report (ids start at the load time in Unix seconds, so links
   from before a reload never open another report; the last 50 work).
+- **Debug logs** (testing builds only): `EventText` writes each event as a line with names (USE, ANSWER, CAST STARTED,
+  REFUSED, KNOCKED BACK...); `FightRecorder` adds its own notes (fight start and end, downtime, cast stopped, gaps
+  closed or withdrawn) through `[Conditional("TESTING")]` helpers, so release builds have no call. The debug window
+  shows the last 300 (`DebugLog`), and each fight keeps all of its own (`FightLog`, times from the fight's start),
+  saved in its report (`FightReport.DebugLog`; null in releases). The report's "Debug log" button opens them in
+  `ReportLogWindow` (a filter, copy to clipboard; the live fight's so far). The user found the old window's raw ids
+  of no use.
 - **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings, and
-  `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report's table, in the user's order: Time |
+  `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report list, the user's design: a run per
+  entry on two lines (the duty's name; then date, jobs and time lost, drawn on the draw list over a `Selectable`), a
+  run with several fights opening to them (number, enemy, time lost) and to its overview (`DrawRun`: the fights' totals
+  added up, `CategoryTotals.Sum`, each at its role's margin, and a table of the fights). Save works on the whole run
+  ("Save duty"); Delete on a fight or a run. The report's table, in the user's order: Time |
   GCD Delay | Lag | Info (flag icons only: out of range, cancelled cast, late only because of lag, over weaving, idle
   before or slow after downtime) | Total (time between the GCDs) | Actions | Buffs (status icons of what changed the
   row's GCDs: casts made instant or shorter, haste; the user's examples: Lightspeed, Swiftcast, Presence of Mind);
@@ -143,7 +180,11 @@ Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is
 and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);
 gaps cut by downtime and casts the downtime cancels.
 
-Not yet seen in game (check with `/abc debug` in a testing build): which range message ids arrive through
+Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): from 0.1.3.0, fights
+against a training dummy (the enmity list read, the dummy's `NameId`, the end after 10 s without an action), the
+grouping into duty runs (whether the duty flags hold across a duty's areas), the fights' enemy names, the new list,
+the knockback, draw-in and interrupt effect types on the player, a stun cancelling a cast, the Stun icon in the corner,
+and the size of reports with their logs; from before: which range message ids arrive through
 `IChatGui.LogMessage`, which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`, the chat link, and the
 report's timeline (0.1.2.0: the row drawn across the table, its tooltips, the clickable rows), and from 0.1.2.0:
 answers before the cast bar ends (a forum claim; the likely reason hardcasts showed no answer), the lock measured from

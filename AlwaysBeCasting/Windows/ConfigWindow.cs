@@ -182,8 +182,8 @@ internal sealed class ConfigWindow : Window
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
         ImGui.TextDisabled(
-            $"A report is made after every fight in a duty (not PvP). The last {ReportStore.RecentLimit} are kept; " +
-            "saved reports are kept until you delete them.");
+            "A report is made after every fight in a duty (not PvP) and at training dummies, grouped by duty. The fights " +
+            $"of the last {ReportStore.RecentLimit} duties are kept; saved duties are kept until you delete them.");
         ImGui.PopTextWrapPos();
         return changed;
     }

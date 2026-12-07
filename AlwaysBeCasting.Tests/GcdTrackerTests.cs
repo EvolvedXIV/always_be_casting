@@ -907,4 +907,80 @@ public class GcdTrackerTests
         Assert.Null(unseen.PressedAt);
         Assert.Equal(PressKind.None, unseen.Press);
     }
+
+    [Theory]
+    [InlineData(3.0, 3.05, CancelCause.Knockback)] // knocked back, then the cast stops
+    [InlineData(3.2, 3.0, CancelCause.Knockback)] // the cast's stop seen first
+    [InlineData(1.0, 3.0, CancelCause.None)] // a knockback long before: the player cancelled it
+    [InlineData(3.6, 3.0, CancelCause.None)] // a knockback long after
+    public void ACastCancelledByAKnockbackIsTheFights(double knockback, double cancel, CancelCause expected)
+    {
+        var sim = new TrackerSim();
+        sim.Gcd(0);
+        var cast = sim.Use(2.5, 2, true, 2.5, 2.0, answer: false);
+        foreach (var (time, isKnockback) in new[] { (knockback, true), (cancel, false) }.OrderBy(e => e.Item1)) {
+            sim.Advance(time);
+            if (isKnockback) {
+                sim.Tracker.Forced(time, CancelCause.Knockback);
+            }
+            else {
+                sim.Tracker.CastCancelled(time);
+            }
+        }
+
+        Assert.True(cast.Cancelled);
+        Assert.Equal(expected, cast.CancelCause);
+        Assert.Equal(expected != CancelCause.None, cast.CancelledByFight);
+    }
+
+    [Fact]
+    public void ACastTheDowntimeCancelledIsTheFights()
+    {
+        // The boss leaves: the game cancels the cast, then the downtime is seen.
+        var sim = new TrackerSim();
+        sim.Gcd(0);
+        var first = sim.Use(2.5, 2, true, 2.5, 2.0, answer: false);
+        sim.Advance(3.5);
+        sim.Tracker.CastCancelled(3.5);
+        sim.Downtime(3.55, 10.0);
+
+        // The downtime seen first, then the cancel.
+        var second = sim.Use(10.3, 3, true, 2.5, 2.0, answer: false);
+        sim.Downtime(11.0, 20.0);
+        sim.Advance(11.2);
+        sim.Tracker.CastCancelled(11.2);
+
+        Assert.Equal(CancelCause.Downtime, first.CancelCause);
+        Assert.Equal(CancelCause.Downtime, second.CancelCause);
+    }
+
+    [Fact]
+    public void AStunIsTheCauseEvenThoughItIsDowntime()
+    {
+        var sim = new TrackerSim();
+        sim.Gcd(0);
+        var cast = sim.Use(2.5, 2, true, 2.5, 2.0, answer: false);
+        sim.Downtime(3.0, 5.0);
+        sim.Advance(2.99);
+        sim.Tracker.Forced(3.0, CancelCause.Stun); // the recorder, when the stun starts
+        sim.Advance(3.1);
+        sim.Tracker.CastCancelled(3.1);
+
+        Assert.Equal(CancelCause.Stun, cast.CancelCause);
+    }
+
+    [Fact]
+    public void ARefusedActionHasNoCancelCause()
+    {
+        var sim = new TrackerSim();
+        sim.Gcd(0);
+        var refused = sim.Use(2.5, 2, true, 2.5, 0, answer: false);
+        sim.Tracker.Forced(2.52, CancelCause.Knockback);
+        sim.Advance(2.55);
+        sim.Tracker.Rejected(2.55, 2, 2);
+
+        Assert.True(refused.Cancelled);
+        Assert.Equal(CancelCause.None, refused.CancelCause);
+        Assert.False(refused.CancelledByFight);
+    }
 }

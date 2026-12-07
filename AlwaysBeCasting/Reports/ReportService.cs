@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using AlwaysBeCasting.Analysis;
@@ -24,9 +25,27 @@ internal sealed class ReportService
 
     public void Add(FightReport report) => Enqueue("save the fight's report", () => Store.Add(report));
 
-    public void Save(string id) => Enqueue("keep the report", () => Store.Save(id));
+    public void SaveRun(string runKey) => Enqueue("keep the duty's reports", () => Store.SaveRun(runKey));
 
     public void Delete(string id) => Enqueue("delete the report", () => Store.Delete(id));
+
+    public void DeleteRun(string runKey) => Enqueue("delete the duty's reports", () => Store.DeleteRun(runKey));
+
+    /// <summary>A fight's debug log, read after the file work already asked for.</summary>
+    public Task<List<string>?> ReadLog(string id)
+    {
+        var read = new TaskCompletionSource<List<string>?>();
+        Enqueue("read the debug log", () => {
+            try {
+                read.SetResult(Store.ReadLog(id));
+            }
+            catch (Exception e) {
+                read.SetException(e);
+                throw;
+            }
+        });
+        return read.Task;
+    }
 
     /// <summary>Waits for pending file work (on unload).</summary>
     public void Flush(TimeSpan timeout)

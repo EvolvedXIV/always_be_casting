@@ -42,6 +42,12 @@ public sealed class GcdTracker
     /// <summary>How long after a cast's end the gap before it is kept, in case its answer is late.</summary>
     private const double CancelWindow = 1.0;
 
+    /// <summary>A cast cancelled this long after the fight forced the player was cancelled by it.</summary>
+    public const double ForcedBefore = 1.0;
+
+    /// <summary>A forcing seen this long after a cast's cancel still explains it (the cancel was seen first).</summary>
+    public const double ForcedAfter = 0.5;
+
     /// <summary>Answers slower than this are not taken as the action's response time.</summary>
     private const double MaxResponse = 5.0;
 
@@ -74,6 +80,12 @@ public sealed class GcdTracker
 
     /// <summary>The last action used: the animation lock the frames show is its (<see cref="ActionRecord.LockedUntil"/>).</summary>
     private ActionRecord? locker;
+
+    /// <summary>The last time the fight forced the player (knockback, stun...), and how.</summary>
+    private (double Time, CancelCause Cause)? lastForced;
+
+    /// <summary>The last cast cancelled, for a forcing seen just after its cancel.</summary>
+    private ActionRecord? lastCancelled;
 
     private bool hasFrame;
     private double prevTime;
@@ -311,6 +323,22 @@ public sealed class GcdTracker
     }
 
     /// <summary>
+    /// The fight forced the player (a knockback, a draw-in, an interrupt, a stun): a cast cancelled about now wasn't
+    /// their doing.
+    /// </summary>
+    public void Forced(double time, CancelCause cause)
+    {
+        lastForced = (time, cause);
+
+        // The cancel may have been seen first.
+        if (lastCancelled is { CancelCause: CancelCause.None or CancelCause.Downtime, CancelledAt: { } at } cast
+            && time - origin - at is >= 0 and <= ForcedAfter) {
+            cast.CancelCause = cause;
+            Version++;
+        }
+    }
+
+    /// <summary>
     /// The GCD that opened the open chain didn't happen (a cancelled cast, or one the server refused): its gap is
     /// withdrawn and the gap before it goes on, with the GCD shown in it.
     /// </summary>
@@ -434,6 +462,8 @@ public sealed class GcdTracker
     /// <summary>Drops the open gap: the chain of GCDs starts again with the next one (after a death).</summary>
     public void Reset()
     {
+        // A cast cancelled as the player died isn't the downtime's doing.
+        lastCancelled = null;
         if (open is null && pending is null && resumeAvailable is null && interrupted is null) {
             return;
         }
@@ -468,6 +498,13 @@ public sealed class GcdTracker
     /// <summary>The player can't act from <paramref name="since"/> on: the open gap ends there.</summary>
     private void DowntimeStarted(double time, double since)
     {
+        // A cast the game cancelled just before the downtime was seen: the downtime did it (the boss left).
+        if (lastCancelled is { CancelCause: CancelCause.None, CancelledAt: { } at } cancelled
+            && time - origin - at is >= 0 and <= ForcedAfter) {
+            cancelled.CancelCause = CancelCause.Downtime;
+            Version++;
+        }
+
         var previous = pending;
         pending = null;
         interrupted = null;
@@ -513,6 +550,10 @@ public sealed class GcdTracker
         }
 
         MarkCancelled(cast, time);
+        if (cast.CancelCause == CancelCause.None) {
+            cast.CancelCause = CancelCause.Downtime;
+        }
+
         if (stopped.CutGap is { } cutGap) {
             gaps.Remove(cutGap);
         }
@@ -533,6 +574,13 @@ public sealed class GcdTracker
     {
         cast.Cancelled = true;
         cast.CancelledAt = Math.Max(cast.Time, time - origin);
+        if (cast.RejectedAt is null) {
+            cast.CancelCause = lastForced is { } forced && time - forced.Time is >= 0 and <= ForcedBefore
+                ? forced.Cause
+                : CancelCause.None;
+            lastCancelled = cast;
+        }
+
         GcdCount--;
         if (cast.Recast is { } recast) {
             CountRecast(recast, -1);

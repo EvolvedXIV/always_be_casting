@@ -241,7 +241,9 @@ internal static class TimelineView
         lines.Add($"{Ms(segment.Start)} to {Ms(segment.End)}");
         switch (segment.Kind) {
             case TimelineKind.CancelledCast:
-                lines.Add("The cast was cancelled (the game gave the GCD back).");
+                lines.Add(action is not null && GapView.CauseText(action.CancelCause) is { } cause
+                    ? $"The cast was cancelled: {cause}, not your doing (the game gave the GCD back)."
+                    : "The cast was cancelled (the game gave the GCD back).");
                 break;
             case TimelineKind.Refused when action is not null:
                 lines.Add("The server refused it: it didn't happen, and the game took it back.");

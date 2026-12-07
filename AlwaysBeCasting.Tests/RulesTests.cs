@@ -178,6 +178,23 @@ public class RulesTests
     }
 
     [Fact]
+    public void ADutysTotalsAreItsFightsAddedUp()
+    {
+        // A healer's fight at 100 ms and a tank's at 50 ms: each at its own margin.
+        var healer = CategoryTotals.Of([Lagged(0.12, 0.07), Gap(0.08, 1)], 0.1);
+        var tank = CategoryTotals.Of([Gap(0.08, 1), Gap(0.3, 2)], 0.05);
+        var duty = CategoryTotals.Sum([healer, tank]);
+
+        Assert.Equal(3, duty.TotalCount);
+        Assert.Equal(0.5, duty.TotalTime, 9);
+        Assert.Equal(1, duty.Count(WeaveCategory.Pure));
+        Assert.Equal(1, duty.Count(WeaveCategory.Single));
+        Assert.Equal(0.3, duty.Time(WeaveCategory.Double), 9);
+        Assert.Equal(1, duty.LagOnlyCount);
+        Assert.Equal(healer.Lag + tank.Lag, duty.Lag, 9);
+    }
+
+    [Fact]
     public void ReportCanHideGcdsLateOnlyFromLag()
     {
         var lagOnly = Lagged(0.12, 0.07); // 50 ms late without its lag: within 100 ms
