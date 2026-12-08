@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using AlwaysBeCasting.Analysis;
@@ -563,6 +564,13 @@ internal sealed class ReportWindow : Window
 
         var listed = report.Gaps.Where(view.IsListed).ToList();
         var shown = listed.Where(view.Shows).ToList();
+
+        // A row the filters hide closes its timeline (the user's request): it opens again only when clicked.
+        if (openRows.Count > 0) {
+            var times = shown.Select(g => g.Time).ToHashSet();
+            openRows.RemoveWhere(t => !times.Contains(t));
+        }
+
         ImGui.Spacing();
         if (shown.Count < listed.Count) {
             ImGui.TextDisabled($"Showing {shown.Count} of {listed.Count} rows: the filters hide the rest.");
@@ -871,9 +879,9 @@ internal sealed class ReportWindow : Window
         var iconSize = 30 * scale;
         var rowHeight = GapView.ActionsHeight(iconSize);
         var openColor = ImGui.GetColorU32(ImGuiCol.Header, 0.5f);
-        for (var i = 0; i < rows.Count; i++) {
-            var gap = rows[i];
-            using var id = ImRaii.PushId(i);
+        foreach (var gap in rows) {
+            // The row's id follows its gap, not its place, which the filters and the sort change.
+            using var id = ImRaii.PushId(gap.Time.ToString("R", CultureInfo.InvariantCulture));
             var open = openRows.Contains(gap.Time);
             ImGui.TableNextRow();
             if (open) {

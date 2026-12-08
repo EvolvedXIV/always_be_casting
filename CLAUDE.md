@@ -197,18 +197,19 @@ the game does.
   steps; the three reset when the window closes), the delay types, and the Info flags (`GapFlags`, with their icons,
   `GapView.FlagKinds`; over weaving is a category) that hide rows. The duty overview has the same header lines and
   Summary.
-- **The report's timeline** (the user's design: icons over brackets, the bar, times under it, hover for durations):
-  each row is a `Selectable` across the columns (`SpanAllColumns | AllowItemOverlap`, drawn under the cells; the arrow
-  and time are drawn on the draw list), and clicking it opens a row under it. ImGui tables can't span columns, so the
-  timeline is drawn from the first cell across the row: the right edge is the last cell's (`TableSetColumnIndex`),
-  and the cell's clip rectangle, read from `ImDrawListPtr.CmdHeader.ClipRect` (its height is the scrolling rows' under
-  the frozen header), is widened to the row. `TimelineLayout` places everything without ImGui (icons a row up when they
-  would overlap, ms labels in two rows by importance, the rest left out, a legend of what's shown); `TimelineView`
-  draws it and the tooltips. To check a layout change, draw `TimelineLayout`'s output as SVG in a scratch console app
-  and screenshot it with Playwright (that's how it was designed). Colours (`TimelinePalette`): the dataviz skill's dark
-  palette, checked with its validator as a set where every pair can touch: cast blue, animation lock teal, lag amber,
-  delay red (the user's orange lag failed next to red), "Waiting CD" grey (the user's name: the GCD's cooldown);
-  "couldn't act" ends hatched grey.
+- **The report's timeline** (the user's design: icons over brackets, the bar, times under it, hover for durations): each
+  row is a `Selectable` across the columns (`SpanAllColumns | AllowItemOverlap`, drawn under the cells; the arrow and
+  time are drawn on the draw list), and clicking it opens a row under it (`openRows`, by the gap's time). A row the
+  filters hide closes (the user saw an open timeline outlive its row's filtering, 0.1.3.6), and each row's ImGui id is
+  its gap's time, not its place in the table. ImGui tables can't span columns, so the timeline is drawn from the first
+  cell across the row: the right edge is the last cell's (`TableSetColumnIndex`), and the cell's clip rectangle, read
+  from `ImDrawListPtr.CmdHeader.ClipRect` (its height is the scrolling rows' under the frozen header), is widened to the
+  row. `TimelineLayout` places everything without ImGui (icons a row up when they would overlap, ms labels in two rows
+  by importance, the rest left out, a legend of what's shown); `TimelineView` draws it and the tooltips. To check a
+  layout change, draw `TimelineLayout`'s output as SVG in a scratch console app and screenshot it with Playwright
+  (that's how it was designed). Colours (`TimelinePalette`): the dataviz skill's dark palette, checked with its
+  validator as a set where every pair can touch: cast blue, animation lock teal, lag amber, delay red (the user's orange
+  lag failed next to red), "Waiting CD" grey (the user's name: the GCD's cooldown); "couldn't act" ends hatched grey.
 - **Overlay options** (the overlay only; the report shows everything): leave GCDs late only because of lag out of the
   counts (and the last late GCD), and lag out of the times (`CategoryTotals.Of`, tested). After a duty ends
   (`IDutyState.DutyCompleted`, after the fight that completed it, or leaving the duty; once per duty) it stays up
@@ -216,6 +217,7 @@ the game does.
   also there between fights in the duty once one made a report (the user: to open it quickly between pulls;
   `OverlayWindow.ShowsReportButton`), not during a pull, so a locked overlay still lets clicks through then.
 
+Seen in game (0.1.3.6, "ok, looks good", the user): the Lag and Player GCD Delay colours, and sorting by Info and Buffs.
 Seen in game (0.1.3.5): the report's new header, its lines wrapping in a narrow window, its Summary and Filters boxes,
 the flag toggles ("looking good and seems to be working fine", the user), and sorting by Time, the delays, Lag and
 Total.
@@ -235,7 +237,7 @@ and from 0.1.2.0: answers before the cast bar ends (a forum claim; the likely re
 lock measured from frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the
 Buffs column, and every optional hook: the presses (queue, area targeting), the server's cast start message for the
 player, the args of the 0x2BC refusal and the 0x0F cancel (ActorControlSelf does go through `HandleActorControlPacket`,
-seen in 0.1.3.2's trace), the refused and cancelled actions in the report; from 0.1.3.6: the Lag and Player GCD Delay
-colours, and sorting by Info and Buffs.
+seen in 0.1.3.2's trace), the refused and cancelled actions in the report; from 0.1.3.7: an open timeline closing when
+the filters hide its row.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.
