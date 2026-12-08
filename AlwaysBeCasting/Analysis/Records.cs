@@ -61,6 +61,31 @@ public enum GapFlags
     TimerRestart = 1 << 5,
 }
 
+/// <summary>How bad a number is, for the report's colours: white, yellow, red.</summary>
+public enum Severity
+{
+    Normal,
+    Warning,
+    Bad,
+}
+
+/// <summary>The user's thresholds for the report's colours.</summary>
+public static class Severities
+{
+    /// <summary>
+    /// The server's lag, from the average lag of a gap's actions (<see cref="GapRecord.AverageLag"/>): under 50 ms normal,
+    /// 50 to 150 ms a warning, over 150 ms bad. Not related to the margin.
+    /// </summary>
+    public static Severity OfLag(double averageLag) =>
+        averageLag < 0.050 ? Severity.Normal : averageLag <= 0.150 ? Severity.Warning : Severity.Bad;
+
+    /// <summary>The player's part of a delay against the margin: under 5 times normal, 5 to 10 times a warning, over bad.</summary>
+    public static Severity OfPlayerDelay(double playerDelay, double margin) =>
+        playerDelay <= 1e-9 || playerDelay < 5 * margin ? Severity.Normal
+        : playerDelay <= 10 * margin ? Severity.Warning
+        : Severity.Bad;
+}
+
 /// <summary>The player's role, which picks the margin a late GCD must exceed to count. Saved by number.</summary>
 public enum Role : byte
 {
@@ -513,6 +538,32 @@ public sealed class GapRecord
     /// </summary>
     [JsonIgnore]
     public double PlayerDelay => Math.Max(0, Delay - Lag);
+
+    /// <summary>
+    /// The server's lag around the gap: the average lag (<see cref="ActionRecord.LagEffect"/>, the timeline's Lag after
+    /// each action) of the actions used before the GCD was ready, the leading GCD and its weaves (not cancelled or
+    /// refused ones, nor the trailing GCD), and how many there were. Null when none has a lag measured.
+    /// </summary>
+    [JsonIgnore]
+    public (double Average, int Count)? AverageLag
+    {
+        get {
+            var ready = Time + Expected;
+            var sum = 0.0;
+            var count = 0;
+            for (var i = 0; i < Middle.End; i++) {
+                var action = Actions[i];
+                if (action.Cancelled || action.Time >= ready - 1e-9 || action.LagEffect is not { } lag) {
+                    continue;
+                }
+
+                sum += lag;
+                count++;
+            }
+
+            return count == 0 ? null : (sum / count, count);
+        }
+    }
 
     /// <summary>A late GCD: its delay is over the margin.</summary>
     public bool IsMiss(double margin) => Delay > margin + 1e-9;

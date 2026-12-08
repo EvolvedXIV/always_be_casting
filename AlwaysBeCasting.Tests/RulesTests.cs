@@ -252,6 +252,49 @@ public class RulesTests
     }
 
     [Fact]
+    public void TheServersLagIsTheAverageOfTheActionsBeforeTheGcdReady()
+    {
+        // The leading GCD at 0 (80 ms of lag), two weaves (40 and 120 ms), the GCD ready at 2.5, a weave after it
+        // (300 ms, too late to count) and the trailing GCD (its lag is the next gap's).
+        var gap = Gap(delay: 1.0, weaves: 3);
+        gap.Actions[0].Response = 0.08;
+        gap.Actions[1].Response = 0.04;
+        gap.Actions[2].Response = 0.12;
+        gap.Actions[3].Time = 2.6;
+        gap.Actions[3].Response = 0.3;
+        gap.Actions[^1].Response = 0.5;
+        var lag = gap.AverageLag!.Value;
+        Assert.Equal(0.08, lag.Average, 9);
+        Assert.Equal(3, lag.Count);
+
+        // A cancelled cast has no lag of its own; an action with no answer seen isn't counted.
+        gap.Actions[1].Cancelled = true;
+        gap.Actions[2].Response = null;
+        Assert.Equal((0.08, 1), gap.AverageLag);
+
+        gap.Actions[0].Response = null;
+        Assert.Null(gap.AverageLag);
+    }
+
+    [Theory]
+    [InlineData(0.049, Severity.Normal)]
+    [InlineData(0.050, Severity.Warning)]
+    [InlineData(0.150, Severity.Warning)]
+    [InlineData(0.151, Severity.Bad)]
+    public void LagColoursFollowTheUsersThresholds(double averageLag, Severity severity) =>
+        Assert.Equal(severity, Severities.OfLag(averageLag));
+
+    [Theory]
+    [InlineData(0.249, 0.05, Severity.Normal)]
+    [InlineData(0.25, 0.05, Severity.Warning)]
+    [InlineData(0.5, 0.05, Severity.Warning)]
+    [InlineData(0.51, 0.05, Severity.Bad)]
+    [InlineData(0.9, 0.1, Severity.Warning)] // a healer's 100 ms margin: yellow from 500 ms, red over 1 s
+    [InlineData(0, 0, Severity.Normal)]
+    public void PlayerDelayColoursFollowTheMargin(double playerDelay, double margin, Severity severity) =>
+        Assert.Equal(severity, Severities.OfPlayerDelay(playerDelay, margin));
+
+    [Fact]
     public void FlagsFollowWhatTheInfoColumnShows()
     {
         var cancelled = Gap(delay: 0.3, weaves: 1);

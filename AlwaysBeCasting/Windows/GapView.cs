@@ -417,17 +417,17 @@ internal static class GapView
     }
 
     /// <summary>
-    /// The whole GCD delay, lag included (the report's Total GCD Delay): plain when late, grey when not (a row listed
-    /// for a flag). Hover for what it's made of.
+    /// The whole GCD delay, lag included (the report's Total GCD Delay): white when late, blue when late only because of
+    /// lag, grey when not late (a row listed for a flag). Hover for what it's made of.
     /// </summary>
     public static void TotalDelay(GapRecord gap, double margin)
     {
         var text = Widgets.Seconds(gap.Delay);
-        if (gap.IsMiss(margin)) {
-            ImGui.TextUnformatted(text);
+        if (!gap.IsMiss(margin)) {
+            ImGui.TextDisabled(text);
         }
         else {
-            ImGui.TextDisabled(text);
+            Widgets.Text(text, gap.LateOnlyFromLag(margin) ? Widgets.LagColor : null);
         }
 
         var tooltip = DelayText(gap, margin);
@@ -437,8 +437,8 @@ internal static class GapView
     }
 
     /// <summary>
-    /// The player's part of the delay, the total less the lag (the report's Player GCD Delay): orange when it alone is
-    /// over the margin, plain when the GCD is late only because of lag, grey when it isn't late.
+    /// The player's part of the delay, the total less the lag (the report's Player GCD Delay): white under 5 times the
+    /// margin, yellow from 5 to 10 times, red over (the user's thresholds); grey when the GCD isn't late.
     /// </summary>
     public static void PlayerDelay(GapRecord gap, double margin)
     {
@@ -446,11 +446,8 @@ internal static class GapView
         if (!gap.IsMiss(margin)) {
             ImGui.TextDisabled(text);
         }
-        else if (gap.PlayerDelay > margin + 1e-9) {
-            ImGui.TextColored(Widgets.LateColor, text);
-        }
         else {
-            ImGui.TextUnformatted(text);
+            Widgets.Text(text, Widgets.SeverityColor(Severities.OfPlayerDelay(gap.PlayerDelay, margin)));
         }
 
         Widgets.Tooltip(PlayerDelayText(gap, margin));
@@ -473,6 +470,17 @@ internal static class GapView
         var (_, overWeaving, slow) = Parts(gap);
         if (overWeaving >= 0.005) {
             lines.Add($"Of it: {Widgets.Seconds(overWeaving)} over weaving, {Widgets.Seconds(slow)} slow.");
+        }
+
+        if (gap.IsMiss(margin)) {
+            switch (Severities.OfPlayerDelay(gap.PlayerDelay, margin)) {
+                case Severity.Warning:
+                    lines.Add($"Yellow: from 5 to 10 times the {Widgets.Milliseconds(margin)} margin.");
+                    break;
+                case Severity.Bad:
+                    lines.Add($"Red: over 10 times the {Widgets.Milliseconds(margin)} margin.");
+                    break;
+            }
         }
 
         return string.Join("\n", lines);
@@ -541,13 +549,19 @@ internal static class GapView
     /// <summary>The part of the delay that lag explains.</summary>
     public static void Lag(GapRecord gap)
     {
+        var average = gap.AverageLag;
+        var server = average is { } a
+            ? $"The server's lag: {Widgets.Milliseconds(a.Average)} on average over the {a.Count} action" +
+                $"{(a.Count == 1 ? "" : "s")} up to the GCD ready (white under 50 ms, yellow from 50 to 150 ms, red over)."
+            : "No lag was measured for the actions up to the GCD ready.";
         if (gap.Lag < 0.005) {
             ImGui.TextDisabled("-");
+            Widgets.Tooltip("No lag in the delay.\n" + server);
             return;
         }
 
-        ImGui.TextColored(Widgets.LagColor, Widgets.Seconds(gap.Lag));
-        Widgets.Tooltip("The part of the delay your actions spent waiting on the server's answers.");
+        Widgets.Text(Widgets.Seconds(gap.Lag), average is { } lag ? Widgets.SeverityColor(Severities.OfLag(lag.Average)) : null);
+        Widgets.Tooltip("The part of the delay your actions spent waiting on the server's answers.\n" + server);
     }
 
     private static void Flag(ref bool first, FontAwesomeIcon icon, Vector4 color, string tooltip)

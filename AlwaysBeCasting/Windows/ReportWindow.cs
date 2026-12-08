@@ -571,13 +571,16 @@ internal sealed class ReportWindow : Window
         DrawTable(shown, listed.Count, margin);
     }
 
-    /// <summary>"Total time lost: ...; Player time lost: ...; N late GCDs", then a (?) saying what late means.</summary>
+    /// <summary>
+    /// "Total time lost: ...; Player time lost: ...; Total lag time: ...; N late GCDs", then a (?) saying what late means.
+    /// </summary>
     private static void TimeLostLine(CategoryTotals totals, string help)
     {
         ImGui.Spacing();
         var line = new FlowLine();
         line.Text($"Total time lost: {Widgets.Seconds(totals.TotalTime)};");
         line.Text($"Player time lost: {Widgets.Seconds(totals.TotalPlayerTime)};");
+        line.Text($"Total lag time: {Widgets.Seconds(totals.Lag)};");
         line.Text(LateGcds(totals.TotalCount));
         line.Disabled("(?)");
         Widgets.Tooltip(help);
@@ -588,7 +591,10 @@ internal sealed class ReportWindow : Window
     private const string PlayerTimeLostHelp =
         "The late GCDs' delay less their lag (your actions waiting on the server's answers): the part that was yours.";
 
-    private const string TimeLostHelp = $"Total time lost: {TotalTimeLostHelp}\nPlayer time lost: {PlayerTimeLostHelp}";
+    private const string LagTimeHelp = "The late GCDs' lag: the time your actions spent waiting on the server's answers.";
+
+    private const string TimeLostHelp =
+        $"Total time lost: {TotalTimeLostHelp}\nPlayer time lost: {PlayerTimeLostHelp}\nTotal lag time: {LagTimeHelp}";
 
     private static string LagOnlyHelp(CategoryTotals totals) => totals.LagOnlyCount switch
     {
@@ -626,8 +632,7 @@ internal sealed class ReportWindow : Window
                 HeadersRow([null, .. Categories.All.Select(Categories.Description)]);
                 SummaryRow("Total delay", TotalTimeLostHelp, Categories.All.Select(c => Time(totals.Time(c))));
                 SummaryRow("Player delay", PlayerTimeLostHelp, Categories.All.Select(c => Time(totals.PlayerTime(c))));
-                SummaryRow("Lag delay", "The late GCDs' lag: the time your actions spent waiting on the server's answers.",
-                    Categories.All.Select(c => Time(totals.LagTime(c))));
+                SummaryRow("Lag delay", LagTimeHelp, Categories.All.Select(c => Time(totals.LagTime(c))));
                 SummaryRow("Occurrences", "How many late GCDs.",
                     Categories.All.Select(c => ($"{totals.Count(c)}", totals.Count(c) == 0)));
             }
@@ -849,10 +854,12 @@ internal sealed class ReportWindow : Window
         HeadersRow([
             "When the first GCD went off, in the fight. Click a row for its timeline; click a header to sort by it.",
             "The whole GCD delay, lag included: how much later than its recast (or cast and caster tax) the next GCD came, " +
-                $"less time you couldn't act. A GCD is late when this is over the {Widgets.Milliseconds(margin)} margin.",
-            "Your part: the total GCD delay less the lag. Orange when it alone is over the " +
-                $"{Widgets.Milliseconds(margin)} margin.",
-            "The part of the delay your actions spent waiting on the server's answers.",
+                $"less time you couldn't act. A GCD is late when this is over the {Widgets.Milliseconds(margin)} margin; " +
+                "blue when it's late only because of lag.",
+            $"Your part: the total GCD delay less the lag. White under 5 times the {Widgets.Milliseconds(margin)} margin " +
+                $"({Widgets.Milliseconds(5 * margin)}), yellow from 5 to 10 times ({Widgets.Milliseconds(10 * margin)}), red over.",
+            "The part of the delay your actions spent waiting on the server's answers. Its colour is the server's lag: the " +
+                "average lag of the actions up to the GCD ready, white under 50 ms, yellow from 50 to 150 ms, red over.",
             "What else happened: hover a flag for details. The filters can hide rows by flag.",
             "The time between the two GCDs.",
             "The GCDs, and the oGCDs woven between them (small and raised). Hover one for its timing.",
@@ -937,10 +944,10 @@ internal sealed class ReportWindow : Window
         }
     }
 
-    /// <summary>"Total time lost: 1.20s; Player time lost: 0.60s; 7 late GCDs".</summary>
+    /// <summary>"Total time lost: 1.20s; Player time lost: 0.60s; Total lag time: 0.60s; 7 late GCDs".</summary>
     private static string LostText(CategoryTotals totals) =>
         $"Total time lost: {Widgets.Seconds(totals.TotalTime)}; Player time lost: {Widgets.Seconds(totals.TotalPlayerTime)}; " +
-        LateGcds(totals.TotalCount);
+        $"Total lag time: {Widgets.Seconds(totals.Lag)}; {LateGcds(totals.TotalCount)}";
 
     /// <summary>
     /// Items side by side, going on to the next line where one wouldn't fit before the right edge: the report's header

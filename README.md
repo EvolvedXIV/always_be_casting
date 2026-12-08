@@ -6,22 +6,24 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV th
 your GCDs in duties and against training dummies ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in the
-  fight, the total GCD delay, your part of it (the player GCD delay: the total less the lag, in orange when it alone is
-  over your margin) and the lag, flags for out of range, a cancelled cast, an action the server refused, late only
-  because of lag, over weaving, and idle before or slow after downtime, the total time between the two GCDs, the GCDs
-  and the oGCDs woven between them (drawn small and raised), and the buffs that changed their cast or recast (Swiftcast,
-  Lightspeed, Presence of Mind, Ley Lines...). Hover an action for how long the server took to answer it, then
-  everything that happened to it, to the millisecond: when you pressed it (and how long it waited in the queue), when
-  the game used it and sent it to the server, the server's reply, its cast and result, and when you could act again.
-  A cancelled cast is crossed out: in red when you cancelled it, in yellow when the fight did, with a small stun icon
-  in the corner when a knockback, draw-in, interrupt or stun did it. The header has the duty, the fight, your job,
-  level and GCD recast, the date, and the time lost: in total, and yours (the lag left out). Open the **Summary** for a
-  table per weave category (total delay, your part, the lag, and how many) and the time you couldn't act or were out of
-  range; open the **Filters** to try another margin, show only rows with at least some player delay or lag (− and +
-  change them by 50 ms), or hide delay types and flags, without touching the settings. Click a column's header to sort
-  by it. **Click a row for its timeline**, opened under it: each action's icon over its
-  stretch, then a bar with its cast, animation lock and lag in order, the wait for the GCD's cooldown, the moment the
-  GCD was ready and the delay after it, with the times in milliseconds. Hover any part to see how long it took.
+  fight, the total GCD delay (in blue when only lag made it late), your part of it (the player GCD delay: the total less
+  the lag, yellow from 5 times your margin, red over 10 times) and the lag (coloured by the server's lag: the average
+  lag of the actions up to the GCD ready, yellow from 50 ms, red over 150 ms), flags for out of range, a cancelled cast,
+  an action the server refused, late only because of lag, over weaving, and idle before or slow after downtime, the
+  total time between the two GCDs, the GCDs and the oGCDs woven between them (drawn small and raised), and the buffs
+  that changed their cast or recast (Swiftcast, Lightspeed, Presence of Mind, Ley Lines...). Hover an action for how
+  long the server took to answer it, then everything that happened to it, to the millisecond: when you pressed it (and
+  how long it waited in the queue), when the game used it and sent it to the server, the server's reply, its cast and
+  result, and when you could act again. A cancelled cast is crossed out: in red when you cancelled it, in yellow when
+  the fight did, with a small stun icon in the corner when a knockback, draw-in, interrupt or stun did it. The header
+  has the duty, the fight, your job, level and GCD recast, the date, and the time lost: in total, yours (the lag left
+  out), and the lag. Open the **Summary** for a table per weave category (total delay, your part, the lag, and how many)
+  and the time you couldn't act or were out of range; open the **Filters** to try another margin, show only rows with at
+  least some player delay or lag (− and + change them by 50 ms), or hide delay types and flags, without touching the
+  settings. Click a column's header to sort by it. **Click a row for its timeline**, opened under it: each action's icon
+  over its stretch, then a bar with its cast, animation lock and lag in order, the wait for the GCD's cooldown, the
+  moment the GCD was ready and the delay after it, with the times in milliseconds. Hover any part to see how long it
+  took.
 - **Weave categories**: *Pure* (two GCDs with nothing between), *single*, *double* and *multi* (three or more) weaves,
   and **over weaving**: more oGCDs than fit before the next GCD even with no lag. That is worked out from the GCD's real
   cast and each action's animation lock, so a double weave after a Swiftcast or Lightspeed is fine, and one after a
