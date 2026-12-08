@@ -179,8 +179,10 @@ the game does.
   weaving, idle before or slow after downtime) | Total (time between the GCDs) | Actions | Buffs (status icons of what
   changed the row's GCDs: casts made instant or shorter, haste; the user's examples: Lightspeed, Swiftcast, Presence
   of Mind); no column for the weave category (the user wants only over weaving flagged; the others are filters). Every
-  header has a tooltip, and a click on Time, a delay, Lag or Total sorts by it (ImGui's sortable table; the order
-  combo is gone). An action's tooltip (also on the timeline's icons) gives "Server answered in X ms"
+  header has a tooltip, and a click on one sorts by it (ImGui's sortable table; the order combo is gone): Time, the
+  delays, Lag and Total by value; Info and Buffs put the rows with the same flags or buffs together, in any order, and
+  those with none last (the user's request; `RowGroups`, `GapRecord.InfoFlags`, which the Info column draws from, and
+  `BuffIds`, tested); not Actions. An action's tooltip (also on the timeline's icons) gives "Server answered in X ms"
   (`GapView.AnswerText`), then the action's trace, each moment to the millisecond (`Widgets.ClockMs`). The Info column
   flags a refused action (undo icon). The user dropped the Clipping column and doesn't want the time locked called
   clipping (the base lock is part of weaving); the total's tooltip splits it into lag, over weaving (`WeaveTime` −
@@ -214,8 +216,9 @@ the game does.
   also there between fights in the duty once one made a report (the user: to open it quickly between pulls;
   `OverlayWindow.ShowsReportButton`), not during a pull, so a locked overlay still lets clicks through then.
 
-Seen in game (0.1.3.5): the report's new header, its Summary and Filters boxes and the flag toggles ("looking good and
-seems to be working fine", the user).
+Seen in game (0.1.3.5): the report's new header, its lines wrapping in a narrow window, its Summary and Filters boxes,
+the flag toggles ("looking good and seems to be working fine", the user), and sorting by Time, the delays, Lag and
+Total.
 
 Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is 0.1 s after a hardcast (Fall Malefic)
 and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);
@@ -232,8 +235,7 @@ and from 0.1.2.0: answers before the cast bar ends (a forum claim; the likely re
 lock measured from frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the
 Buffs column, and every optional hook: the presses (queue, area targeting), the server's cast start message for the
 player, the args of the 0x2BC refusal and the 0x0F cancel (ActorControlSelf does go through `HandleActorControlPacket`,
-seen in 0.1.3.2's trace), the refused and cancelled actions in the report; from 0.1.3.5: the header's lines wrapping in
-a narrow window, and sorting by a column's header (not specifically checked); from 0.1.3.6: the Lag and Player GCD Delay
-colours.
+seen in 0.1.3.2's trace), the refused and cancelled actions in the report; from 0.1.3.6: the Lag and Player GCD Delay
+colours, and sorting by Info and Buffs.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

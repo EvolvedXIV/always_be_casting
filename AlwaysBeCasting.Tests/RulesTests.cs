@@ -295,6 +295,57 @@ public class RulesTests
         Assert.Equal(severity, Severities.OfPlayerDelay(playerDelay, margin));
 
     [Fact]
+    public void InfoFlagsComeInTheColumnsOrder()
+    {
+        var flagged = Lagged(0.12, 0.07); // late only because of lag at 100 ms
+        flagged.RangeFlags.Add(new RangeFlag { Time = 1, MessageId = 565 });
+        Assert.Equal([InfoFlag.OutOfRange, InfoFlag.LagOnly], flagged.InfoFlags(0.1));
+        Assert.Equal([InfoFlag.OutOfRange], flagged.InfoFlags(0.2)); // not late at 200 ms
+
+        var knockedBack = Gap(delay: 0.3, weaves: 0);
+        knockedBack.Actions.Insert(1, new ActionRecord { Id = 3, Gcd = true, Cancelled = true, CancelCause = CancelCause.Knockback });
+        Assert.Equal([InfoFlag.CancelledByFight], knockedBack.InfoFlags(0.05));
+        knockedBack.Actions[1].CancelCause = CancelCause.None;
+        Assert.Equal([InfoFlag.Cancelled], knockedBack.InfoFlags(0.05));
+
+        var idle = Gap(delay: 0.3, weaves: 0);
+        idle.BeforeDowntime = true;
+        idle.RecastLag = 0.05;
+        Assert.Equal([InfoFlag.IdleBeforeDowntime], idle.InfoFlags(0.05));
+        Assert.Equal([InfoFlag.IdleBeforeDowntime, InfoFlag.TimerRestart], idle.InfoFlags(0.05, timerRestart: true));
+    }
+
+    [Fact]
+    public void SortingByIconsGroupsTheSameOnesAndLeavesRowsWithNoneLast()
+    {
+        // The Info column: rows at 1 to 5 s with out of range, nothing, late only because of lag, out of range, both.
+        var keys = new Dictionary<double, InfoFlag[]>
+        {
+            [1] = [InfoFlag.OutOfRange],
+            [2] = [],
+            [3] = [InfoFlag.LagOnly],
+            [4] = [InfoFlag.OutOfRange],
+            [5] = [InfoFlag.OutOfRange, InfoFlag.LagOnly],
+        };
+        var rows = keys.Keys.Select(t => Gap(delay: 0.3, weaves: 0, time: t)).ToList();
+
+        var up = RowGroups.Order(rows, g => keys[g.Time], Comparer<InfoFlag>.Default, descending: false);
+        Assert.Equal([1, 4, 5, 3, 2], up.Select(g => g.Time));
+        var down = RowGroups.Order(rows, g => keys[g.Time], Comparer<InfoFlag>.Default, descending: true);
+        Assert.Equal([3, 5, 1, 4, 2], down.Select(g => g.Time)); // the groups reversed, each in fight order, none still last
+
+        // The Buffs column: the same statuses together, whatever order they came in.
+        rows[0].Actions[0].Buffs = [167, 841];
+        rows[2].Actions[^1].Buffs = [841];
+        rows[2].Actions[0].Buffs = [167];
+        rows[3].Actions[0].Buffs = [841];
+        Assert.Equal([167u, 841u], rows[0].BuffIds);
+        Assert.Equal([167u, 841u], rows[2].BuffIds);
+        var buffs = RowGroups.Order(rows, g => g.BuffIds.Order().ToList(), Comparer<uint>.Default, descending: false);
+        Assert.Equal([1, 3, 4, 2, 5], buffs.Select(g => g.Time));
+    }
+
+    [Fact]
     public void FlagsFollowWhatTheInfoColumnShows()
     {
         var cancelled = Gap(delay: 0.3, weaves: 1);

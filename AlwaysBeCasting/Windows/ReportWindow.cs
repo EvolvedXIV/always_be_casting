@@ -846,11 +846,11 @@ internal sealed class ReportWindow : Window
         ImGui.TableSetupColumn("Total GCD Delay", MostFirst, HeaderWidth("Total GCD Delay", 70), 0);
         ImGui.TableSetupColumn("Player GCD Delay", MostFirst, HeaderWidth("Player GCD Delay", 70), 0);
         ImGui.TableSetupColumn("Lag", MostFirst, HeaderWidth("Lag", 50), 0);
-        ImGui.TableSetupColumn("Info", Fixed | ImGuiTableColumnFlags.NoSort, 95 * scale, 0);
+        ImGui.TableSetupColumn("Info", Fixed, HeaderWidth("Info", 95), 0);
         ImGui.TableSetupColumn("Total", MostFirst, HeaderWidth("Total", 50), 0);
         ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthStretch | ImGuiTableColumnFlags.NoSort, 1, 0);
-        ImGui.TableSetupColumn("Buffs", Fixed | ImGuiTableColumnFlags.NoSort, 80 * scale, 0);
-        rows = Sorted(rows);
+        ImGui.TableSetupColumn("Buffs", Fixed, HeaderWidth("Buffs", 80), 0);
+        rows = Sorted(rows, margin);
         HeadersRow([
             "When the first GCD went off, in the fight. Click a row for its timeline; click a header to sort by it.",
             "The whole GCD delay, lag included: how much later than its recast (or cast and caster tax) the next GCD came, " +
@@ -860,10 +860,12 @@ internal sealed class ReportWindow : Window
                 $"({Widgets.Milliseconds(5 * margin)}), yellow from 5 to 10 times ({Widgets.Milliseconds(10 * margin)}), red over.",
             "The part of the delay your actions spent waiting on the server's answers. Its colour is the server's lag: the " +
                 "average lag of the actions up to the GCD ready, white under 50 ms, yellow from 50 to 150 ms, red over.",
-            "What else happened: hover a flag for details. The filters can hide rows by flag.",
+            "What else happened: hover a flag for details. Click the header to put the rows with the same flags together; " +
+                "the filters can hide rows by flag.",
             "The time between the two GCDs.",
             "The GCDs, and the oGCDs woven between them (small and raised). Hover one for its timing.",
-            "What made the GCDs' casts or recasts shorter (Swiftcast, haste...).",
+            "What made the GCDs' casts or recasts shorter (Swiftcast, haste...). Click the header to put the rows with the " +
+                "same buffs together.",
         ]);
 
         var iconSize = 30 * scale;
@@ -912,8 +914,11 @@ internal sealed class ReportWindow : Window
         }
     }
 
-    /// <summary>The rows in the order the table's sorted column says (ties in fight order).</summary>
-    private static List<GapRecord> Sorted(List<GapRecord> rows)
+    /// <summary>
+    /// The rows in the order the table's sorted column says (ties in fight order). Info and Buffs put the rows with the
+    /// same flags or buffs together (the buffs in any order), the rows with none last.
+    /// </summary>
+    private List<GapRecord> Sorted(List<GapRecord> rows, double margin)
     {
         var specs = ImGui.TableGetSortSpecs();
         if (specs.IsNull || specs.SpecsCount == 0) {
@@ -922,6 +927,16 @@ internal sealed class ReportWindow : Window
 
         var spec = specs.Specs;
         int column = spec.ColumnIndex;
+        var descending = spec.SortDirection == ImGuiSortDirection.Descending;
+        switch (column) {
+            case 4:
+                return RowGroups.Order(rows, g => g.InfoFlags(margin, plugin.ShowTimerRestarts), Comparer<InfoFlag>.Default, descending);
+            case 7:
+                var names = StringComparer.CurrentCulture;
+                return RowGroups.Order(rows, g => g.BuffIds.Select(id => plugin.Data.Status(id).Name).Order(names).ToList(), names,
+                    descending);
+        }
+
         Func<GapRecord, double> key = column switch
         {
             1 => g => g.Delay,
@@ -931,7 +946,7 @@ internal sealed class ReportWindow : Window
             _ => g => g.Time,
         };
 
-        var sorted = spec.SortDirection == ImGuiSortDirection.Descending ? rows.OrderByDescending(key) : rows.OrderBy(key);
+        var sorted = descending ? rows.OrderByDescending(key) : rows.OrderBy(key);
         return sorted.ThenBy(g => g.Time).ToList();
     }
 
