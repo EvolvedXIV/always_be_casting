@@ -70,6 +70,9 @@ past the moment the GCD was ready. A late GCD whose delay without the lag is wit
 of lag**: with 70 ms of lag and a 100 ms margin, a GCD 120 ms late is, one 220 ms late is not (it would be 150 ms late
 anyway). The report splits each delay into lag, over weaving and slow (the rest: the GCD or a weave came late).
 
+The GCD's timer is followed as the game runs it. For a few actions it starts again when the server answers (a Ninja's
+Hyosho Ranryu), so the next GCD can only go that much later: that time counts as lag too.
+
 **Over weaving**: the first GCD's cast and the animation locks of it and every oGCD after it (as the server gave them;
 0.6s, or 0.1s after a cast, until it answers) take longer than the first GCD's recast.
 

@@ -196,6 +196,14 @@ internal sealed class FightRecorder : IDisposable
                 Note(now, "CAST STOPPED (the cast or the GCD recast stopped early)");
                 tracker.CastCancelled(now);
             }
+            else if (previous.GcdActive && !snapshot.GcdActive) {
+                Note(now, $"GCD RECAST ENDED ({previous.GcdTotal:0.000}s)");
+            }
+
+            // The game's recast may start again after the use (Hyosho Ranryu's, when the server answers).
+            if (snapshot.GcdActive && tracker.GcdRecast(now, snapshot.GcdElapsed, snapshot.GcdTotal) is > 0 and var later) {
+                Note(now, $"GCD RECAST STARTED AGAIN ({snapshot.GcdElapsed:0.000}/{snapshot.GcdTotal:0.000}s): the GCD is ready {later * 1000:0} ms later (lag)");
+            }
 
             tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead, DowntimeSince(previous, snapshot));
             NoteGaps(tracker, now);
@@ -458,7 +466,9 @@ internal sealed class FightRecorder : IDisposable
         var names = string.Join(", ", gap.Actions.Select(a => data.Action(a.Kind, a.Id).Name + (a.Cancelled ? " (cancelled)" : "")));
         return $"GAP from {Windows.Widgets.ClockMs(gap.Time)}: {Windows.Widgets.Seconds(gap.Between)} between, " +
             $"GCD ready after {Windows.Widgets.Seconds(gap.Expected)}, delay {Windows.Widgets.Milliseconds(gap.Delay)}, " +
-            $"lag {Windows.Widgets.Milliseconds(gap.Lag)}, clipping {Windows.Widgets.Milliseconds(gap.Clipping)}, " +
+            $"lag {Windows.Widgets.Milliseconds(gap.Lag)}" +
+            (gap.RecastLag > 0 ? $" ({Windows.Widgets.Milliseconds(gap.RecastLag)} of it the GCD recast started again)" : "") +
+            $", clipping {Windows.Widgets.Milliseconds(gap.Clipping)}, " +
             $"{Categories.Name(gap.Category)}{(gap.BeforeDowntime ? ", before downtime" : "")}{(gap.AfterDowntime ? ", after downtime" : "")} | {names}";
     }
 #endif

@@ -265,6 +265,10 @@ internal static class TimelineView
                     : "The server's answer took this long, so the animation lock ended this much later.");
                 AddAnswer(lines, action);
                 break;
+            case TimelineKind.Lag:
+                lines.Add("The game's GCD recast was still running: it started again when the server answered " +
+                    "(as Hyosho Ranryu's does), so the GCD was ready this much later.");
+                break;
             case TimelineKind.Waiting:
                 lines.Add(timeline.AfterDowntime && segment.End <= timeline.Ready + 1e-6
                     ? gap.Expected <= GcdTracker.ReturnGrace + 1e-3

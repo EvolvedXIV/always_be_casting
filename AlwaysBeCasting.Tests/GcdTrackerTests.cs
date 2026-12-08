@@ -983,4 +983,50 @@ public class GcdTrackerTests
         Assert.Equal(CancelCause.None, refused.CancelCause);
         Assert.False(refused.CancelledByFight);
     }
+
+    [Fact]
+    public void AGcdRecastThatStartsAgainWhenTheServerAnswersIsLag()
+    {
+        // The user's Ninja: Hyosho Ranryu's 1.5 s recast started again when the server answered, 85 ms after the use;
+        // Spinning Edge went off as soon as the game let it, 85 ms after the 1.5 s.
+        var sim = new TrackerSim();
+        sim.Gcd(0, recast: 1.5, id: 16492);
+
+        // The frames read the game 5 ms after it counts.
+        sim.Advance(0.02);
+        Assert.Equal(0, sim.Tracker.GcdRecast(0.02, 0.015, 1.5));
+        sim.Advance(0.05);
+        Assert.Equal(0, sim.Tracker.GcdRecast(0.05, 0.045, 1.5));
+        sim.Advance(0.1);
+        Assert.Equal(0.085, sim.Tracker.GcdRecast(0.1, 0.01, 1.5), 6); // started again at 0.085
+        sim.Advance(0.2);
+        Assert.Equal(0, sim.Tracker.GcdRecast(0.2, 0.11, 1.5));
+        sim.Gcd(1.585, recast: 2.1, id: 2240);
+
+        var gap = sim.Tracker.Gaps[0];
+        Assert.Equal(1.5, gap.Expected, 6);
+        Assert.Equal(0.085, gap.Delay, 6);
+        Assert.Equal(0.085, gap.RecastLag, 6);
+        Assert.Equal(0.085, gap.Lag, 6);
+        Assert.True(gap.LateOnlyFromLag(0.05));
+    }
+
+    [Fact]
+    public void AGcdRecastThatRunsOnChangesNothing()
+    {
+        // Raiton: the recast runs from the use; Spinning Edge 19 ms after it ended is 19 ms late, none of it lag.
+        var sim = new TrackerSim();
+        sim.Gcd(0, recast: 1.5, id: 2267);
+        for (var t = 0.016; t < 1.5; t += 0.016) {
+            sim.Advance(t);
+            Assert.Equal(0, sim.Tracker.GcdRecast(t, t - 0.004, 1.5));
+        }
+
+        sim.Gcd(1.519, recast: 2.1, id: 2240);
+
+        var gap = sim.Tracker.Gaps[0];
+        Assert.Equal(0.019, gap.Delay, 6);
+        Assert.Equal(0, gap.RecastLag);
+        Assert.Equal(0, gap.Lag);
+    }
 }

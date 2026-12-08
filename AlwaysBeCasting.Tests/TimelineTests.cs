@@ -430,4 +430,29 @@ public class TimelineTests
         Assert.Equal(weave.LockedUntil!.Value, refused.End, 3); // the game's 0.5s lock outlasted the refusal
         AssertContinuous(timeline);
     }
+
+    [Fact]
+    public void AGcdRecastThatRanLongerIsLagAfterTheGcdReady()
+    {
+        // Hyosho Ranryu (1.5 s): its recast started again 85 ms after the use, and the next GCD came 100 ms after 1.5 s.
+        var gap = new GapRecord
+        {
+            Time = 3, Between = 1.6, Expected = 1.5, Delay = 0.1, RecastLag = 0.085,
+            Actions = [Gcd(3, 0, 0.6, 0.085, 1.5), Gcd(4.6, 0, 0.6, 0.05, 2.1)],
+        };
+
+        var timeline = Timeline.Of(gap);
+
+        Expect(timeline,
+            (TimelineKind.AnimationLock, 0, 0.6),
+            (TimelineKind.Lag, 0.6, 0.685),
+            (TimelineKind.Waiting, 0.685, 1.5),
+            (TimelineKind.Lag, 1.5, 1.585),
+            (TimelineKind.Delay, 1.585, 1.6),
+            (TimelineKind.AnimationLock, 1.6, 2.2),
+            (TimelineKind.Lag, 2.2, 2.25));
+        Assert.Equal(-1, timeline.Segments[3].Action);
+        Assert.Equal(1.5, timeline.DelayStart, Digits);
+        AssertContinuous(timeline);
+    }
 }

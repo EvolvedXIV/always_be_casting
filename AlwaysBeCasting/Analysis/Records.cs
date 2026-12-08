@@ -314,6 +314,13 @@ public sealed class GapRecord
     /// <summary>The least time the leading GCD needed: its recast, or its cast time plus caster tax.</summary>
     public double Expected { get; set; }
 
+    /// <summary>
+    /// How much longer than its recast the game's GCD recast ran (seconds): part of the delay, and counted as lag. The
+    /// recast started again when the server answered (Hyosho Ranryu), so the next GCD could only go that much later.
+    /// 0 in reports from before 0.1.3.2.
+    /// </summary>
+    public double RecastLag { get; set; }
+
     /// <summary>Time the player couldn't act after the GCD was ready, left out of the delay.</summary>
     public double Downtime { get; set; }
 
@@ -431,11 +438,16 @@ public sealed class GapRecord
     public bool HasRefusedAction => Actions.Any(a => a.RejectedAt is not null);
 
     /// <summary>
-    /// The part of the delay that the server's answers explain (at most the clipping): how much longer than their
-    /// animation locks they held the player (<see cref="ActionRecord.LagEffect"/>).
+    /// The part of the delay that the server's answers explain: how much longer than their animation locks they held
+    /// the player (<see cref="ActionRecord.LagEffect"/>, at most the clipping), and how much longer than its recast the
+    /// game's GCD recast ran (<see cref="RecastLag"/>).
     /// </summary>
     [JsonIgnore]
-    public double Lag
+    public double Lag => Math.Min(Delay, RecastLag + LockLag);
+
+    /// <summary>The lag the animation locks held the player for after the GCD was ready (at most the clipping).</summary>
+    [JsonIgnore]
+    public double LockLag
     {
         get {
             if (Clipping <= 0) {

@@ -44,13 +44,21 @@ the game does.
     downtime is seen, the cast's gap is withdrawn and the one before it is cut instead (`Interruption`; a heal that
     keeps casting is left alone). Death resets (no gap before or after); a
     GCD within 0.5 s before the end keeps its gap. Format-1 reports (0.1.0.0) drop their gaps across downtime on load;
-  - clipping = the part of the delay spent locked; lag = min(clipping, the lag of the actions that started waiting on
-    the server since the player was last free before the GCD was ready). An action's lag (`ActionRecord.LagEffect`)
-    is how much longer than its animation lock the game held the player: `LockedUntil` (the latest frame time plus
-    the `AnimationLock` left, over the frames while it was the last action used) minus its wait start (use, or cast
-    end) and its lock (`LockOrDefault`). In the unmodified game the lock restarts when the answer arrives, so that's
-    the response time; with tools that take the ping out of the lock (NoClippy-style), about 0. Reports from before
-    0.1.2.0 have no `LockedUntil` and use the response time;
+  - the game's GCD recast is followed each frame (`GcdTracker.GcdRecast`, tested): when its elapsed time goes back with
+    no GCD used, it started again, and the next GCD can go only when it ends (the start is the frame's time less the
+    elapsed time, less the offset the first reading after the use had). The time past the leading GCD's recast is
+    `GapRecord.RecastLag` (from 0.1.3.2): in the delay, and counted as lag (on the timeline, lag after the GCD ready).
+    The user's Ninja logs (0.1.3.1): after Hyosho Ranryu the next GCD (Ten, Spinning Edge) came at the server's answer +
+    1.5 s, within 1-9 ms, 84-115 ms after the 1.5 s, while spamming it; after Raiton, at the use + 1.5 s. So Hyosho's
+    recast seems to start again when the server answers (inferred; testing builds log "GCD RECAST STARTED AGAIN" and
+    "GCD RECAST ENDED"). It wasn't Ten's mudra charge (0.1.3.2's first try, reverted: Spinning Edge has none);
+  - clipping = the part of the delay spent locked; lag = min(delay, `RecastLag` + min(clipping, the lag of the actions
+    that started waiting on the server since the player was last free before the GCD was ready)). An action's lag
+    (`ActionRecord.LagEffect`) is how much longer than its animation lock the game held the player: `LockedUntil` (the
+    latest frame time plus the `AnimationLock` left, over the frames while it was the last action used) minus its wait
+    start (use, or cast end) and its lock (`LockOrDefault`). In the unmodified game the lock restarts when the answer
+    arrives, so that's the response time; with tools that take the ping out of the lock (NoClippy-style), about 0.
+    Reports from before 0.1.2.0 have no `LockedUntil` and use the response time;
   - every answer is kept (`AnsweredAt`), a cast's even when it comes before the cast bar ends (the server registers
     casts a little early; before 0.1.2.0 those were dropped, so hardcasts had no "Server answered" line, which the user
     noticed); `Response` is the wait from the use or the cast's end, 0 when the answer came before. Answers are matched
