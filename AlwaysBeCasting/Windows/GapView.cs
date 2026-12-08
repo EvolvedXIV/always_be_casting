@@ -400,6 +400,11 @@ internal static class GapView
             lines.Add(LagOnlyText(gap, margin));
         }
 
+        if (gap.RecastLag >= 0.0005) {
+            lines.Add($"The game's GCD recast ran {Widgets.Milliseconds(gap.RecastLag)} past the GCD's recast: it started " +
+                "again when the server answered (as Hyosho Ranryu's does), so that part of the delay is lag.");
+        }
+
         var (lag, overWeaving, slow) = Parts(gap);
         var parts = new List<string>();
         if (lag >= 0.005) {

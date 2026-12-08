@@ -16,7 +16,10 @@ public enum TimelineKind : byte
     /// <summary>The animation lock the server's answer gave (or the usual one, when there was no answer).</summary>
     AnimationLock,
 
-    /// <summary>The time the server took to answer: the animation lock ended that much later.</summary>
+    /// <summary>
+    /// The time the server took to answer: the animation lock ended that much later. Between actions, after the GCD
+    /// was ready: the game's GCD recast ran that much longer (it started again when the server answered).
+    /// </summary>
     Lag,
 
     /// <summary>Free to act, and the GCD not ready yet.</summary>
@@ -68,6 +71,9 @@ public sealed class Timeline
     /// <summary>Before downtime: from then on, the last GCD's cast couldn't have finished before it.</summary>
     private readonly double noTimeToCastFrom;
 
+    /// <summary>Until then after the GCD ready, the game's GCD recast was still running (<see cref="GapRecord.RecastLag"/>).</summary>
+    private readonly double recastLagUntil;
+
     private Timeline(GapRecord gap)
     {
         AfterDowntime = gap.AfterDowntime;
@@ -76,6 +82,7 @@ public sealed class Timeline
         Ready = Math.Max(0, gap.Expected);
         lateFrom = gap.Delay > Epsilon ? Ready : double.PositiveInfinity;
         noTimeToCastFrom = gap.BeforeDowntime ? Math.Max(Ready, GapEnd - gap.CastNeeded) : double.PositiveInfinity;
+        recastLagUntil = Ready + Math.Max(0, gap.RecastLag);
     }
 
     /// <summary>The stretches from 0 to <see cref="End"/>, in order, each starting where the one before ends.</summary>
@@ -202,6 +209,8 @@ public sealed class Timeline
 
         Piece(TimelineKind.Waiting, from, Math.Min(to, Ready));
         var ready = Math.Max(from, Ready);
+        Piece(TimelineKind.Lag, ready, Math.Min(to, recastLagUntil));
+        ready = Math.Max(ready, recastLagUntil);
         Piece(lateFrom <= Ready ? TimelineKind.Delay : TimelineKind.Waiting, ready, Math.Min(to, noTimeToCastFrom));
         Piece(TimelineKind.NoTimeToCast, Math.Max(ready, noTimeToCastFrom), to);
     }

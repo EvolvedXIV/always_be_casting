@@ -50,6 +50,11 @@ internal sealed class EventText(GameData data)
                     _ => "INTERRUPTED",
                 };
                 return string.Create(c, $"{what} by {Name(f.ActionType, f.ActionId)} (effect type {f.EffectType})");
+            case ServerMessageEvent m when m.Category == ActionHooks.ServerCooldown:
+                return string.Create(c,
+                    $"SERVER COOLDOWN (ActorControl 0x11) group {m.Args[0]}, {Name(GameData.KindAction, m.Args[1])}, {m.Args[2] / 100.0:0.00}s | {SinceLastUse(m.Time)} | args {string.Join(",", m.Args)}");
+            case ServerMessageEvent m:
+                return string.Create(c, $"SERVER ActorControl 0x{m.Category:X} | {SinceLastUse(m.Time)} | args {string.Join(",", m.Args)}");
             case LogMessageEvent m:
                 var about = m.PressId != 0 ? $" | the press of {Name(m.PressType, m.PressId)}" : "";
                 var verdict = m.Counted ? "flagged" : "no refused press with it: not flagged";

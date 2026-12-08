@@ -51,6 +51,9 @@ public sealed class GcdTracker
     /// <summary>Answers slower than this are not taken as the action's response time.</summary>
     private const double MaxResponse = 5.0;
 
+    /// <summary>The game's GCD recast's elapsed time going back this much means it started again (seconds).</summary>
+    private const double RecastRestartMin = 0.001;
+
     /// <summary>A longer animation lock than this in an answer is not believed.</summary>
     private const double MaxLock = 5.0;
 
@@ -405,6 +408,42 @@ public sealed class GcdTracker
         Version++;
     }
 
+    /// <summary>
+    /// The game's GCD recast as a frame shows it, while it runs. When its elapsed time goes back without a GCD being
+    /// used, it started again, and the next GCD can go only when it ends. Seen with Hyosho Ranryu: its recast starts
+    /// again when the server answers, so the GCD is ready that much later, which is lag (<see cref="GapRecord.RecastLag"/>).
+    /// The start is taken as the frame's time less the elapsed time, less how far the first reading after the use was
+    /// from the use (the frames read the game a little after it counts). Returns how much later the GCD is ready, or 0.
+    /// </summary>
+    public double GcdRecast(double time, double elapsed, double total)
+    {
+        if (open is not { Leading: not null } chain || total <= 0) {
+            return 0;
+        }
+
+        var started = time - elapsed;
+        if (chain.RecastElapsed is not { } last) {
+            chain.RecastOffset = started - chain.LeadingTime;
+            chain.RecastElapsed = elapsed;
+            return 0;
+        }
+
+        chain.RecastElapsed = elapsed;
+        if (elapsed >= last - RecastRestartMin) {
+            return 0;
+        }
+
+        var later = started - chain.RecastOffset + total - chain.Available;
+        if (later <= 0.001) {
+            return 0;
+        }
+
+        chain.Available += later;
+        chain.RecastLag += later;
+        Version++;
+        return later;
+    }
+
     /// <summary>One framework update.</summary>
     /// <param name="animationLock">Seconds of animation lock left.</param>
     /// <param name="downtime">The player can't act, or there is nothing to attack.</param>
@@ -620,7 +659,9 @@ public sealed class GcdTracker
     private GapRecord Build(Chain chain, ActionRecord? trailing, double end, double castNeeded = 0)
     {
         var between = Math.Max(0, end - chain.LeadingTime);
-        var expected = chain.Available - chain.LeadingTime;
+
+        // The recast as the leading GCD set it: time the game's recast ran past it (it started again) is delay, and lag.
+        var expected = chain.Available - chain.RecastLag - chain.LeadingTime;
         castNeeded = trailing is null ? castNeeded : 0;
         var delay = Math.Max(0, between - expected - chain.Downtime - castNeeded);
         var actions = new List<ActionRecord>(chain.Between.Count + 2);
@@ -647,6 +688,7 @@ public sealed class GcdTracker
             BeforeDowntime = trailing is null,
             AfterDowntime = chain.AfterDowntime,
             CastNeeded = Math.Round(castNeeded, 3),
+            RecastLag = Math.Round(Math.Min(chain.RecastLag, delay), 3),
         };
     }
 
@@ -720,8 +762,17 @@ public sealed class GcdTracker
         /// <summary>When it opened: the GCD's use, or the end of downtime.</summary>
         public double LeadingTime { get; } = leadingTime;
 
-        /// <summary>When the next GCD could be used.</summary>
-        public double Available { get; } = available;
+        /// <summary>When the next GCD could be used: later when the game's recast started again (<see cref="RecastLag"/>).</summary>
+        public double Available { get; set; } = available;
+
+        /// <summary>How much later than its recast the game's GCD recast let the next GCD go.</summary>
+        public double RecastLag { get; set; }
+
+        /// <summary>The game's GCD recast's elapsed time at the last frame that read it (null before the first).</summary>
+        public double? RecastElapsed { get; set; }
+
+        /// <summary>How far after the leading GCD's use the first reading put the recast's start.</summary>
+        public double RecastOffset { get; set; }
 
         public bool AfterDowntime { get; init; }
 

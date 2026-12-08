@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using AlwaysBeCasting.Analysis;
 using Dalamud.Game.DutyState;
@@ -138,6 +139,16 @@ internal sealed class FightRecorder : IDisposable
     /// <summary>The last events, for the debug window.</summary>
     public DebugLog Log { get; } = new();
 
+    /// <summary>
+    /// The debug window's trace (session only): during a fight, a line per frame with the game's GCD recast, and every
+    /// ActorControl message for the player, to check timings (the user wanted proof of Hyosho Ranryu's recast).
+    /// </summary>
+    public bool Trace
+    {
+        get => hooks.TraceServer;
+        set => hooks.TraceServer = value;
+    }
+
     /// <summary>The fight in progress's log, for its report's Debug log button (it keeps its lines after the fight).</summary>
     public FightLog? FightLog => fightLog;
 #endif
@@ -186,6 +197,8 @@ internal sealed class FightRecorder : IDisposable
             Note(now, $"DOWNTIME {snapshot.Downtime}");
         }
 
+        TraceFrame(snapshot, tracker?.Origin, now);
+
         if (tracker is not null) {
             // A stun (sleep...) starting: a cast it cancels wasn't the player's doing.
             if (snapshot.Downtime == Downtime.CantAct && previous.Downtime != Downtime.CantAct) {
@@ -195,6 +208,14 @@ internal sealed class FightRecorder : IDisposable
             if (CastCancelled(previous, snapshot)) {
                 Note(now, "CAST STOPPED (the cast or the GCD recast stopped early)");
                 tracker.CastCancelled(now);
+            }
+            else if (previous.GcdActive && !snapshot.GcdActive) {
+                Note(now, $"GCD RECAST ENDED ({previous.GcdTotal:0.000}s)");
+            }
+
+            // The game's recast may start again after the use (Hyosho Ranryu's, when the server answers).
+            if (snapshot.GcdActive && tracker.GcdRecast(now, snapshot.GcdElapsed, snapshot.GcdTotal) is > 0 and var later) {
+                Note(now, $"GCD RECAST STARTED AGAIN ({snapshot.GcdElapsed:0.000}/{snapshot.GcdTotal:0.000}s): the GCD is ready {later * 1000:0} ms later (lag)");
             }
 
             tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead, DowntimeSince(previous, snapshot));
@@ -417,6 +438,26 @@ internal sealed class FightRecorder : IDisposable
 #endif
     }
 
+    /// <summary>
+    /// The debug window's trace: the game's GCD recast this frame, when it started by it (the frame's time less its
+    /// elapsed time, on the fight's clock, or the plugin's outside a fight), and the animation lock (testing builds only).
+    /// </summary>
+    [Conditional("TESTING")]
+    private void TraceFrame(GameSnapshot snapshot, double? origin, double time)
+    {
+#if TESTING
+        if (!Trace || !(snapshot.GcdActive || previous.GcdActive)) {
+            return;
+        }
+
+        var recast = snapshot.GcdActive
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"{snapshot.GcdElapsed:0.000}/{snapshot.GcdTotal:0.000} ({data.Action(GameData.KindAction, snapshot.GcdActionId).Name}), started {(origin is { } o ? Windows.Widgets.ClockMs(time - snapshot.GcdElapsed - o) : (time - snapshot.GcdElapsed).ToString("0.000", CultureInfo.InvariantCulture))}")
+            : "ended";
+        Note(time, string.Create(CultureInfo.InvariantCulture, $"FRAME GCD recast {recast} | lock {snapshot.AnimationLock:0.000}"));
+#endif
+    }
+
     /// <summary>An event's line in the fight's log (testing builds only).</summary>
     [Conditional("TESTING")]
     private void FightNote(double time, string? text)
@@ -458,7 +499,9 @@ internal sealed class FightRecorder : IDisposable
         var names = string.Join(", ", gap.Actions.Select(a => data.Action(a.Kind, a.Id).Name + (a.Cancelled ? " (cancelled)" : "")));
         return $"GAP from {Windows.Widgets.ClockMs(gap.Time)}: {Windows.Widgets.Seconds(gap.Between)} between, " +
             $"GCD ready after {Windows.Widgets.Seconds(gap.Expected)}, delay {Windows.Widgets.Milliseconds(gap.Delay)}, " +
-            $"lag {Windows.Widgets.Milliseconds(gap.Lag)}, clipping {Windows.Widgets.Milliseconds(gap.Clipping)}, " +
+            $"lag {Windows.Widgets.Milliseconds(gap.Lag)}" +
+            (gap.RecastLag > 0 ? $" ({Windows.Widgets.Milliseconds(gap.RecastLag)} of it the GCD recast started again)" : "") +
+            $", clipping {Windows.Widgets.Milliseconds(gap.Clipping)}, " +
             $"{Categories.Name(gap.Category)}{(gap.BeforeDowntime ? ", before downtime" : "")}{(gap.AfterDowntime ? ", after downtime" : "")} | {names}";
     }
 #endif

@@ -70,6 +70,9 @@ past the moment the GCD was ready. A late GCD whose delay without the lag is wit
 of lag**: with 70 ms of lag and a 100 ms margin, a GCD 120 ms late is, one 220 ms late is not (it would be 150 ms late
 anyway). The report splits each delay into lag, over weaving and slow (the rest: the GCD or a weave came late).
 
+The GCD's timer is followed as the game runs it. For a few actions it starts again when the server answers (a Ninja's
+Hyosho Ranryu), so the next GCD can only go that much later: that time counts as lag too.
+
 **Over weaving**: the first GCD's cast and the animation locks of it and every oGCD after it (as the server gave them;
 0.6s, or 0.1s after a cast, until it answers) take longer than the first GCD's recast.
 
@@ -114,4 +117,5 @@ The plugin is `AlwaysBeCasting/bin/x64/Release/AlwaysBeCasting/latest.zip`.
 Releases are made with the **Release** workflow (see the comment at the top of `.github/workflows/release.yml`).
 Testing builds (`-p:TestingBuild=true`, the workflow's *testing* channel) also have `/abc debug`, a window showing
 what the plugin reads from the game and every action, server answer and message it saw, and a **Debug log** button in
-each report with everything seen during that fight; releases leave both out.
+each report with everything seen during that fight; releases leave both out. The debug window's *Trace every frame*
+adds the game's GCD timer on every frame and every message the server sends about you, to check a timing.
