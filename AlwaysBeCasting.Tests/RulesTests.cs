@@ -294,6 +294,36 @@ public class RulesTests
     }
 
     [Fact]
+    public void ReportsFrom0132MoveARestartedGcdTimerOutOfTheDelay()
+    {
+        // 0.1.3.2 counted the 85 ms the server's restart added as delay, and as lag: 100 ms late, late only from lag.
+        var report = new FightReport { Format = 2 };
+        var hyosho = Gap(delay: 0.1, weaves: 0);
+        hyosho.Expected = 1.5;
+        hyosho.Between = 1.6;
+        hyosho.RecastLag = 0.085;
+        hyosho.Clipping = 0.02;
+        var other = Gap(delay: 0.3, weaves: 0);
+        report.Gaps.Add(hyosho);
+        report.Gaps.Add(other);
+
+        report.Upgrade();
+        Assert.Equal(FightReport.CurrentFormat, report.Format);
+        Assert.Equal(1.585, hyosho.Expected, 9);
+        Assert.Equal(0.015, hyosho.Delay, 9);
+        Assert.Equal(0.015, hyosho.Clipping, 9);
+        Assert.Equal(0.085, hyosho.RecastLag, 9);
+        Assert.Equal(0.085, hyosho.RecastRestart!.Value, 9);
+        Assert.False(hyosho.IsMiss(0.05));
+        Assert.Equal(0.3, other.Delay, 9);
+        Assert.Null(other.RecastRestart);
+
+        // Once is enough.
+        report.Upgrade();
+        Assert.Equal(0.015, hyosho.Delay, 9);
+    }
+
+    [Fact]
     public void TotalsCountOnlyMisses()
     {
         var gaps = new List<GapRecord>

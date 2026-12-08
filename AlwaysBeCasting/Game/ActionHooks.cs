@@ -86,7 +86,10 @@ internal sealed unsafe class ActionHooks : IDisposable
     /// <summary>ActorControl: the server cancelled a cast (args: 3 the action).</summary>
     public const uint CancelCast = 0x0F;
 
-    /// <summary>ActorControlSelf: a cooldown from the server (xivres: args 1 the group, 2 the action, 3 the time in 10 ms).</summary>
+    /// <summary>
+    /// ActorControlSelf: a cooldown from the server (xivres; seen in game for Hyosho Ranryu as 57, 16492, 150: the
+    /// recast group from 0, the action, the time in 10 ms). The client starts that recast again when it arrives.
+    /// </summary>
     public const uint ServerCooldown = 0x11;
 
     /// <summary>

@@ -311,15 +311,24 @@ public sealed class GapRecord
     /// <summary>Seconds between the two GCDs.</summary>
     public double Between { get; set; }
 
-    /// <summary>The least time the leading GCD needed: its recast, or its cast time plus caster tax.</summary>
+    /// <summary>
+    /// The least time the leading GCD needed: its recast, or its cast time plus caster tax; and <see cref="RecastLag"/>
+    /// more when the server restarted the GCD timer.
+    /// </summary>
     public double Expected { get; set; }
 
     /// <summary>
-    /// How much longer than its recast the game's GCD recast ran (seconds): part of the delay, and counted as lag. The
-    /// recast started again when the server answered (Hyosho Ranryu), so the next GCD could only go that much later.
-    /// 0 in reports from before 0.1.3.2.
+    /// How much longer than its recast the game's GCD timer ran (seconds): the server restarted it
+    /// (<see cref="RecastRestart"/>; Hyosho Ranryu's, when it answers), so the next GCD could only go that much later.
+    /// Part of <see cref="Expected"/>: waiting for the GCD, not delay. 0 in reports from before 0.1.3.2.
     /// </summary>
     public double RecastLag { get; set; }
+
+    /// <summary>
+    /// When the server restarted the GCD timer, in seconds from the leading GCD's use (on the timeline's scale: the
+    /// GCD was ready <see cref="Expected"/> after it, the recast after this); null when it didn't.
+    /// </summary>
+    public double? RecastRestart { get; set; }
 
     /// <summary>Time the player couldn't act after the GCD was ready, left out of the delay.</summary>
     public double Downtime { get; set; }
@@ -439,11 +448,10 @@ public sealed class GapRecord
 
     /// <summary>
     /// The part of the delay that the server's answers explain: how much longer than their animation locks they held
-    /// the player (<see cref="ActionRecord.LagEffect"/>, at most the clipping), and how much longer than its recast the
-    /// game's GCD recast ran (<see cref="RecastLag"/>).
+    /// the player (<see cref="ActionRecord.LagEffect"/>, at most the clipping).
     /// </summary>
     [JsonIgnore]
-    public double Lag => Math.Min(Delay, RecastLag + LockLag);
+    public double Lag => Math.Min(Delay, LockLag);
 
     /// <summary>The lag the animation locks held the player for after the GCD was ready (at most the clipping).</summary>
     [JsonIgnore]
@@ -586,10 +594,11 @@ public sealed record GapFilter(double Margin, int MinLagMs = 0, CategorySet Show
 public sealed class FightReport
 {
     /// <summary>
+    /// 3 (0.1.3.3): a GCD timer the server restarted is in <see cref="GapRecord.Expected"/>, not the delay.
     /// 2 (0.1.1.0): gaps stop at downtime (<see cref="GapRecord.BeforeDowntime"/>, <see cref="GapRecord.AfterDowntime"/>);
     /// level, GCD recast and downtime. 1 (0.1.0.0): gaps went across downtime.
     /// </summary>
-    public const int CurrentFormat = 2;
+    public const int CurrentFormat = 3;
 
     public int Format { get; set; } = CurrentFormat;
 
@@ -660,14 +669,25 @@ public sealed class FightReport
 
     /// <summary>
     /// Brings a report read from disk up to this version. Gaps across downtime (format 1) aren't measured any more:
-    /// they are dropped.
+    /// they are dropped. A GCD timer the server restarted (format 2, 0.1.3.2: in the delay, as lag) moves the GCD ready
+    /// later instead; it restarted when it took that much longer, as the leading GCD's recast was the game's.
     /// </summary>
     public void Upgrade()
     {
         if (Format < 2) {
             Gaps.RemoveAll(g => g.Downtime >= 0.05);
-            Format = CurrentFormat;
         }
+
+        if (Format < 3) {
+            foreach (var gap in Gaps.Where(g => g.RecastLag > 0)) {
+                gap.Expected += gap.RecastLag;
+                gap.Delay = Math.Max(0, gap.Delay - gap.RecastLag);
+                gap.Clipping = Math.Min(gap.Clipping, gap.Delay);
+                gap.RecastRestart ??= gap.RecastLag;
+            }
+        }
+
+        Format = Math.Max(Format, CurrentFormat);
     }
 
     public static string NewId(DateTime startedUtc) =>

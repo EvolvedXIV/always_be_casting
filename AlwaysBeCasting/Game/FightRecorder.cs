@@ -213,9 +213,9 @@ internal sealed class FightRecorder : IDisposable
                 Note(now, $"GCD RECAST ENDED ({previous.GcdTotal:0.000}s)");
             }
 
-            // The game's recast may start again after the use (Hyosho Ranryu's, when the server answers).
+            // The server may restart the game's recast after the use (Hyosho Ranryu's, when it answers).
             if (snapshot.GcdActive && tracker.GcdRecast(now, snapshot.GcdElapsed, snapshot.GcdTotal) is > 0 and var later) {
-                Note(now, $"GCD RECAST STARTED AGAIN ({snapshot.GcdElapsed:0.000}/{snapshot.GcdTotal:0.000}s): the GCD is ready {later * 1000:0} ms later (lag)");
+                Note(now, $"GCD RECAST STARTED AGAIN ({snapshot.GcdElapsed:0.000}/{snapshot.GcdTotal:0.000}s): the GCD is ready {later * 1000:0} ms later (waiting for it, not delay)");
             }
 
             tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead, DowntimeSince(previous, snapshot));
@@ -498,10 +498,10 @@ internal sealed class FightRecorder : IDisposable
     {
         var names = string.Join(", ", gap.Actions.Select(a => data.Action(a.Kind, a.Id).Name + (a.Cancelled ? " (cancelled)" : "")));
         return $"GAP from {Windows.Widgets.ClockMs(gap.Time)}: {Windows.Widgets.Seconds(gap.Between)} between, " +
-            $"GCD ready after {Windows.Widgets.Seconds(gap.Expected)}, delay {Windows.Widgets.Milliseconds(gap.Delay)}, " +
-            $"lag {Windows.Widgets.Milliseconds(gap.Lag)}" +
-            (gap.RecastLag > 0 ? $" ({Windows.Widgets.Milliseconds(gap.RecastLag)} of it the GCD recast started again)" : "") +
-            $", clipping {Windows.Widgets.Milliseconds(gap.Clipping)}, " +
+            $"GCD ready after {Windows.Widgets.Seconds(gap.Expected)}" +
+            (gap.RecastLag > 0 ? $" ({Windows.Widgets.Milliseconds(gap.RecastLag)} of it after the server restarted the GCD timer at " +
+                $"{Windows.Widgets.Milliseconds(gap.RecastRestart ?? gap.RecastLag)})" : "") +
+            $", delay {Windows.Widgets.Milliseconds(gap.Delay)}, lag {Windows.Widgets.Milliseconds(gap.Lag)}, clipping {Windows.Widgets.Milliseconds(gap.Clipping)}, " +
             $"{Categories.Name(gap.Category)}{(gap.BeforeDowntime ? ", before downtime" : "")}{(gap.AfterDowntime ? ", after downtime" : "")} | {names}";
     }
 #endif

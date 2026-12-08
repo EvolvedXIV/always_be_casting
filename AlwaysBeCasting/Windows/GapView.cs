@@ -295,7 +295,7 @@ internal static class GapView
         ImGui.TextUnformatted(Widgets.Seconds(gap.Between));
         var between = Widgets.Seconds(gap.Between);
         var expected = Widgets.Seconds(gap.Expected);
-        Widgets.Tooltip((gap.AfterDowntime, gap.BeforeDowntime) switch
+        var text = (gap.AfterDowntime, gap.BeforeDowntime) switch
         {
             (false, false) => $"{between} between the two GCDs; the first one gives {expected}.",
             (false, true) => $"{between} from the GCD until you couldn't act ({CouldNotAct}); it gives {expected}" +
@@ -303,7 +303,24 @@ internal static class GapView
             (true, false) => $"{between} from when you could act again until the GCD. It may take {expected}: " +
                 $"{Widgets.Seconds(GcdTracker.ReturnGrace)} to target and start, or what was left of the recast.",
             _ => $"{between} between two downtimes, with no GCD.",
-        });
+        };
+        Widgets.Tooltip(RestartText(gap, "after the first GCD") is { } restart ? text + "\n" + restart : text);
+    }
+
+    /// <summary>
+    /// The server restarted the GCD timer after the leading GCD (Hyosho Ranryu's, when it answers): when, and how much
+    /// later the GCD was ready (in <see cref="GapRecord.Expected"/>: waiting for the GCD, not delay). Null when it didn't.
+    /// </summary>
+    /// <param name="after">What the time counts from, if not the timeline's start.</param>
+    public static string? RestartText(GapRecord gap, string? after = null)
+    {
+        if (gap.RecastLag < 0.0005) {
+            return null;
+        }
+
+        var at = Widgets.Milliseconds(gap.RecastRestart ?? gap.RecastLag);
+        return $"GCD timer restarted by the server at {at}{(after is null ? "" : " " + after)}, so the GCD was ready " +
+            $"{Widgets.Milliseconds(gap.RecastLag)} later.";
     }
 
     /// <summary>
@@ -398,11 +415,6 @@ internal static class GapView
         }
         else if (gap.LateOnlyFromLag(margin)) {
             lines.Add(LagOnlyText(gap, margin));
-        }
-
-        if (gap.RecastLag >= 0.0005) {
-            lines.Add($"The game's GCD recast ran {Widgets.Milliseconds(gap.RecastLag)} past the GCD's recast: it started " +
-                "again when the server answered (as Hyosho Ranryu's does), so that part of the delay is lag.");
         }
 
         var (lag, overWeaving, slow) = Parts(gap);

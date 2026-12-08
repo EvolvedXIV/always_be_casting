@@ -46,14 +46,18 @@ the game does.
     GCD within 0.5 s before the end keeps its gap. Format-1 reports (0.1.0.0) drop their gaps across downtime on load;
   - the game's GCD recast is followed each frame (`GcdTracker.GcdRecast`, tested): when its elapsed time goes back with
     no GCD used, it started again, and the next GCD can go only when it ends (the start is the frame's time less the
-    elapsed time, less the offset the first reading after the use had). The time past the leading GCD's recast is
-    `GapRecord.RecastLag` (from 0.1.3.2): in the delay, and counted as lag (on the timeline, lag after the GCD ready).
-    The user's Ninja logs (0.1.3.1): after Hyosho Ranryu the next GCD (Ten, Spinning Edge) came at the server's answer +
-    1.5 s, within 1-9 ms, 84-115 ms after the 1.5 s, while spamming it; after Raiton, at the use + 1.5 s. So Hyosho's
-    recast seems to start again when the server answers (inferred; testing builds log "GCD RECAST STARTED AGAIN" and
-    "GCD RECAST ENDED"). It wasn't Ten's mudra charge (0.1.3.2's first try, reverted: Spinning Edge has none);
-  - clipping = the part of the delay spent locked; lag = min(delay, `RecastLag` + min(clipping, the lag of the actions
-    that started waiting on the server since the player was last free before the GCD was ready)). An action's lag
+    elapsed time, less the offset the first reading after the use had: the recast counts from the frame after a use, for
+    every GCD). The time past the leading GCD's recast is `GapRecord.RecastLag`, and when it restarted `RecastRestart`
+    (from the leading GCD's use, less that offset): in `Expected`, so the GCD ready is that much later and it's Waiting
+    CD on the timeline, with "GCD timer restarted by the server at x ms" on hover (the user's choice, 0.1.3.3; 0.1.3.2
+    counted it as delay and lag, and format-2 reports are moved over on load). Seen in game (the user's per-frame trace,
+    0.1.3.2): Hyosho Ranryu's recast started again in the frame of the server's answer, which came with the server's
+    Cooldown message (ActorControlSelf 0x11: 57, 16492, 150 = group 57, the action, 1.50 s); the plugin logged "GCD
+    RECAST STARTED AGAIN ... 51 ms later" (the answer 65 ms after the use, less the 14 ms the recast started after it
+    anyway). Earlier logs: the next GCD 84-115 ms after Hyosho's 1.5 s, while spamming; after Raiton, none. It wasn't
+    Ten's mudra charge (0.1.3.2's first try, reverted: Spinning Edge has none);
+  - clipping = the part of the delay spent locked; lag = min(delay, clipping, the lag of the actions that started
+    waiting on the server since the player was last free before the GCD was ready). An action's lag
     (`ActionRecord.LagEffect`) is how much longer than its animation lock the game held the player: `LockedUntil` (the
     latest frame time plus the `AnimationLock` left, over the frames while it was the last action used) minus its wait
     start (use, or cast end) and its lock (`LockOrDefault`). In the unmodified game the lock restarts when the answer
@@ -208,7 +212,7 @@ the chat link, and the report's timeline (0.1.2.0: the row drawn across the tabl
 and from 0.1.2.0: answers before the cast bar ends (a forum claim; the likely reason hardcasts showed no answer), the
 lock measured from frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the
 Buffs column, and every optional hook: the presses (queue, area targeting), the server's cast start message for the
-player, whether ActorControlSelf goes through `HandleActorControlPacket` and its args (the debug log prints them), the
-refused and cancelled actions in the report.
+player, the args of the 0x2BC refusal and the 0x0F cancel (ActorControlSelf does go through `HandleActorControlPacket`,
+seen in 0.1.3.2's trace), the refused and cancelled actions in the report.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.
