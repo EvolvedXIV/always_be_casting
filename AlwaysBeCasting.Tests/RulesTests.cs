@@ -234,6 +234,24 @@ public class RulesTests
     }
 
     [Fact]
+    public void TimerRestartsAreListedOnlyWhenAsked()
+    {
+        // Hyosho Ranryu: the server restarted the GCD timer, and the next GCD came 20 ms after it ended.
+        var restarted = Gap(delay: 0.02, weaves: 0, expected: 1.551);
+        restarted.RecastLag = 0.051;
+        restarted.RecastRestart = 0.051;
+        var plain = Gap(delay: 0.02, weaves: 0);
+        Assert.True(restarted.TimerRestarted);
+        Assert.False(plain.TimerRestarted);
+
+        Assert.False(new GapFilter(0.05).IsListed(restarted));
+        var debug = new GapFilter(0.05, ListTimerRestarts: true);
+        Assert.True(debug.Shows(restarted));
+        Assert.False(debug.IsListed(plain));
+        Assert.Equal(0, debug.Totals([restarted, plain]).TotalCount); // listed, not late
+    }
+
+    [Fact]
     public void GapsAtDowntimeHaveNoLeadingOrNoTrailingGcd()
     {
         // Cut by downtime: the GCD and a weave, no GCD after.

@@ -330,6 +330,10 @@ public sealed class GapRecord
     /// </summary>
     public double? RecastRestart { get; set; }
 
+    /// <summary>The server restarted the GCD timer after the leading GCD (<see cref="RecastLag"/>).</summary>
+    [JsonIgnore]
+    public bool TimerRestarted => RecastLag >= 0.0005;
+
     /// <summary>Time the player couldn't act after the GCD was ready, left out of the delay.</summary>
     public double Downtime { get; set; }
 
@@ -573,13 +577,18 @@ public sealed class CategoryTotals
 /// <param name="MinLagMs">Only rows with at least this much lag (rounded to the millisecond); 0 lists them all.</param>
 /// <param name="Shown">The weave categories listed.</param>
 /// <param name="HideLagOnly">GCDs late only because of lag don't count as late: not listed, not in the totals.</param>
-public sealed record GapFilter(double Margin, int MinLagMs = 0, CategorySet Shown = CategorySet.All, bool HideLagOnly = false)
+/// <param name="ListTimerRestarts">
+/// Gaps whose GCD timer the server restarted are listed too, late or not (testing builds: the debug window's option).
+/// </param>
+public sealed record GapFilter(
+    double Margin, int MinLagMs = 0, CategorySet Shown = CategorySet.All, bool HideLagOnly = false, bool ListTimerRestarts = false)
 {
     /// <summary>Late, unless only because of lag and those are hidden.</summary>
     public bool IsLate(GapRecord gap) => gap.IsMiss(Margin) && !(HideLagOnly && gap.LateOnlyFromLag(Margin));
 
-    /// <summary>A row of the report before the view's filters: late, or flagged out of range.</summary>
-    public bool IsListed(GapRecord gap) => IsLate(gap) || gap.RangeFlags.Count > 0;
+    /// <summary>A row of the report before the view's filters: late, flagged out of range, or a timer restart listed.</summary>
+    public bool IsListed(GapRecord gap) =>
+        IsLate(gap) || gap.RangeFlags.Count > 0 || (ListTimerRestarts && gap.TimerRestarted);
 
     /// <summary>A row shown: listed, in a shown category, with enough lag.</summary>
     public bool Shows(GapRecord gap) =>

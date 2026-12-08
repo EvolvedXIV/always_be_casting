@@ -161,7 +161,9 @@ the game does.
   of no use. The debug window's "Trace every frame" (session only, `FightRecorder.Trace`) adds a line per frame with
   the game's GCD recast and the start it implies, and every ActorControl message for the player (`ServerMessageEvent`;
   0x11 named as xivres' Cooldown): how to check a timing for sure rather than infer it (the user asked for proof of
-  Hyosho Ranryu's recast).
+  Hyosho Ranryu's recast). Its "Flag GCD timer restarts in reports" (session only, `Plugin.ShowTimerRestarts`, always
+  off in releases; the user wanted it only there) lists every gap with `GapRecord.TimerRestarted`, late or not
+  (`GapFilter.ListTimerRestarts`, tested), with a green history icon in the Info column saying when it restarted.
 - **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings, and
   `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report list, the user's design: a run per
   entry on two lines (the duty's name; then date, jobs and time lost, drawn on the draw list over a `Selectable`), a

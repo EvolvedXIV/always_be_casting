@@ -47,6 +47,16 @@ internal sealed class DebugWindow : Window
             "about you: here, and in the fight's Debug log during a fight. For checking timings; off again when the plugin " +
             "reloads.");
 
+        ImGui.SameLine();
+        var restarts = plugin.ShowTimerRestarts;
+        if (ImGui.Checkbox("Flag GCD timer restarts in reports", ref restarts)) {
+            plugin.ShowTimerRestarts = restarts;
+        }
+
+        Widgets.HelpMarker(
+            "The report lists every gap whose GCD timer the server restarted (Hyosho Ranryu's, when it answers), late or " +
+            "not, with a flag in the Info column that says when. Off again when the plugin reloads.");
+
         ImGui.TextUnformatted(text);
         ImGui.Separator();
         ImGui.TextDisabled("Newest first. Times are seconds on the plugin's clock.");
