@@ -985,10 +985,10 @@ public class GcdTrackerTests
     }
 
     [Fact]
-    public void AGcdRecastThatStartsAgainWhenTheServerAnswersIsLag()
+    public void AGcdRecastTheServerRestartsMovesTheGcdReady()
     {
-        // The user's Ninja: Hyosho Ranryu's 1.5 s recast started again when the server answered, 85 ms after the use;
-        // Spinning Edge went off as soon as the game let it, 85 ms after the 1.5 s.
+        // The user's Ninja: the server restarted Hyosho Ranryu's 1.5 s recast when it answered, 85 ms after the use;
+        // Spinning Edge went off 30 ms after the game let it.
         var sim = new TrackerSim();
         sim.Gcd(0, recast: 1.5, id: 16492);
 
@@ -1001,14 +1001,16 @@ public class GcdTrackerTests
         Assert.Equal(0.085, sim.Tracker.GcdRecast(0.1, 0.01, 1.5), 6); // started again at 0.085
         sim.Advance(0.2);
         Assert.Equal(0, sim.Tracker.GcdRecast(0.2, 0.11, 1.5));
-        sim.Gcd(1.585, recast: 2.1, id: 2240);
+        sim.Gcd(1.615, recast: 2.1, id: 2240);
 
+        // Waiting for the GCD until 1.585, not delay or lag.
         var gap = sim.Tracker.Gaps[0];
-        Assert.Equal(1.5, gap.Expected, 6);
-        Assert.Equal(0.085, gap.Delay, 6);
+        Assert.Equal(1.585, gap.Expected, 6);
+        Assert.Equal(0.03, gap.Delay, 6);
         Assert.Equal(0.085, gap.RecastLag, 6);
-        Assert.Equal(0.085, gap.Lag, 6);
-        Assert.True(gap.LateOnlyFromLag(0.05));
+        Assert.Equal(0.085, gap.RecastRestart!.Value, 6);
+        Assert.Equal(0, gap.Lag, 6);
+        Assert.False(gap.IsMiss(0.05));
     }
 
     [Fact]
@@ -1025,8 +1027,10 @@ public class GcdTrackerTests
         sim.Gcd(1.519, recast: 2.1, id: 2240);
 
         var gap = sim.Tracker.Gaps[0];
+        Assert.Equal(1.5, gap.Expected, 6);
         Assert.Equal(0.019, gap.Delay, 6);
         Assert.Equal(0, gap.RecastLag);
+        Assert.Null(gap.RecastRestart);
         Assert.Equal(0, gap.Lag);
     }
 }

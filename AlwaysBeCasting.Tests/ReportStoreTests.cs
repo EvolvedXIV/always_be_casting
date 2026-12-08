@@ -64,6 +64,7 @@ public sealed class ReportStoreTests : IDisposable
         report.Gaps.Add(RulesTests.Gap(delay: 0.4, weaves: 2, time: 12));
         report.Gaps[0].Clipping = 0.3;
         report.Gaps[0].RecastLag = 0.085;
+        report.Gaps[0].RecastRestart = 0.08;
         report.Gaps[0].Actions[0].Response = 0.12;
         report.Gaps[0].Actions[0].AnsweredAt = 12.12;
         report.Gaps[0].Actions[0].LockedUntil = 12.72;
@@ -94,6 +95,7 @@ public sealed class ReportStoreTests : IDisposable
         var gap = Assert.Single(saved.Gaps);
         Assert.Equal(0.4, gap.Delay, 9);
         Assert.Equal(0.085, gap.RecastLag, 9);
+        Assert.Equal(0.08, gap.RecastRestart!.Value, 9);
         Assert.Equal(WeaveCategory.Double, gap.Category);
         Assert.Equal(report.Gaps[0].Lag, gap.Lag, 9);
         Assert.Equal(565u, Assert.Single(gap.RangeFlags).MessageId);
@@ -160,6 +162,7 @@ public sealed class ReportStoreTests : IDisposable
         var upgraded = reloaded.Recent.Single(r => r.Report.Id == old.Id).Report;
         Assert.Equal(FightReport.CurrentFormat, upgraded.Format);
         Assert.Equal(0.3, Assert.Single(upgraded.Gaps).Delay, 9);
+        Assert.Null(upgraded.Gaps[0].RecastRestart);
     }
 
     [Fact]

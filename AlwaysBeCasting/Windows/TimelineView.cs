@@ -265,16 +265,16 @@ internal static class TimelineView
                     : "The server's answer took this long, so the animation lock ended this much later.");
                 AddAnswer(lines, action);
                 break;
-            case TimelineKind.Lag:
-                lines.Add("The game's GCD recast was still running: it started again when the server answered " +
-                    "(as Hyosho Ranryu's does), so the GCD was ready this much later.");
-                break;
             case TimelineKind.Waiting:
                 lines.Add(timeline.AfterDowntime && segment.End <= timeline.Ready + 1e-6
                     ? gap.Expected <= GcdTracker.ReturnGrace + 1e-3
                         ? $"After you could act again, {Widgets.Seconds(GcdTracker.ReturnGrace)} to target and start a GCD."
                         : "Free to act; the recast left from before the downtime was still running."
                     : "Free to act (time to weave); the GCD wasn't ready yet.");
+                if (segment.Start < timeline.Ready - 1e-6 && GapView.RestartText(gap) is { } restart) {
+                    lines.Add(restart);
+                }
+
                 break;
             case TimelineKind.Delay:
                 lines.Add("Free to act with the GCD ready, and no GCD.");
@@ -313,10 +313,14 @@ internal static class TimelineView
         }
         else if (gap.Leading is { } leading) {
             var name = data.Action(leading.Kind, leading.Id).Name;
-            why = leading.CastTime > 0 && gap.Expected > (leading.Recast ?? 0) + 0.0005
+            var needed = gap.Expected - gap.RecastLag;
+            why = leading.CastTime > 0 && needed > (leading.Recast ?? 0) + 0.0005
                 ? $"{name}'s {Widgets.Seconds(leading.CastTime)} cast and {Widgets.Seconds(GcdTracker.CasterTax)} caster tax, " +
                     $"longer than its {Widgets.Seconds(leading.Recast ?? 0)} recast."
-                : $"{name}'s recast: {Widgets.Seconds(gap.Expected)}.";
+                : $"{name}'s recast: {Widgets.Seconds(needed)}.";
+            if (GapView.RestartText(gap) is { } restart) {
+                why += "\n" + restart;
+            }
         }
         else {
             why = $"{Widgets.Seconds(gap.Expected)} after the start.";
