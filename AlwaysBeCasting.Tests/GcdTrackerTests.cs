@@ -82,6 +82,84 @@ public class GcdTrackerTests
     }
 
     [Fact]
+    public void AWeaveTooLateToFitIsThePlayersNotTheLags()
+    {
+        // The user's Viper log: Hindsting Strike (154 ms answer), Death Rattle 832 ms after its lock let them act
+        // (121 ms answer), then Uncoiled Fury 97 ms after Death Rattle's.
+        var sim = new TrackerSim(rtt: 0.154);
+        sim.Gcd(0, recast: 2.125);
+        sim.Rtt = 0.121;
+        sim.Ogcd(1.586);
+        sim.Rtt = 0.051;
+        sim.Gcd(2.404, recast: 2.975);
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(0.279, gap.Delay, 6);
+        Assert.Equal(0.182, gap.Clipping, FrameTolerance);
+        Assert.Equal(0.121, gap.Lag, FrameTolerance);
+        Assert.Equal(0.158, gap.PlayerDelay, FrameTolerance);
+
+        // Without its lag it's within the 200 ms the filter set, but at the 50 ms margin from the settings the player was
+        // slow: Death Rattle, with its 600 ms lock and the row's 138 ms average lag, ends 199 ms after the GCD ready; and
+        // Uncoiled Fury came 97 ms after they could use it.
+        Assert.True(gap.IsMiss(0.2));
+        Assert.False(gap.LateOnlyFromLag(0.2, stepMargin: 0.05));
+        var steps = gap.SlowSteps(0.05);
+        Assert.Equal(2, steps.Count);
+        Assert.Equal((1, 1), (steps[0].Action, steps[0].ActionCount));
+        Assert.Equal(0.832, steps[0].Wait, FrameTolerance);
+        Assert.Equal(0.1985, steps[0].PastReady, FrameTolerance);
+        Assert.Equal((2, 0), (steps[1].Action, steps[1].ActionCount));
+        Assert.Equal(0.097, steps[1].Wait, FrameTolerance);
+
+        var view = new GapFilter(0.2, StepMargin: 0.05);
+        Assert.Equal(GapFlags.None, view.FlagsOf(gap));
+        Assert.Equal(0, view.Totals([gap]).LagOnlyCount);
+
+        // With a 250 ms margin in the settings both waits would be fine: Death Rattle would still fit.
+        Assert.True(gap.LateOnlyFromLag(0.25));
+        Assert.Equal(1, new GapFilter(0.25).Totals([gap]).LagOnlyCount);
+    }
+
+    [Fact]
+    public void WaitingIsFineWhenTheWeaveStillFits()
+    {
+        // The player waits 0.75 s after the GCD's lock, then weaves an oGCD whose answer takes 480 ms: with its lock and
+        // the row's average lag (315 ms) it would have ended 135 ms before the GCD ready, so the clip is the lag's.
+        var sim = new TrackerSim(rtt: 0.15);
+        sim.Gcd(0);
+        sim.Rtt = 0.48;
+        sim.Ogcd(1.5);
+        sim.Gcd(sim.FreeAt());
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(0.08, gap.Delay, 6);
+        Assert.Equal(0.08, gap.Lag, FrameTolerance);
+        Assert.Empty(gap.SlowSteps(0.05));
+        Assert.True(gap.LateOnlyFromLag(0.05));
+    }
+
+    [Fact]
+    public void WaitingBeforeWeavesThatNoLongerFitIsThePlayers()
+    {
+        // The player waits 0.4 s after the GCD's lock, then double weaves at once: the two oGCDs, each 0.75 s with its lock
+        // and the usual 150 ms lag, end 0.15 s after the GCD ready.
+        var sim = new TrackerSim(rtt: 0.15);
+        sim.Gcd(0);
+        sim.Ogcd(1.15);
+        sim.OgcdWhenFree();
+        sim.Gcd(sim.FreeAt());
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(0.15, gap.Delay, 6);
+        var step = Assert.Single(gap.SlowSteps(0.05));
+        Assert.Equal((1, 2), (step.Action, step.ActionCount));
+        Assert.Equal(0.4, step.Wait, FrameTolerance);
+        Assert.Equal(0.15, step.PastReady, FrameTolerance);
+        Assert.False(gap.LateOnlyFromLag(0.05));
+    }
+
+    [Fact]
     public void FourWeavesAreOverWeavingAndKeepTheClipThatHappensWithoutLag()
     {
         // 5 locks of 0.6 s are 0.5 s too long even at no ping; at 150 ms the GCD is 1.25 s late.

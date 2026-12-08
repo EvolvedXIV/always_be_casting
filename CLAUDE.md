@@ -77,8 +77,17 @@ the game does.
   - `ActionTrace` (tested) lists an action's moments in time order for the tooltip: pressed (`PressedAt`, `Press`:
     at once, from the queue, or placed), used (the request goes to the server), cast start confirmed, result, cast bar
     end, cancelled or refused, free to act (`LockedUntil`, not before the cast bar ends);
-  - late when the delay > the role's margin (`Configuration/Settings.cs`); *late only because of lag* when
-    delay − lag ≤ the margin (the user's choice: lag is part of the delay, not taken out first);
+  - late when the delay > the role's margin (`Configuration/Settings.cs`); *late only because of lag* when delay − lag ≤
+    the margin (the user's choice: lag is part of the delay, not taken out first) and the player acted in time at every
+    step (the user's rule from 0.1.3.7; `GapRecord.SlowSteps`, tested), by the margin from the settings even when the
+    report's filter sets another (`GapFilter.StepMargin`): a wait over the margin before an oGCD counts only if it and
+    the actions after it, each with its usual lock and the row's `AverageLag`, would end more than the margin after the
+    GCD ready (the user: wasted Waiting CD doesn't matter as long as the weave still fits); before the trailing GCD, or
+    the downtime, only the time after both the GCD ready and the player being free counts. The waits follow the timeline
+    (`Timeline.FreeAfter`). The user's example (Viper, 200 ms filter): Death Rattle 832 ms after Hindsting Strike's lock
+    let them act, then Uncoiled Fury 97 ms after Death Rattle's; 279 ms late, 121 ms of it lag, so within 200 ms without
+    the lag, but the player's. The Total GCD Delay's tooltip, and the timeline's Waiting CD and delay, say where the
+    player could have acted sooner;
   - weave category by oGCD count (3+ is Multi), or Over weaving when the leading GCD's cast plus its own and every
     oGCD's animation lock (`ActionRecord.Lock`, from the server's answer; 0.6 s, 0.1 s after a cast, until it answers)
     is longer than its recast (`GapRecord.WeaveTime` > `Expected`);
@@ -238,6 +247,7 @@ lock measured from frames (`LockedUntil`), the statuses read in the use hook (Sw
 Buffs column, and every optional hook: the presses (queue, area targeting), the server's cast start message for the
 player, the args of the 0x2BC refusal and the 0x0F cancel (ActorControlSelf does go through `HandleActorControlPacket`,
 seen in 0.1.3.2's trace), the refused and cancelled actions in the report; from 0.1.3.7: an open timeline closing when
-the filters hide its row.
+the filters hide its row, and late only because of lag needing the player in time at every step (blue and the Wifi flag
+gone from rows like the user's Death Rattle one, the tooltips saying where they could have acted sooner).
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

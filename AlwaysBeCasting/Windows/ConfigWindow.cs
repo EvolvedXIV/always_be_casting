@@ -112,8 +112,10 @@ internal sealed class ConfigWindow : Window
             changed |= ImGui.Checkbox("Don't count GCDs late only because of lag", ref o.IgnoreLagInCounts);
             Widgets.HelpMarker(
                 "A GCD is late only because of lag when it would be within your margin without its lag: for example " +
-                "70 ms of lag and 50 ms more, with a 100 ms margin. It adds nothing to the counts, and the last late " +
-                "GCD skips it. A GCD late anyway (70 ms of lag and 150 ms more) still counts.");
+                "70 ms of lag and 50 ms more, with a 100 ms margin. You must also have acted in time: each action within " +
+                "your margin of when you could, or early enough for your weaves to fit before the GCD was ready (with " +
+                "their animation locks and the usual lag). It adds nothing to the counts, and the last late GCD skips it. " +
+                "A GCD late anyway (70 ms of lag and 150 ms more) still counts.");
             changed |= ImGui.Checkbox("Leave lag out of the times", ref o.IgnoreLagInTimes);
             Widgets.HelpMarker(
                 "The times add each late GCD's delay without its lag (150 ms rather than 220 ms in the example above), " +

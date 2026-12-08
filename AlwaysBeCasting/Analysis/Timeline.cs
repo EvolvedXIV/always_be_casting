@@ -160,25 +160,45 @@ public sealed class Timeline
         }
     }
 
+    /// <summary>
+    /// When the player could act again after <paramref name="action"/>, used at <paramref name="start"/>: after its
+    /// cast, animation lock and lag as the timeline draws them, when a cancelled cast stopped, or after the server's
+    /// refusal. Seconds from <paramref name="origin"/> (the gap's start), like <paramref name="start"/>.
+    /// </summary>
+    public static double FreeAfter(ActionRecord action, double start, double origin)
+    {
+        if (action.RejectedAt is { } refused) {
+            return Math.Max(refused, action.LockedUntil ?? refused) - origin;
+        }
+
+        if (action.Cancelled) {
+            return action.CancelledAt is { } at ? at - origin : start + action.CastTime;
+        }
+
+        // As the game counted the lock, when it was measured; else the lock, then the server's response time.
+        var castEnd = start + action.CastTime;
+        return action.LockedUntil is { } until
+            ? Math.Max(until - origin, castEnd)
+            : castEnd + action.LockOrDefault + (action.Response ?? 0);
+    }
+
     /// <summary>An action's cast, animation lock and lag, cut at <paramref name="limit"/>; returns where they end.</summary>
     private double Activity(int index, ActionRecord action, double start, double limit, double origin)
     {
-        if (action.RejectedAt is { } refused) {
-            var free = Math.Max(refused, action.LockedUntil ?? refused) - origin;
+        var free = FreeAfter(action, start, origin);
+        if (action.RejectedAt is not null) {
             return Add(TimelineKind.Refused, start, free, limit, index);
         }
 
         if (action.Cancelled) {
-            var stop = action.CancelledAt is { } at ? at - origin : start + action.CastTime;
-            return Add(TimelineKind.CancelledCast, start, stop, limit, index);
+            return Add(TimelineKind.CancelledCast, start, free, limit, index);
         }
 
         var time = Add(TimelineKind.Cast, start, start + action.CastTime, limit, index);
-        if (action.LockedUntil is { } until) {
+        if (action.LockedUntil is not null) {
             // As the game counted it: the lock up to its usual length, then lag.
-            var unlocked = Math.Max(until - origin, start + action.CastTime);
-            time = Add(TimelineKind.AnimationLock, time, Math.Min(time + action.LockOrDefault, unlocked), limit, index);
-            return Add(TimelineKind.Lag, time, unlocked, limit, index);
+            time = Add(TimelineKind.AnimationLock, time, Math.Min(time + action.LockOrDefault, free), limit, index);
+            return Add(TimelineKind.Lag, time, free, limit, index);
         }
 
         time = Add(TimelineKind.AnimationLock, time, time + action.LockOrDefault, limit, index);

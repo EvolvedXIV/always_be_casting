@@ -488,7 +488,11 @@ internal sealed class ReportWindow : Window
         var settingsMarginMs = plugin.Configuration.Misses.MarginMs(report.Role);
         var marginMs = marginFilterMs ?? settingsMarginMs;
         var margin = marginMs / 1000.0;
-        var view = new GapFilter(margin, playerFilterMs, lagFilterMs, filter, hiddenFlags, plugin.ShowTimerRestarts);
+
+        // Late only because of lag needs the player in time at every step, by the configured margin (the user's rule),
+        // whatever margin the filter sets.
+        var stepMargin = settingsMarginMs / 1000.0;
+        var view = new GapFilter(margin, playerFilterMs, lagFilterMs, filter, hiddenFlags, plugin.ShowTimerRestarts, stepMargin);
         var totals = view.Totals(report.Gaps);
 
         // The duty, the fight, the job, level and GCD, then the buttons (the user's order); when on the next line.
@@ -576,7 +580,7 @@ internal sealed class ReportWindow : Window
             ImGui.TextDisabled($"Showing {shown.Count} of {listed.Count} rows: the filters hide the rest.");
         }
 
-        DrawTable(shown, listed.Count, margin);
+        DrawTable(shown, listed.Count, margin, stepMargin);
     }
 
     /// <summary>
@@ -831,7 +835,7 @@ internal sealed class ReportWindow : Window
         return changed;
     }
 
-    private void DrawTable(List<GapRecord> rows, int listedCount, double margin)
+    private void DrawTable(List<GapRecord> rows, int listedCount, double margin, double stepMargin)
     {
         if (rows.Count == 0) {
             ImGui.TextDisabled(listedCount == 0 ? "No late GCDs here." : "No rows match the filters.");
@@ -858,12 +862,14 @@ internal sealed class ReportWindow : Window
         ImGui.TableSetupColumn("Total", MostFirst, HeaderWidth("Total", 50), 0);
         ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthStretch | ImGuiTableColumnFlags.NoSort, 1, 0);
         ImGui.TableSetupColumn("Buffs", Fixed, HeaderWidth("Buffs", 80), 0);
-        rows = Sorted(rows, margin);
+        rows = Sorted(rows, margin, stepMargin);
         HeadersRow([
             "When the first GCD went off, in the fight. Click a row for its timeline; click a header to sort by it.",
             "The whole GCD delay, lag included: how much later than its recast (or cast and caster tax) the next GCD came, " +
                 $"less time you couldn't act. A GCD is late when this is over the {Widgets.Milliseconds(margin)} margin; " +
-                "blue when it's late only because of lag.",
+                $"blue when it's late only because of lag: within the margin without it, and you acted in time (within " +
+                $"{Widgets.Milliseconds(stepMargin)} of when you could, or early enough for your weaves to fit before the GCD " +
+                "was ready). Hover a value for why.",
             $"Your part: the total GCD delay less the lag. White under 5 times the {Widgets.Milliseconds(margin)} margin " +
                 $"({Widgets.Milliseconds(5 * margin)}), yellow from 5 to 10 times ({Widgets.Milliseconds(10 * margin)}), red over.",
             "The part of the delay your actions spent waiting on the server's answers. Its colour is the server's lag: the " +
@@ -894,16 +900,16 @@ internal sealed class ReportWindow : Window
             }
 
             ImGui.TableNextColumn();
-            GapView.TotalDelay(gap, margin);
+            GapView.TotalDelay(gap, plugin.Data, margin, stepMargin);
 
             ImGui.TableNextColumn();
-            GapView.PlayerDelay(gap, margin);
+            GapView.PlayerDelay(gap, margin, stepMargin);
 
             ImGui.TableNextColumn();
             GapView.Lag(gap);
 
             ImGui.TableNextColumn();
-            GapView.Flags(gap, plugin.Data, margin, timerRestart: plugin.ShowTimerRestarts);
+            GapView.Flags(gap, plugin.Data, margin, timerRestart: plugin.ShowTimerRestarts, stepMargin: stepMargin);
 
             ImGui.TableNextColumn();
             GapView.Total(gap);
@@ -917,7 +923,7 @@ internal sealed class ReportWindow : Window
             if (open) {
                 ImGui.TableNextRow();
                 ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, openColor);
-                TimelineRow(gap, margin);
+                TimelineRow(gap, margin, stepMargin);
             }
         }
     }
@@ -926,7 +932,7 @@ internal sealed class ReportWindow : Window
     /// The rows in the order the table's sorted column says (ties in fight order). Info and Buffs put the rows with the
     /// same flags or buffs together (the buffs in any order), the rows with none last.
     /// </summary>
-    private List<GapRecord> Sorted(List<GapRecord> rows, double margin)
+    private List<GapRecord> Sorted(List<GapRecord> rows, double margin, double stepMargin)
     {
         var specs = ImGui.TableGetSortSpecs();
         if (specs.IsNull || specs.SpecsCount == 0) {
@@ -938,7 +944,8 @@ internal sealed class ReportWindow : Window
         var descending = spec.SortDirection == ImGuiSortDirection.Descending;
         switch (column) {
             case 4:
-                return RowGroups.Order(rows, g => g.InfoFlags(margin, plugin.ShowTimerRestarts), Comparer<InfoFlag>.Default, descending);
+                return RowGroups.Order(
+                    rows, g => g.InfoFlags(margin, plugin.ShowTimerRestarts, stepMargin), Comparer<InfoFlag>.Default, descending);
             case 7:
                 var names = StringComparer.CurrentCulture;
                 return RowGroups.Order(rows, g => g.BuffIds.Select(id => plugin.Data.Status(id).Name).Order(names).ToList(), names,
@@ -1096,14 +1103,14 @@ internal sealed class ReportWindow : Window
     /// A row under the gap's row with its timeline, across the whole table: drawn from the first cell to the last cell's
     /// right edge (ImGui tables have no cells spanning columns).
     /// </summary>
-    private void TimelineRow(GapRecord gap, double margin)
+    private void TimelineRow(GapRecord gap, double margin, double stepMargin)
     {
         ImGui.TableSetColumnIndex(ColumnCount - 1);
         var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
         ImGui.TableSetColumnIndex(0);
         var origin = ImGui.GetCursorScreenPos();
         var width = Math.Max(200 * Widgets.Scale, right - origin.X);
-        var height = TimelineView.Draw(gap, plugin.Data, margin, origin, width);
+        var height = TimelineView.Draw(gap, plugin.Data, margin, origin, width, stepMargin);
         ImGui.Dummy(new Vector2(1, height));
     }
 }

@@ -408,6 +408,25 @@ public sealed class ActionRecord
     }
 }
 
+/// <summary>
+/// A time the player could act and didn't, for longer than the margin, in a way that made the GCD later
+/// (<see cref="GapRecord.SlowSteps"/>): lag isn't to blame alone then.
+/// </summary>
+/// <param name="Action">
+/// The action that came after the wait, its index in <see cref="GapRecord.Actions"/>; -1 for the downtime that ended the
+/// gap.
+/// </param>
+/// <param name="Wait">
+/// How long the player could act before it (seconds); before the trailing GCD or the downtime, the time after both the
+/// GCD ready and the player being free.
+/// </param>
+/// <param name="PastReady">
+/// Before an action ahead of the trailing GCD: how long after the GCD ready it and the ones after it would end, each with
+/// its usual animation lock and the row's average lag.
+/// </param>
+/// <param name="ActionCount">How many actions that is, it included; 0 before the trailing GCD or the downtime.</param>
+public readonly record struct SlowStep(int Action, double Wait, double PastReady = 0, int ActionCount = 0);
+
 /// <summary>A message the game showed when it refused an action for range or line of sight.</summary>
 public sealed class RangeFlag
 {
@@ -638,15 +657,130 @@ public sealed class GapRecord
     /// <summary>A late GCD: its delay is over the margin.</summary>
     public bool IsMiss(double margin) => Delay > margin + 1e-9;
 
-    /// <summary>Late only because of lag: without its lag, the delay would be within the margin.</summary>
-    public bool LateOnlyFromLag(double margin) => IsMiss(margin) && PlayerDelay <= margin + 1e-9;
+    /// <summary>
+    /// Late only because of lag: without its lag the delay would be within <paramref name="margin"/>, and the player
+    /// acted in time at every step (<see cref="ActedInTime"/>, at <paramref name="stepMargin"/>: the margin from the
+    /// settings, which the report's filter doesn't change; <paramref name="margin"/> when not given).
+    /// </summary>
+    public bool LateOnlyFromLag(double margin, double? stepMargin = null) =>
+        IsMiss(margin) && PlayerDelay <= margin + 1e-9 && ActedInTime(stepMargin ?? margin);
+
+    /// <summary>The player acted in time at every step of the gap: it has no <see cref="SlowSteps"/>.</summary>
+    public bool ActedInTime(double margin) => FindSlowSteps(margin, null) is null;
+
+    /// <summary>
+    /// The times the player could act and didn't, for longer than <paramref name="margin"/>, in a way that made the GCD
+    /// later, in time order (the user's rule for when lag alone is to blame, 0.1.3.7). Before an action ahead of the
+    /// trailing GCD (an oGCD, most often): when it and the ones after it, each with its cast, its usual animation lock
+    /// and the row's <see cref="AverageLag"/>, would end more than the margin after the GCD ready (waiting for the GCD
+    /// is fine when they still fit). Before the trailing GCD, or the downtime that ended the gap: the time after both the
+    /// GCD ready and the player being free, when it's over the margin. Times are the timeline's (<see cref="Timeline"/>).
+    /// </summary>
+    public List<SlowStep> SlowSteps(double margin)
+    {
+        var steps = new List<SlowStep>();
+        FindSlowSteps(margin, steps);
+        return steps;
+    }
+
+    /// <summary>The first of <see cref="SlowSteps"/>; adds each to <paramref name="all"/> when given.</summary>
+    private SlowStep? FindSlowSteps(double margin, List<SlowStep>? all)
+    {
+        // In time order, as the timeline lays them out (a stable insertion sort: they nearly always are already).
+        var count = Actions.Count;
+        Span<int> order = count <= 32 ? stackalloc int[count] : new int[count];
+        for (var i = 0; i < count; i++) {
+            var j = i;
+            while (j > 0 && Actions[order[j - 1]].Time > Actions[i].Time) {
+                order[j] = order[j - 1];
+                j--;
+            }
+
+            order[j] = i;
+        }
+
+        var ready = Math.Max(0, Expected);
+        var gapEnd = Math.Max(0, Between);
+        var last = BeforeDowntime ? gapEnd : double.PositiveInfinity;
+        var trailing = BeforeDowntime ? -1 : count - 1;
+        var averageLag = AverageLag?.Average ?? 0;
+        SlowStep? first = null;
+
+        // When the player could act: the gap's start, then after each action (its cast, lock and lag).
+        var free = 0.0;
+        var previous = 0.0;
+        for (var k = 0; k < count; k++) {
+            var index = order[k];
+            var action = Actions[index];
+            var start = Math.Max(previous, Math.Clamp(action.Time - Time, 0, last));
+            var wait = start - free;
+            if (wait > margin + 1e-9 && (index != 0 || AfterDowntime)) {
+                SlowStep? step = null;
+                if (index == trailing) {
+                    // Waiting for the GCD is fine: only what came after it was ready, and the player free, counts.
+                    var late = start - Math.Max(ready, free);
+                    if (late > margin + 1e-9) {
+                        step = new SlowStep(index, late);
+                    }
+                }
+                else {
+                    // Fine if this action and the ones after it, each right after the other with its usual lock and the
+                    // row's average lag, still end by the GCD ready plus the margin. A cancelled or refused one takes
+                    // what it took.
+                    var finish = start;
+                    var actions = 0;
+                    for (var n = k; n < count && order[n] != trailing; n++) {
+                        var next = Actions[order[n]];
+                        if (next.Cancelled || next.RejectedAt is not null) {
+                            var from = Math.Max(start, Math.Clamp(next.Time - Time, 0, last));
+                            finish += Math.Max(0, Timeline.FreeAfter(next, from, Time) - from);
+                        }
+                        else {
+                            finish += next.CastTime + next.LockOrDefault + averageLag;
+                        }
+
+                        actions++;
+                    }
+
+                    if (finish > ready + margin + 1e-9) {
+                        step = new SlowStep(index, wait, finish - ready, actions);
+                    }
+                }
+
+                if (step is { } found) {
+                    first ??= found;
+                    if (all is null) {
+                        return first;
+                    }
+
+                    all.Add(found);
+                }
+            }
+
+            free = Math.Max(start, Timeline.FreeAfter(action, start, Time));
+            previous = start;
+        }
+
+        if (BeforeDowntime) {
+            // No GCD before the downtime: one could have gone until its cast no longer fit.
+            var late = Math.Max(ready, gapEnd - CastNeeded) - Math.Max(ready, free);
+            if (late > margin + 1e-9) {
+                var step = new SlowStep(-1, late);
+                first ??= step;
+                all?.Add(step);
+            }
+        }
+
+        return first;
+    }
 
     /// <summary>Whether the report lists this gap: a miss, or one with an out-of-range flag.</summary>
     public bool IsListed(double margin) => IsMiss(margin) || RangeFlags.Count > 0;
 
     /// <summary>The icons of the report's Info column at <paramref name="margin"/>, in its order.</summary>
     /// <param name="timerRestart">A GCD timer the server restarted is flagged too (the debug window's option).</param>
-    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false)
+    /// <param name="stepMargin">The margin from the settings, for <see cref="LateOnlyFromLag"/>.</param>
+    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false, double? stepMargin = null)
     {
         var flags = new List<InfoFlag>();
         if (RangeFlags.Count > 0) {
@@ -661,7 +795,7 @@ public sealed class GapRecord
             flags.Add(InfoFlag.Refused);
         }
 
-        if (LateOnlyFromLag(margin)) {
+        if (LateOnlyFromLag(margin, stepMargin)) {
             flags.Add(InfoFlag.LagOnly);
         }
 
@@ -698,14 +832,15 @@ public sealed class GapRecord
     public List<uint> BuffIds => Actions.SelectMany(a => a.Buffs ?? []).Distinct().ToList();
 
     /// <summary>The flags the report's Info column shows at <paramref name="margin"/> (over weaving aside).</summary>
-    public GapFlags FlagsAt(double margin)
+    /// <param name="stepMargin">The margin from the settings, for <see cref="LateOnlyFromLag"/>.</param>
+    public GapFlags FlagsAt(double margin, double? stepMargin = null)
     {
         var flags = GapFlags.None;
         if (RangeFlags.Count > 0) {
             flags |= GapFlags.OutOfRange;
         }
 
-        if (LateOnlyFromLag(margin)) {
+        if (LateOnlyFromLag(margin, stepMargin)) {
             flags |= GapFlags.LagOnly;
         }
 
@@ -786,7 +921,9 @@ public sealed class CategoryTotals
     /// <param name="takeOutLag">
     /// The times leave out lag: a GCD late only because of lag adds nothing, any other its delay without the lag.
     /// </param>
-    public static CategoryTotals Of(IEnumerable<GapRecord> gaps, double margin, bool skipLagOnlyCounts = false, bool takeOutLag = false)
+    /// <param name="stepMargin">The margin from the settings, for <see cref="GapRecord.LateOnlyFromLag"/>.</param>
+    public static CategoryTotals Of(
+        IEnumerable<GapRecord> gaps, double margin, bool skipLagOnlyCounts = false, bool takeOutLag = false, double? stepMargin = null)
     {
         var totals = new CategoryTotals();
         foreach (var gap in gaps) {
@@ -794,7 +931,7 @@ public sealed class CategoryTotals
                 continue;
             }
 
-            var lagOnly = gap.LateOnlyFromLag(margin);
+            var lagOnly = gap.LateOnlyFromLag(margin, stepMargin);
             var index = (int)gap.Category;
             totals.Lag += gap.Lag;
             totals.lagTimes[index] += gap.Lag;
@@ -856,13 +993,18 @@ public sealed class CategoryTotals
 /// Gaps whose GCD timer the server restarted are listed too, late or not, and flagged (testing builds: the debug
 /// window's option). Without it, that flag hides nothing.
 /// </param>
+/// <param name="StepMargin">
+/// The margin from the settings, for late only because of lag (<see cref="GapRecord.LateOnlyFromLag"/>): the player must
+/// have acted in time by it at every step, whatever <paramref name="Margin"/> the filter sets. Null: the margin.
+/// </param>
 public sealed record GapFilter(
     double Margin,
     int MinPlayerMs = 0,
     int MinLagMs = 0,
     CategorySet Shown = CategorySet.All,
     GapFlags Hidden = GapFlags.None,
-    bool ListTimerRestarts = false)
+    bool ListTimerRestarts = false,
+    double? StepMargin = null)
 {
     public bool IsLate(GapRecord gap) => gap.IsMiss(Margin);
 
@@ -873,7 +1015,7 @@ public sealed record GapFilter(
     /// <summary>The flags the row shows in its Info column (over weaving aside).</summary>
     public GapFlags FlagsOf(GapRecord gap)
     {
-        var flags = gap.FlagsAt(Margin);
+        var flags = gap.FlagsAt(Margin, StepMargin);
         return ListTimerRestarts ? flags : flags & ~GapFlags.TimerRestart;
     }
 
@@ -883,7 +1025,7 @@ public sealed record GapFilter(
         && Math.Round(gap.PlayerDelay * 1000) >= MinPlayerMs && Math.Round(gap.Lag * 1000) >= MinLagMs;
 
     /// <summary>The totals of the late GCDs (whatever the other filters).</summary>
-    public CategoryTotals Totals(IEnumerable<GapRecord> gaps) => CategoryTotals.Of(gaps, Margin);
+    public CategoryTotals Totals(IEnumerable<GapRecord> gaps) => CategoryTotals.Of(gaps, Margin, stepMargin: StepMargin);
 }
 
 /// <summary>One fight's results, as saved on disk.</summary>

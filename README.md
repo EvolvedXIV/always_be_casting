@@ -30,8 +30,10 @@ your GCDs in duties and against training dummies ("always be casting").
   hardcast is over weaving.
 - **Your lag is measured**: how much longer than its animation lock the game held you after each action, waiting on the
   server's answer, frame by frame. A GCD that would be within your margin without its lag is marked as *late only
-  because of lag*. The overlay can leave those out of its counts and lag out of its times; the report shows the
-  total delay, your part and the lag side by side.
+  because of lag*, if you acted in time at every step: each action within your margin of when you could, or, when you
+  waited for the GCD, early enough that your weave (with its animation lock and the row's average lag) still fit before
+  the GCD was ready. If not, the tooltip says where you could have acted sooner. The overlay can leave those out of its
+  counts and lag out of its times; the report shows the total delay, your part and the lag side by side.
 - **A live overlay** with your last late GCD and counters (time lost and how many) per weave category. Choose which
   counters show; move, lock, resize. Between fights in a duty it has a **Report** button to the last fight's report.
   When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last fight, with the same button.

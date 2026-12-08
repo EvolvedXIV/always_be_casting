@@ -295,6 +295,33 @@ public class RulesTests
         Assert.Equal(severity, Severities.OfPlayerDelay(playerDelay, margin));
 
     [Fact]
+    public void IdleBeforeDowntimeIsThePlayersEvenAfterLag()
+    {
+        // Lag held the player 0.1 s past the GCD ready; then 0.2 s free with no GCD before the downtime.
+        var gap = new GapRecord { Expected = 2.5, Between = 2.8, Delay = 0.3, Clipping = 0.1, BeforeDowntime = true };
+        gap.Actions.Add(new ActionRecord { Id = 1, Gcd = true, Lock = 0.6, LockedUntil = 2.6 });
+        Assert.Equal(0.1, gap.Lag, 9);
+        Assert.True(gap.LateOnlyFromLag(0.25)); // 0.2 s without the lag, and 0.2 s idle: both within 250 ms
+
+        var step = Assert.Single(gap.SlowSteps(0.05));
+        Assert.Equal((-1, 0), (step.Action, step.ActionCount));
+        Assert.Equal(0.2, step.Wait, 9);
+        Assert.False(gap.LateOnlyFromLag(0.25, stepMargin: 0.05));
+    }
+
+    [Fact]
+    public void AfterDowntimeTheFirstGcdIsCheckedToo()
+    {
+        // 0.5 s to target and start, and the GCD 0.1 s after that.
+        var gap = new GapRecord { Time = 10, Expected = 0.5, Between = 0.6, Delay = 0.1, AfterDowntime = true };
+        gap.Actions.Add(new ActionRecord { Id = 1, Gcd = true, Time = 10.6 });
+        var step = Assert.Single(gap.SlowSteps(0.05));
+        Assert.Equal(0, step.Action);
+        Assert.Equal(0.1, step.Wait, 9);
+        Assert.True(gap.ActedInTime(0.1));
+    }
+
+    [Fact]
     public void InfoFlagsComeInTheColumnsOrder()
     {
         var flagged = Lagged(0.12, 0.07); // late only because of lag at 100 ms
@@ -549,12 +576,16 @@ public class RulesTests
         return gap;
     }
 
-    /// <summary>A pure gap whose delay is all clipping, <paramref name="lag"/> of it the leading GCD's answer.</summary>
+    /// <summary>
+    /// A pure gap whose delay is all clipping, <paramref name="lag"/> of it the leading GCD's answer: its lock and the
+    /// answer hold the player until the trailing GCD, which comes at once.
+    /// </summary>
     private static GapRecord Lagged(double delay, double lag)
     {
         var gap = Gap(delay, weaves: 0);
         gap.Clipping = delay;
         gap.Actions[0].Response = lag;
+        gap.Actions[0].Lock = gap.Expected + delay - lag;
         return gap;
     }
 }
