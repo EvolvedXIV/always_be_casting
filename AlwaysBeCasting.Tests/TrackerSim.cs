@@ -74,11 +74,11 @@ internal sealed class TrackerSim
         }
     }
 
-    public ActionRecord Use(double time, uint id, bool gcd, double recast, double cast, bool answer = true, double? ownReadyAt = null)
+    public ActionRecord Use(double time, uint id, bool gcd, double recast, double cast, bool answer = true)
     {
         Advance(time);
         var seq = ++sequence;
-        var record = Tracker.ActionUsed(time, 1, id, gcd, seq, recast, cast, ownReadyAt: ownReadyAt);
+        var record = Tracker.ActionUsed(time, 1, id, gcd, seq, recast, cast);
         if (cast > 0) {
             lockEnd = time;
             if (answer) {

@@ -28,11 +28,8 @@ internal sealed class EventText(GameData data)
                     ? string.Create(c, $"pressed {Ms(u.Time - pressedAt)} before ({u.Press})")
                     : "press not seen";
                 var statuses = u.Buffs.Length > 0 ? " | statuses " + string.Join(", ", u.Buffs.Select(id => data.Status(id).Name)) : "";
-                var own = u.Own is { } cd
-                    ? string.Create(c, $" | own cooldown (group {cd.Group + 1}) {(cd.Active ? $"{cd.Elapsed:0.000}/{cd.Total:0.000}" : "off")}, {cd.Charges} of {cd.MaxCharges} charges{(cd.ReadyAgo is { } ago ? $", the charge came {Ms(ago)} before" : "")}")
-                    : "";
                 return string.Create(c,
-                    $"USE {info.Name} ({(info.Gcd ? "GCD" : "oGCD")}, type {u.Kind} id {u.Id}) seq {u.Sequence} | {press} | cast {u.CastTime:0.000}s | GCD recast {(u.GcdActive ? $"{u.GcdElapsed:0.000}/{u.GcdTotal:0.000}" : "off")}{own}{statuses}");
+                    $"USE {info.Name} ({(info.Gcd ? "GCD" : "oGCD")}, type {u.Kind} id {u.Id}) seq {u.Sequence} | {press} | cast {u.CastTime:0.000}s | GCD recast {(u.GcdActive ? $"{u.GcdElapsed:0.000}/{u.GcdTotal:0.000}" : "off")}{statuses}");
             case AnswerEvent a:
                 return string.Create(c,
                     $"ANSWER {Name(a.ActionType, a.ActionId)} seq {a.Sequence} | {SinceUse(a.Sequence, a.Time)} | lock {a.AnimationLock:0.000}s, the game's lock after it {a.LockAfter:0.000}s");

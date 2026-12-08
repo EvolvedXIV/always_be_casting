@@ -311,17 +311,8 @@ public sealed class GapRecord
     /// <summary>Seconds between the two GCDs.</summary>
     public double Between { get; set; }
 
-    /// <summary>
-    /// The least time the leading GCD needed: its recast, or its cast time plus caster tax; and after it, the time the
-    /// next GCD's own cooldown held it (<see cref="OwnCooldownWait"/>).
-    /// </summary>
+    /// <summary>The least time the leading GCD needed: its recast, or its cast time plus caster tax.</summary>
     public double Expected { get; set; }
-
-    /// <summary>
-    /// How long the next GCD's own cooldown (Ten's mudra charge) held it after the GCD was ready (seconds): part of
-    /// <see cref="Expected"/>, not delay. 0 in reports from before 0.1.3.2.
-    /// </summary>
-    public double OwnCooldownWait { get; set; }
 
     /// <summary>Time the player couldn't act after the GCD was ready, left out of the delay.</summary>
     public double Downtime { get; set; }

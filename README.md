@@ -54,9 +54,7 @@ without the plugin. The chat summary is only shown to you.
 ## How a late GCD is measured
 
 For two GCDs in a row, the **GCD delay** is the time between them, less the first one's recast (or its cast time
-plus the 0.1s caster tax, if longer). The GCD is **late** when the delay is over your role's margin. When the second
-GCD has a cooldown of its own as well (a Ninja's mudras, with their charges) and had no charge until after the GCD was
-ready, the wait for the charge isn't delay either.
+plus the 0.1s caster tax, if longer). The GCD is **late** when the delay is over your role's margin.
 
 When you can't act (downtime), nothing is measured. A gap that downtime interrupts ends there: if the GCD had been ready
 long enough to cast one more and none came, that time is its delay (idle before downtime), with only the GCD before it

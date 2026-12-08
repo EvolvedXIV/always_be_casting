@@ -983,35 +983,4 @@ public class GcdTrackerTests
         Assert.Equal(CancelCause.None, refused.CancelCause);
         Assert.False(refused.CancelledByFight);
     }
-
-    [Fact]
-    public void AGcdHeldByItsOwnChargeIsNotLate()
-    {
-        // The user's Ninja: Hyosho Ranryu (1.5 s), then Ten, whose mudra charge came back 113 ms after the GCD was
-        // ready; the queue used it 2 ms after.
-        var sim = new TrackerSim();
-        sim.Gcd(0, recast: 1.5, id: 16492);
-        sim.Use(1.615, 2259, true, 0.5, 0, ownReadyAt: 1.613);
-        sim.Gcd(2.13, recast: 0.5, id: 18806);
-
-        var gap = sim.Tracker.Gaps[0];
-        Assert.Equal(1.613, gap.Expected, 6);
-        Assert.Equal(0.113, gap.OwnCooldownWait, 6);
-        Assert.Equal(0.002, gap.Delay, 6);
-        Assert.Equal(0, sim.Tracker.Gaps[1].OwnCooldownWait);
-    }
-
-    [Fact]
-    public void AChargeBackBeforeTheGcdWasReadyChangesNothing()
-    {
-        var sim = new TrackerSim();
-        sim.Gcd(0);
-        sim.Use(2.6, 2259, true, 0.5, 0, ownReadyAt: 2.0);
-        sim.Gcd(3.2, recast: 0.5);
-
-        var gap = sim.Tracker.Gaps[0];
-        Assert.Equal(2.5, gap.Expected, 6);
-        Assert.Equal(0, gap.OwnCooldownWait);
-        Assert.Equal(0.1, gap.Delay, 6);
-    }
 }
