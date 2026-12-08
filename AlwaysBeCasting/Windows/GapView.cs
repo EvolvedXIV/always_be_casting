@@ -30,7 +30,7 @@ internal static class GapView
         new(GapFlags.OutOfRange, FontAwesomeIcon.RulerHorizontal, ImGuiColors.DalamudOrange, "Out of range",
             "The game refused an action, or cancelled a cast, for range or line of sight."),
         new(GapFlags.LagOnly, FontAwesomeIcon.Wifi, Widgets.LagColor, "Server lag",
-            "Late only because of lag: without its lag, the GCD would be within the margin."),
+            "Late only because of lag: without its lag, the GCD would be within the margin, and you acted in time."),
         new(GapFlags.CancelledCast, FontAwesomeIcon.Ban, ImGuiColors.DalamudRed, "Cancelled cast",
             "A cast was cancelled: by you (red), or by the fight (yellow)."),
         new(GapFlags.RefusedAction, FontAwesomeIcon.Undo, ImGuiColors.DalamudRed, "Refused action",
@@ -355,17 +355,20 @@ internal static class GapView
     /// over weaving, idle before or slow after downtime. Nothing when there's none.
     /// </summary>
     /// <param name="timerRestart">Also flag a GCD timer the server restarted (the debug window's option).</param>
-    public static void Flags(GapRecord gap, GameData data, double margin, bool sameLine = false, bool timerRestart = false)
+    /// <param name="stepMargin">The margin from the settings, for late only because of lag (the margin when null).</param>
+    public static void Flags(
+        GapRecord gap, GameData data, double margin, bool sameLine = false, bool timerRestart = false, double? stepMargin = null)
     {
         var first = !sameLine;
-        foreach (var flag in gap.InfoFlags(margin, timerRestart)) {
-            var (icon, color, tooltip) = Look(flag, gap, data, margin);
+        foreach (var flag in gap.InfoFlags(margin, timerRestart, stepMargin)) {
+            var (icon, color, tooltip) = Look(flag, gap, data, margin, stepMargin);
             Flag(ref first, icon, color, tooltip);
         }
     }
 
     /// <summary>How the Info column draws a flag: its icon, colour and tooltip.</summary>
-    private static (FontAwesomeIcon Icon, Vector4 Color, string Tooltip) Look(InfoFlag flag, GapRecord gap, GameData data, double margin)
+    private static (FontAwesomeIcon Icon, Vector4 Color, string Tooltip) Look(
+        InfoFlag flag, GapRecord gap, GameData data, double margin, double? stepMargin)
     {
         var delay = Widgets.Seconds(gap.Delay);
         switch (flag) {
@@ -383,7 +386,7 @@ internal static class GapView
                 return (Kind(GapFlags.RefusedAction).Icon, Kind(GapFlags.RefusedAction).Color,
                     "The server refused an action: it didn't happen, and the game took it back.");
             case InfoFlag.LagOnly:
-                return (Kind(GapFlags.LagOnly).Icon, Kind(GapFlags.LagOnly).Color, LagOnlyText(gap, margin));
+                return (Kind(GapFlags.LagOnly).Icon, Kind(GapFlags.LagOnly).Color, LagOnlyText(gap, margin, stepMargin));
             case InfoFlag.OverWeaving:
                 return (OverWeavingKind.Icon, OverWeavingKind.Color, OverWeavingText(gap));
             case InfoFlag.IdleBeforeDowntime:
@@ -410,17 +413,18 @@ internal static class GapView
     /// The whole GCD delay, lag included (the report's Total GCD Delay): white when late, blue when late only because of
     /// lag, grey when not late (a row listed for a flag). Hover for what it's made of.
     /// </summary>
-    public static void TotalDelay(GapRecord gap, double margin)
+    /// <param name="stepMargin">The margin from the settings, for late only because of lag (the margin when null).</param>
+    public static void TotalDelay(GapRecord gap, GameData data, double margin, double? stepMargin = null)
     {
         var text = Widgets.Seconds(gap.Delay);
         if (!gap.IsMiss(margin)) {
             ImGui.TextDisabled(text);
         }
         else {
-            Widgets.Text(text, gap.LateOnlyFromLag(margin) ? Widgets.LagColor : null);
+            Widgets.Text(text, gap.LateOnlyFromLag(margin, stepMargin) ? Widgets.LagColor : null);
         }
 
-        var tooltip = DelayText(gap, margin);
+        var tooltip = DelayText(gap, data, margin, stepMargin);
         if (tooltip.Length > 0) {
             Widgets.Tooltip(tooltip);
         }
@@ -430,7 +434,8 @@ internal static class GapView
     /// The player's part of the delay, the total less the lag (the report's Player GCD Delay): white under 5 times the
     /// margin, yellow from 5 to 10 times, red over (the user's thresholds); grey when the GCD isn't late.
     /// </summary>
-    public static void PlayerDelay(GapRecord gap, double margin)
+    /// <param name="stepMargin">The margin from the settings, for late only because of lag (the margin when null).</param>
+    public static void PlayerDelay(GapRecord gap, double margin, double? stepMargin = null)
     {
         var text = Widgets.Seconds(gap.PlayerDelay);
         if (!gap.IsMiss(margin)) {
@@ -440,11 +445,11 @@ internal static class GapView
             Widgets.Text(text, Widgets.SeverityColor(Severities.OfPlayerDelay(gap.PlayerDelay, margin)));
         }
 
-        Widgets.Tooltip(PlayerDelayText(gap, margin));
+        Widgets.Tooltip(PlayerDelayText(gap, margin, stepMargin));
     }
 
     /// <summary>The player's part of the delay: what it is, against the margin, and what it's made of.</summary>
-    public static string PlayerDelayText(GapRecord gap, double margin)
+    public static string PlayerDelayText(GapRecord gap, double margin, double? stepMargin = null)
     {
         var lines = new List<string>
         {
@@ -454,7 +459,9 @@ internal static class GapView
                 : $"Your part of the delay: all of its {Widgets.Seconds(gap.Delay)}, with no lag in it.",
             !gap.IsMiss(margin) ? $"The GCD isn't late: its total is within the {Widgets.Milliseconds(margin)} margin."
             : gap.PlayerDelay > margin + 1e-9 ? $"Over the {Widgets.Milliseconds(margin)} margin even without the lag."
-            : $"Within the {Widgets.Milliseconds(margin)} margin: the GCD is late only because of lag.",
+            : gap.LateOnlyFromLag(margin, stepMargin) ? $"Within the {Widgets.Milliseconds(margin)} margin: the GCD is late only because of lag."
+            : $"Within the {Widgets.Milliseconds(margin)} margin, but you could have acted sooner: not put down to lag (hover the " +
+                "Total GCD Delay).",
         };
 
         var (_, overWeaving, slow) = Parts(gap);
@@ -478,17 +485,27 @@ internal static class GapView
 
     /// <summary>
     /// Why the delay has its colour, and what it's made of: lag (actions waiting on the server), over weaving
-    /// (animation locks that don't fit even with no lag), and the rest, slow (the GCD or a weave came late).
+    /// (animation locks that don't fit even with no lag), and the rest, slow (the GCD or a weave came late). Then where
+    /// the player could have acted sooner (<see cref="GapRecord.SlowSteps"/>, at <paramref name="stepMargin"/>).
     /// </summary>
-    public static string DelayText(GapRecord gap, double margin)
+    public static string DelayText(GapRecord gap, GameData data, double margin, double? stepMargin = null)
     {
         var lines = new List<string>();
+        var steps = gap.IsMiss(margin) ? gap.SlowSteps(stepMargin ?? margin) : [];
         if (!gap.IsMiss(margin)) {
             lines.Add($"Within the {Widgets.Milliseconds(margin)} margin; listed for its " +
                 (gap.RangeFlags.Count > 0 ? "out-of-range flag." : "GCD timer restart (debug window option)."));
         }
-        else if (gap.LateOnlyFromLag(margin)) {
-            lines.Add(LagOnlyText(gap, margin));
+        else if (gap.LateOnlyFromLag(margin, stepMargin)) {
+            lines.Add(LagOnlyText(gap, margin, stepMargin));
+        }
+        else if (steps.Count > 0) {
+            lines.Add(gap.PlayerDelay <= margin + 1e-9
+                ? $"Not put down to lag: without its {Widgets.Seconds(gap.Lag)} of lag it would be " +
+                    $"{Widgets.Seconds(gap.PlayerDelay)} late, within the {Widgets.Milliseconds(margin)} margin, but you could " +
+                    "have acted sooner:"
+                : "You could have acted sooner:");
+            lines.AddRange(steps.Select(step => SlowStepText(gap, data, step, stepMargin ?? margin)));
         }
 
         var (lag, overWeaving, slow) = Parts(gap);
@@ -521,9 +538,45 @@ internal static class GapView
     }
 
     /// <summary>Why a GCD counts as late only because of lag.</summary>
-    public static string LagOnlyText(GapRecord gap, double margin) =>
+    public static string LagOnlyText(GapRecord gap, double margin, double? stepMargin = null) =>
         $"Late only because of lag: without its {Widgets.Seconds(gap.Lag)} of lag it would be " +
-        $"{Widgets.Seconds(gap.PlayerDelay)} late, within the {Widgets.Milliseconds(margin)} margin.";
+        $"{Widgets.Seconds(gap.PlayerDelay)} late, within the {Widgets.Milliseconds(margin)} margin, and you acted in time: " +
+        $"within {Widgets.Milliseconds(stepMargin ?? margin)} of when you could, or early enough for your weaves to fit " +
+        "before the GCD was ready.";
+
+    /// <summary>
+    /// A time the player could have acted sooner (<see cref="GapRecord.SlowSteps"/>), in words: what came, how long after
+    /// they could act, and why that was too late.
+    /// </summary>
+    public static string SlowStepText(GapRecord gap, GameData data, SlowStep step, double stepMargin)
+    {
+        var over = $"more than your {Widgets.Milliseconds(stepMargin)} margin";
+        if (step.Action < 0) {
+            return $"No GCD came in the {Widgets.Milliseconds(step.Wait)} you could use one before you couldn't act, {over}.";
+        }
+
+        var action = gap.Actions[step.Action];
+        var name = data.Action(action.Kind, action.Id).Name;
+        if (step.ActionCount == 0) {
+            return $"{name} came {Widgets.Milliseconds(step.Wait)} after you could use it, {over}.";
+        }
+
+        var lag = Widgets.Milliseconds(gap.AverageLag?.Average ?? 0);
+        var end = $"would end {Widgets.Milliseconds(step.PastReady)} after the GCD was ready, {over}.";
+        var came = $"{name} came {Widgets.Milliseconds(step.Wait)} after you could act:";
+        if (step.ActionCount > 1) {
+            var after = step.ActionCount == 2 ? "the action" : $"the {step.ActionCount - 1} actions";
+            return $"{came} it and {after} after it, each with its animation lock and the row's {lag} average lag, {end}";
+        }
+
+        if (action.Cancelled || action.RejectedAt is not null) {
+            return $"{came} with the time it took, it {end}";
+        }
+
+        var cast = action.CastTime > 0 ? $"{Widgets.Seconds(action.CastTime)} cast, " : "";
+        return $"{came} with its {cast}{Widgets.Milliseconds(action.LockOrDefault)} animation lock and the row's {lag} " +
+            $"average lag, it {end}";
+    }
 
     /// <summary>What didn't fit in an over-woven gap.</summary>
     public static string OverWeavingText(GapRecord gap)

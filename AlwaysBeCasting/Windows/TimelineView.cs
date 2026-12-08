@@ -21,7 +21,8 @@ internal static class TimelineView
     /// rectangle's sides (it is drawn in a table's first cell, across the whole row), and returns its height. The caller
     /// reserves the height.
     /// </summary>
-    public static float Draw(GapRecord gap, GameData data, double margin, Vector2 origin, float width)
+    /// <param name="stepMargin">The margin from the settings, for late only because of lag (the margin when null).</param>
+    public static float Draw(GapRecord gap, GameData data, double margin, Vector2 origin, float width, double? stepMargin = null)
     {
         var timeline = Timeline.Of(gap);
         var layout = TimelineLayout.Compute(timeline, gap, origin, width, Widgets.Scale, ImGui.GetTextLineHeight(),
@@ -42,7 +43,7 @@ internal static class TimelineView
             Shapes(drawList, layout, gap, data);
             var mouse = ImGui.GetMousePos();
             if (ImGui.IsWindowHovered() && mouse.X >= clipMin.X && mouse.X < clipMax.X && mouse.Y >= clipMin.Y && mouse.Y < clipMax.Y) {
-                Hover(drawList, layout, gap, data, margin, mouse);
+                Hover(drawList, layout, gap, data, margin, stepMargin ?? margin, mouse);
             }
         }
         finally {
@@ -166,7 +167,8 @@ internal static class TimelineView
         drawList.PopClipRect();
     }
 
-    private static void Hover(ImDrawListPtr drawList, TimelineLayout layout, GapRecord gap, GameData data, double margin, Vector2 mouse)
+    private static void Hover(
+        ImDrawListPtr drawList, TimelineLayout layout, GapRecord gap, GameData data, double margin, double stepMargin, Vector2 mouse)
     {
         var scale = layout.Scale;
         var timeline = layout.Timeline;
@@ -189,7 +191,7 @@ internal static class TimelineView
 
         if (layout.ReadyX is { } readyX && Math.Abs(mouse.X - readyX) <= 3 * scale
             && mouse.Y >= layout.BandTop - 2 * scale && mouse.Y <= layout.BandBottom + scale) {
-            Tooltip($"GCD ready at {Ms(timeline.Ready)}", ReadyText(gap, timeline, data, margin));
+            Tooltip($"GCD ready at {Ms(timeline.Ready)}", ReadyText(gap, timeline, data, margin, stepMargin));
             return;
         }
 
@@ -209,7 +211,7 @@ internal static class TimelineView
                     var outline = new Vector2(scale, scale);
                     drawList.AddRect(box.Min - outline, box.Max + outline, Color(TimelinePalette.Ready), 3 * scale,
                         ImDrawFlags.RoundCornersAll, 1.5f * scale);
-                    SegmentTooltip(timeline.Segments[box.Segment], timeline, gap, data);
+                    SegmentTooltip(timeline.Segments[box.Segment], timeline, gap, data, stepMargin);
                     return;
                 }
             }
@@ -217,11 +219,11 @@ internal static class TimelineView
 
         if (layout.DelayBand is { } band && mouse.X >= band.Min && mouse.X <= band.Max
             && mouse.Y >= layout.BandTop && mouse.Y <= layout.BandBottom) {
-            Tooltip($"GCD delay {Widgets.Seconds(gap.Delay)}", DelayText(gap, timeline, margin));
+            Tooltip($"GCD delay {Widgets.Seconds(gap.Delay)}", DelayText(gap, timeline, data, margin, stepMargin));
         }
     }
 
-    private static void SegmentTooltip(TimelineSegment segment, Timeline timeline, GapRecord gap, GameData data)
+    private static void SegmentTooltip(TimelineSegment segment, Timeline timeline, GapRecord gap, GameData data, double stepMargin)
     {
         var action = segment.Action >= 0 ? gap.Actions[segment.Action] : null;
         var name = action is null ? null : data.Action(action.Kind, action.Id).Name;
@@ -275,9 +277,11 @@ internal static class TimelineView
                     lines.Add(restart);
                 }
 
+                AddSlowStep(lines, segment, timeline, gap, data, stepMargin, afterReady: false);
                 break;
             case TimelineKind.Delay:
                 lines.Add("Free to act with the GCD ready, and no GCD.");
+                AddSlowStep(lines, segment, timeline, gap, data, stepMargin, afterReady: true);
                 break;
             case TimelineKind.NoTimeToCast:
                 lines.Add($"The GCD was ready, but its {Widgets.Seconds(gap.CastNeeded)} cast couldn't have finished before " +
@@ -295,6 +299,30 @@ internal static class TimelineView
         Tooltip($"{title}: {Ms(segment.Duration)}", string.Join("\n", lines));
     }
 
+    /// <summary>
+    /// For a stretch the player could act in: the time it made them slow, if it did (<see cref="GapRecord.SlowSteps"/>),
+    /// as the Total GCD Delay's tooltip says it. Before the trailing GCD or the downtime only the wait after the GCD was
+    /// ready counts (<paramref name="afterReady"/>).
+    /// </summary>
+    private static void AddSlowStep(System.Collections.Generic.List<string> lines, TimelineSegment segment, Timeline timeline,
+        GapRecord gap, GameData data, double stepMargin, bool afterReady)
+    {
+        // The action after the stretch; none at the end of a gap cut by downtime.
+        var next = -1;
+        foreach (var slot in timeline.Slots) {
+            if (slot.Start >= segment.End - 1e-6) {
+                next = slot.Action;
+                break;
+            }
+        }
+
+        foreach (var step in gap.SlowSteps(stepMargin)) {
+            if (step.Action == next && (afterReady || step.ActionCount > 0)) {
+                lines.Add(GapView.SlowStepText(gap, data, step, stepMargin));
+            }
+        }
+    }
+
     private static void AddAnswer(System.Collections.Generic.List<string> lines, ActionRecord action)
     {
         if (GapView.AnswerText(action) is { } answer) {
@@ -303,7 +331,7 @@ internal static class TimelineView
     }
 
     /// <summary>When the GCD was ready, and why then.</summary>
-    private static string ReadyText(GapRecord gap, Timeline timeline, GameData data, double margin)
+    private static string ReadyText(GapRecord gap, Timeline timeline, GameData data, double margin, double stepMargin)
     {
         string why;
         if (gap.AfterDowntime) {
@@ -326,18 +354,18 @@ internal static class TimelineView
             why = $"{Widgets.Seconds(gap.Expected)} after the start.";
         }
 
-        return timeline.HasDelay ? why + "\n" + DelayText(gap, timeline, margin) : why;
+        return timeline.HasDelay ? why + "\n" + DelayText(gap, timeline, data, margin, stepMargin) : why;
     }
 
     /// <summary>The delay's stretch and what it's made of (as the GCD Delay column's tooltip).</summary>
-    private static string DelayText(GapRecord gap, Timeline timeline, double margin)
+    private static string DelayText(GapRecord gap, Timeline timeline, GameData data, double margin, double stepMargin)
     {
         var until = gap.BeforeDowntime
             ? gap.CastNeeded >= 0.0005
                 ? $"From the GCD ready until {Widgets.Seconds(gap.CastNeeded)} before you couldn't act (time for its cast)."
                 : "From the GCD ready until you couldn't act."
             : "From the GCD ready until the next GCD.";
-        var parts = GapView.DelayText(gap, margin);
+        var parts = GapView.DelayText(gap, data, margin, stepMargin);
         return parts.Length > 0 ? until + "\n" + parts : until;
     }
 
