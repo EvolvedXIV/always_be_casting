@@ -314,7 +314,7 @@ internal static class GapView
     /// <param name="after">What the time counts from, if not the timeline's start.</param>
     public static string? RestartText(GapRecord gap, string? after = null)
     {
-        if (gap.RecastLag < 0.0005) {
+        if (!gap.TimerRestarted) {
             return null;
         }
 
@@ -327,7 +327,8 @@ internal static class GapView
     /// Icons for what else happened in the gap, on one line: out of range, a cancelled cast, late only because of lag,
     /// over weaving, idle before or slow after downtime. Nothing when there's none.
     /// </summary>
-    public static void Flags(GapRecord gap, GameData data, double margin, bool sameLine = false)
+    /// <param name="timerRestart">Also flag a GCD timer the server restarted (the debug window's option).</param>
+    public static void Flags(GapRecord gap, GameData data, double margin, bool sameLine = false, bool timerRestart = false)
     {
         var first = !sameLine;
         if (gap.RangeFlags.Count > 0) {
@@ -381,6 +382,11 @@ internal static class GapView
                     break;
             }
         }
+
+        if (timerRestart && RestartText(gap, "after the first GCD") is { } restart) {
+            Flag(ref first, FontAwesomeIcon.History, ImGuiColors.HealerGreen,
+                $"{restart}\nThat time is Waiting CD on the timeline, not delay. (Debug window option.)");
+        }
     }
 
     /// <summary>
@@ -411,7 +417,8 @@ internal static class GapView
     {
         var lines = new List<string>();
         if (!gap.IsMiss(margin)) {
-            lines.Add($"Within the {Widgets.Milliseconds(margin)} margin; listed for its out-of-range flag.");
+            lines.Add($"Within the {Widgets.Milliseconds(margin)} margin; listed for its " +
+                (gap.RangeFlags.Count > 0 ? "out-of-range flag." : "GCD timer restart (debug window option)."));
         }
         else if (gap.LateOnlyFromLag(margin)) {
             lines.Add(LagOnlyText(gap, margin));

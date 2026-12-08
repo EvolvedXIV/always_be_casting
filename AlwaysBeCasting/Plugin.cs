@@ -97,6 +97,17 @@ public sealed class Plugin : IDalamudPlugin
 
     internal FightRecorder Recorder { get; }
 
+#if TESTING
+    /// <summary>
+    /// The report lists the gaps whose GCD timer the server restarted and flags them in the Info column: the debug
+    /// window's option, for the session only.
+    /// </summary>
+    internal bool ShowTimerRestarts { get; set; }
+#else
+    /// <summary>Off in releases: only the debug window (testing builds) turns it on.</summary>
+    internal bool ShowTimerRestarts => false;
+#endif
+
     internal bool SettingsOpen => configWindow.IsOpen;
 
 #if TESTING

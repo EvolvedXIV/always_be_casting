@@ -492,7 +492,7 @@ internal sealed class ReportWindow : Window
         var settingsMarginMs = plugin.Configuration.Misses.MarginMs(report.Role);
         var marginMs = marginFilterMs ?? settingsMarginMs;
         var margin = marginMs / 1000.0;
-        var view = new GapFilter(margin, lagFilterMs, filter, hideLagOnly);
+        var view = new GapFilter(margin, lagFilterMs, filter, hideLagOnly, plugin.ShowTimerRestarts);
         var totals = view.Totals(report.Gaps);
         var lagOnlyCount = report.Gaps.Count(g => g.LateOnlyFromLag(margin));
 
@@ -705,7 +705,7 @@ internal sealed class ReportWindow : Window
             GapView.Lag(gap);
 
             ImGui.TableNextColumn();
-            GapView.Flags(gap, plugin.Data, margin);
+            GapView.Flags(gap, plugin.Data, margin, timerRestart: plugin.ShowTimerRestarts);
 
             ImGui.TableNextColumn();
             GapView.Total(gap);
