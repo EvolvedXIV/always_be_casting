@@ -22,7 +22,10 @@ internal sealed class LiveView
     /// <summary>When the duty ended (completed, or left), if it has; null again once another fight starts.</summary>
     public DateTime? DutyEndedUtc { get; init; }
 
-    /// <summary>The last finished fight's report, when it made one (it had a gap between GCDs).</summary>
+    /// <summary>
+    /// The last report made in this duty (or, outside one, since the last duty): the last finished fight that had a gap
+    /// between GCDs.
+    /// </summary>
     public string? ReportId { get; init; }
 
     public DateTime StartedUtc { get; init; }
@@ -324,7 +327,10 @@ internal sealed class FightRecorder : IDisposable
         report.DebugLog = fightLog?.Lines;
         fightLog = null;
 #endif
-        lastReportId = report.Gaps.Count > 0 ? report.Id : null;
+        // The overlay's Report button opens the last fight that made a report.
+        if (report.Gaps.Count > 0) {
+            lastReportId = report.Id;
+        }
         if (report.Gaps.Count > 0) {
             FightEnded?.Invoke(report);
         }
@@ -365,7 +371,7 @@ internal sealed class FightRecorder : IDisposable
                 target.ServerCancelledCast(cancelled.Time, cancelled.ActionId);
                 break;
 
-            case LogMessageEvent message when GameData.RangeMessageIds.Contains(message.MessageId):
+            case LogMessageEvent message when message.Counted:
                 target.RangeRefused(message.Time, message.MessageId);
                 break;
 
@@ -469,12 +475,20 @@ internal sealed class FightRecorder : IDisposable
         return castStopped || recastStopped;
     }
 
-    /// <summary>The log message hook (Dalamud's <c>IChatGui.LogMessage</c>): only the id is read.</summary>
+    /// <summary>
+    /// The log message hook (Dalamud's <c>IChatGui.LogMessage</c>): only the id is read. A range message is flagged when
+    /// it is about a press the game refused, or a cast cancelled for range (<see cref="RangeMessages.Counts"/>).
+    /// </summary>
     public void OnLogMessage(uint messageId)
     {
-        if (GameData.RangeMessageIds.Contains(messageId)) {
-            hooks.Events.Enqueue(new LogMessageEvent(clock.Elapsed.TotalSeconds, messageId));
+        if (!RangeMessages.All.Contains(messageId)) {
+            return;
         }
+
+        var press = hooks.PressBehindMessage();
+        var counted = RangeMessages.Counts(messageId, hooks.HasPressHook, press is not null);
+        hooks.Events.Enqueue(new LogMessageEvent(
+            clock.Elapsed.TotalSeconds, messageId, counted, press?.Type ?? 0, press?.Id ?? 0));
     }
 
     private void Publish(GameSnapshot snapshot)

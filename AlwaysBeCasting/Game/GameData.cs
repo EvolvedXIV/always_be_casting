@@ -19,10 +19,6 @@ internal sealed class GameData
     /// <summary>The GCD's cooldown group in the Action sheet (the ActionManager counts from 0: 57).</summary>
     private const byte GcdCooldownGroup = 58;
 
-    /// <summary>LogMessage rows for "Target not in line of sight", "Target is not in range", "Target out of range",
-    /// and "Target out of range. Your ... was canceled.".</summary>
-    public static readonly HashSet<uint> RangeMessageIds = [562, 565, 566, 597, 598, 543, 544, 545];
-
     /// <summary>BNpcName rows of the training dummies: "striking dummy" and "timeworn striking dummy".</summary>
     public static readonly HashSet<uint> DummyNameIds = [541, 13078];
 

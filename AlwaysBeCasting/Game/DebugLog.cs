@@ -51,7 +51,9 @@ internal sealed class EventText(GameData data)
                 };
                 return string.Create(c, $"{what} by {Name(f.ActionType, f.ActionId)} (effect type {f.EffectType})");
             case LogMessageEvent m:
-                return $"MESSAGE {m.MessageId}: {data.Message(m.MessageId)}";
+                var about = m.PressId != 0 ? $" | the press of {Name(m.PressType, m.PressId)}" : "";
+                var verdict = m.Counted ? "flagged" : "no refused press with it: not flagged";
+                return $"MESSAGE {m.MessageId}: {data.Message(m.MessageId)}{about} | {verdict}";
             default:
                 return null;
         }
