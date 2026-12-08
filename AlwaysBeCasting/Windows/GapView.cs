@@ -358,76 +358,66 @@ internal static class GapView
     public static void Flags(GapRecord gap, GameData data, double margin, bool sameLine = false, bool timerRestart = false)
     {
         var first = !sameLine;
-        if (gap.RangeFlags.Count > 0) {
-            Flag(ref first, Kind(GapFlags.OutOfRange).Icon, Kind(GapFlags.OutOfRange).Color,
-                "Out of range: the game refused an action\n" + string.Join("\n",
-                    gap.RangeFlags.Select(f => $"{data.Message(f.MessageId)} ({Widgets.Clock(f.Time)}, +{Widgets.Seconds(f.Time - gap.Time)})")));
+        foreach (var flag in gap.InfoFlags(margin, timerRestart)) {
+            var (icon, color, tooltip) = Look(flag, gap, data, margin);
+            Flag(ref first, icon, color, tooltip);
         }
+    }
 
-        if (gap.HasCancelledCast) {
-            var causes = gap.Actions.Where(a => a.CancelledByFight).Select(a => CauseText(a.CancelCause)).Distinct().ToList();
-            if (gap.CastsCancelledOnlyByFight) {
-                Flag(ref first, FontAwesomeIcon.Ban, ImGuiColors.DalamudYellow,
+    /// <summary>How the Info column draws a flag: its icon, colour and tooltip.</summary>
+    private static (FontAwesomeIcon Icon, Vector4 Color, string Tooltip) Look(InfoFlag flag, GapRecord gap, GameData data, double margin)
+    {
+        var delay = Widgets.Seconds(gap.Delay);
+        switch (flag) {
+            case InfoFlag.OutOfRange:
+                return (Kind(GapFlags.OutOfRange).Icon, Kind(GapFlags.OutOfRange).Color,
+                    "Out of range: the game refused an action\n" + string.Join("\n", gap.RangeFlags.Select(f =>
+                        $"{data.Message(f.MessageId)} ({Widgets.Clock(f.Time)}, +{Widgets.Seconds(f.Time - gap.Time)})")));
+            case InfoFlag.CancelledByFight:
+                var causes = gap.Actions.Where(a => a.CancelledByFight).Select(a => CauseText(a.CancelCause)).Distinct();
+                return (FontAwesomeIcon.Ban, ImGuiColors.DalamudYellow,
                     $"A cast was cancelled by the fight ({string.Join(", ", causes)}), not by you: its time is in the delay.");
-            }
-            else {
-                Flag(ref first, FontAwesomeIcon.Ban, ImGuiColors.DalamudRed, "A cast was cancelled: its time is in the delay.");
-            }
-        }
-
-        if (gap.HasRefusedAction) {
-            Flag(ref first, Kind(GapFlags.RefusedAction).Icon, Kind(GapFlags.RefusedAction).Color,
-                "The server refused an action: it didn't happen, and the game took it back.");
-        }
-
-        if (gap.LateOnlyFromLag(margin)) {
-            Flag(ref first, Kind(GapFlags.LagOnly).Icon, Kind(GapFlags.LagOnly).Color, LagOnlyText(gap, margin));
-        }
-
-        if (gap.IsOverWoven) {
-            Flag(ref first, OverWeavingKind.Icon, OverWeavingKind.Color, OverWeavingText(gap));
-        }
-
-        if (gap.IsMiss(margin)) {
-            var delay = Widgets.Seconds(gap.Delay);
-            switch (gap.AfterDowntime, gap.BeforeDowntime) {
-                case (false, true):
-                    Flag(ref first, FontAwesomeIcon.HourglassEnd, Widgets.IdleColor, gap.CastNeeded >= 0.005
-                        ? $"Idle before downtime: the GCD was ready {Widgets.Seconds(gap.Delay + gap.CastNeeded)} before you " +
-                            $"couldn't act ({CouldNotAct}). Less the {Widgets.Seconds(gap.CastNeeded)} cast it needed to finish, " +
-                            $"that's {delay} in which a GCD could still have gone off, and none did."
-                        : $"Idle before downtime: the GCD was ready {delay} before you couldn't act ({CouldNotAct}), and none came.");
-                    break;
-                case (true, false):
-                    Flag(ref first, FontAwesomeIcon.HourglassStart, Widgets.IdleColor,
-                        $"Slow after downtime: the first GCD came {Widgets.Seconds(gap.Between)} after you could act again, " +
-                        $"{delay} more than the {Widgets.Seconds(gap.Expected)} it may take.");
-                    break;
-                case (true, true):
-                    Flag(ref first, FontAwesomeIcon.HourglassHalf, Widgets.IdleColor,
-                        $"Idle between downtimes: you could act for {Widgets.Seconds(gap.Between)}, and no GCD came.");
-                    break;
-            }
-        }
-
-        if (timerRestart && RestartText(gap, "after the first GCD") is { } restart) {
-            Flag(ref first, Kind(GapFlags.TimerRestart).Icon, Kind(GapFlags.TimerRestart).Color,
-                $"{restart}\nThat time is Waiting CD on the timeline, not delay. (Debug window option.)");
+            case InfoFlag.Cancelled:
+                return (FontAwesomeIcon.Ban, ImGuiColors.DalamudRed, "A cast was cancelled: its time is in the delay.");
+            case InfoFlag.Refused:
+                return (Kind(GapFlags.RefusedAction).Icon, Kind(GapFlags.RefusedAction).Color,
+                    "The server refused an action: it didn't happen, and the game took it back.");
+            case InfoFlag.LagOnly:
+                return (Kind(GapFlags.LagOnly).Icon, Kind(GapFlags.LagOnly).Color, LagOnlyText(gap, margin));
+            case InfoFlag.OverWeaving:
+                return (OverWeavingKind.Icon, OverWeavingKind.Color, OverWeavingText(gap));
+            case InfoFlag.IdleBeforeDowntime:
+                return (FontAwesomeIcon.HourglassEnd, Widgets.IdleColor, gap.CastNeeded >= 0.005
+                    ? $"Idle before downtime: the GCD was ready {Widgets.Seconds(gap.Delay + gap.CastNeeded)} before you " +
+                        $"couldn't act ({CouldNotAct}). Less the {Widgets.Seconds(gap.CastNeeded)} cast it needed to finish, " +
+                        $"that's {delay} in which a GCD could still have gone off, and none did."
+                    : $"Idle before downtime: the GCD was ready {delay} before you couldn't act ({CouldNotAct}), and none came.");
+            case InfoFlag.SlowAfterDowntime:
+                return (FontAwesomeIcon.HourglassStart, Widgets.IdleColor,
+                    $"Slow after downtime: the first GCD came {Widgets.Seconds(gap.Between)} after you could act again, " +
+                    $"{delay} more than the {Widgets.Seconds(gap.Expected)} it may take.");
+            case InfoFlag.IdleBetweenDowntimes:
+                return (FontAwesomeIcon.HourglassHalf, Widgets.IdleColor,
+                    $"Idle between downtimes: you could act for {Widgets.Seconds(gap.Between)}, and no GCD came.");
+            default:
+                return (Kind(GapFlags.TimerRestart).Icon, Kind(GapFlags.TimerRestart).Color,
+                    $"{RestartText(gap, "after the first GCD")}\nThat time is Waiting CD on the timeline, not delay. " +
+                    "(Debug window option.)");
         }
     }
 
     /// <summary>
-    /// The whole GCD delay, lag included (the report's Total GCD Delay): plain when late, grey when not (a row listed
-    /// for a flag). Hover for what it's made of.
+    /// The whole GCD delay, lag included (the report's Total GCD Delay): white when late, blue when late only because of
+    /// lag, grey when not late (a row listed for a flag). Hover for what it's made of.
     /// </summary>
     public static void TotalDelay(GapRecord gap, double margin)
     {
         var text = Widgets.Seconds(gap.Delay);
-        if (gap.IsMiss(margin)) {
-            ImGui.TextUnformatted(text);
+        if (!gap.IsMiss(margin)) {
+            ImGui.TextDisabled(text);
         }
         else {
-            ImGui.TextDisabled(text);
+            Widgets.Text(text, gap.LateOnlyFromLag(margin) ? Widgets.LagColor : null);
         }
 
         var tooltip = DelayText(gap, margin);
@@ -437,8 +427,8 @@ internal static class GapView
     }
 
     /// <summary>
-    /// The player's part of the delay, the total less the lag (the report's Player GCD Delay): orange when it alone is
-    /// over the margin, plain when the GCD is late only because of lag, grey when it isn't late.
+    /// The player's part of the delay, the total less the lag (the report's Player GCD Delay): white under 5 times the
+    /// margin, yellow from 5 to 10 times, red over (the user's thresholds); grey when the GCD isn't late.
     /// </summary>
     public static void PlayerDelay(GapRecord gap, double margin)
     {
@@ -446,11 +436,8 @@ internal static class GapView
         if (!gap.IsMiss(margin)) {
             ImGui.TextDisabled(text);
         }
-        else if (gap.PlayerDelay > margin + 1e-9) {
-            ImGui.TextColored(Widgets.LateColor, text);
-        }
         else {
-            ImGui.TextUnformatted(text);
+            Widgets.Text(text, Widgets.SeverityColor(Severities.OfPlayerDelay(gap.PlayerDelay, margin)));
         }
 
         Widgets.Tooltip(PlayerDelayText(gap, margin));
@@ -473,6 +460,17 @@ internal static class GapView
         var (_, overWeaving, slow) = Parts(gap);
         if (overWeaving >= 0.005) {
             lines.Add($"Of it: {Widgets.Seconds(overWeaving)} over weaving, {Widgets.Seconds(slow)} slow.");
+        }
+
+        if (gap.IsMiss(margin)) {
+            switch (Severities.OfPlayerDelay(gap.PlayerDelay, margin)) {
+                case Severity.Warning:
+                    lines.Add($"Yellow: from 5 to 10 times the {Widgets.Milliseconds(margin)} margin.");
+                    break;
+                case Severity.Bad:
+                    lines.Add($"Red: over 10 times the {Widgets.Milliseconds(margin)} margin.");
+                    break;
+            }
         }
 
         return string.Join("\n", lines);
@@ -541,13 +539,19 @@ internal static class GapView
     /// <summary>The part of the delay that lag explains.</summary>
     public static void Lag(GapRecord gap)
     {
+        var average = gap.AverageLag;
+        var server = average is { } a
+            ? $"The server's lag: {Widgets.Milliseconds(a.Average)} on average over the {a.Count} action" +
+                $"{(a.Count == 1 ? "" : "s")} up to the GCD ready (white under 50 ms, yellow from 50 to 150 ms, red over)."
+            : "No lag was measured for the actions up to the GCD ready.";
         if (gap.Lag < 0.005) {
             ImGui.TextDisabled("-");
+            Widgets.Tooltip("No lag in the delay.\n" + server);
             return;
         }
 
-        ImGui.TextColored(Widgets.LagColor, Widgets.Seconds(gap.Lag));
-        Widgets.Tooltip("The part of the delay your actions spent waiting on the server's answers.");
+        Widgets.Text(Widgets.Seconds(gap.Lag), average is { } lag ? Widgets.SeverityColor(Severities.OfLag(lag.Average)) : null);
+        Widgets.Tooltip("The part of the delay your actions spent waiting on the server's answers.\n" + server);
     }
 
     private static void Flag(ref bool first, FontAwesomeIcon icon, Vector4 color, string tooltip)

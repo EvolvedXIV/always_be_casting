@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Numerics;
+using AlwaysBeCasting.Analysis;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Colors;
@@ -23,6 +24,25 @@ internal static class Widgets
 
     /// <summary>Idle before downtime, or slow after it.</summary>
     public static readonly Vector4 IdleColor = ImGuiColors.DalamudViolet;
+
+    /// <summary>The report's colour for a number this bad: none (white) when normal, yellow, red.</summary>
+    public static Vector4? SeverityColor(Severity severity) => severity switch
+    {
+        Severity.Warning => ImGuiColors.DalamudYellow,
+        Severity.Bad => ImGuiColors.DalamudRed,
+        _ => null,
+    };
+
+    /// <summary>Text in a colour, or the usual one.</summary>
+    public static void Text(string text, Vector4? color)
+    {
+        if (color is { } c) {
+            ImGui.TextColored(c, text);
+        }
+        else {
+            ImGui.TextUnformatted(text);
+        }
+    }
 
     public static float Scale => ImGui.GetIO().FontGlobalScale;
 

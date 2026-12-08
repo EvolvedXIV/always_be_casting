@@ -61,6 +61,101 @@ public enum GapFlags
     TimerRestart = 1 << 5,
 }
 
+/// <summary>One icon of the report's Info column, in the order the column draws them (and sorts by them). Not saved.</summary>
+public enum InfoFlag
+{
+    OutOfRange,
+
+    /// <summary>Every cast cancelled in the gap was the fight's (a yellow X).</summary>
+    CancelledByFight,
+
+    /// <summary>A cast the player cancelled (a red X).</summary>
+    Cancelled,
+
+    Refused,
+
+    LagOnly,
+
+    OverWeaving,
+
+    IdleBeforeDowntime,
+
+    SlowAfterDowntime,
+
+    IdleBetweenDowntimes,
+
+    /// <summary>Only with the debug window's option.</summary>
+    TimerRestart,
+}
+
+/// <summary>
+/// Orders the report's rows by a column of icons (Info, Buffs; the user: the same flags together, in any order).
+/// </summary>
+public static class RowGroups
+{
+    /// <summary>
+    /// The rows with a key, in its order (element by element, a key that starts a longer one first), each group in
+    /// fight order; then the rows with none, in fight order. Descending reverses only the groups.
+    /// </summary>
+    public static List<GapRecord> Order<T>(
+        IEnumerable<GapRecord> rows, Func<GapRecord, IReadOnlyList<T>> key, IComparer<T> items, bool descending)
+    {
+        var keyed = rows.Select(g => (Gap: g, Key: key(g))).ToList();
+        var comparer = new ListComparer<T>(items);
+        var grouped = keyed.Where(r => r.Key.Count > 0);
+        var ordered = descending ? grouped.OrderByDescending(r => r.Key, comparer) : grouped.OrderBy(r => r.Key, comparer);
+        return
+        [
+            .. ordered.ThenBy(r => r.Gap.Time).Select(r => r.Gap),
+            .. keyed.Where(r => r.Key.Count == 0).Select(r => r.Gap).OrderBy(g => g.Time),
+        ];
+    }
+
+    private sealed class ListComparer<T>(IComparer<T> items) : IComparer<IReadOnlyList<T>>
+    {
+        public int Compare(IReadOnlyList<T>? a, IReadOnlyList<T>? b)
+        {
+            if (a is null || b is null) {
+                return (a is null ? 0 : 1) - (b is null ? 0 : 1);
+            }
+
+            for (var i = 0; i < Math.Min(a.Count, b.Count); i++) {
+                var order = items.Compare(a[i], b[i]);
+                if (order != 0) {
+                    return order;
+                }
+            }
+
+            return a.Count.CompareTo(b.Count);
+        }
+    }
+}
+
+/// <summary>How bad a number is, for the report's colours: white, yellow, red.</summary>
+public enum Severity
+{
+    Normal,
+    Warning,
+    Bad,
+}
+
+/// <summary>The user's thresholds for the report's colours.</summary>
+public static class Severities
+{
+    /// <summary>
+    /// The server's lag, from the average lag of a gap's actions (<see cref="GapRecord.AverageLag"/>): under 50 ms normal,
+    /// 50 to 150 ms a warning, over 150 ms bad. Not related to the margin.
+    /// </summary>
+    public static Severity OfLag(double averageLag) =>
+        averageLag < 0.050 ? Severity.Normal : averageLag <= 0.150 ? Severity.Warning : Severity.Bad;
+
+    /// <summary>The player's part of a delay against the margin: under 5 times normal, 5 to 10 times a warning, over bad.</summary>
+    public static Severity OfPlayerDelay(double playerDelay, double margin) =>
+        playerDelay <= 1e-9 || playerDelay < 5 * margin ? Severity.Normal
+        : playerDelay <= 10 * margin ? Severity.Warning
+        : Severity.Bad;
+}
+
 /// <summary>The player's role, which picks the margin a late GCD must exceed to count. Saved by number.</summary>
 public enum Role : byte
 {
@@ -514,6 +609,32 @@ public sealed class GapRecord
     [JsonIgnore]
     public double PlayerDelay => Math.Max(0, Delay - Lag);
 
+    /// <summary>
+    /// The server's lag around the gap: the average lag (<see cref="ActionRecord.LagEffect"/>, the timeline's Lag after
+    /// each action) of the actions used before the GCD was ready, the leading GCD and its weaves (not cancelled or
+    /// refused ones, nor the trailing GCD), and how many there were. Null when none has a lag measured.
+    /// </summary>
+    [JsonIgnore]
+    public (double Average, int Count)? AverageLag
+    {
+        get {
+            var ready = Time + Expected;
+            var sum = 0.0;
+            var count = 0;
+            for (var i = 0; i < Middle.End; i++) {
+                var action = Actions[i];
+                if (action.Cancelled || action.Time >= ready - 1e-9 || action.LagEffect is not { } lag) {
+                    continue;
+                }
+
+                sum += lag;
+                count++;
+            }
+
+            return count == 0 ? null : (sum / count, count);
+        }
+    }
+
     /// <summary>A late GCD: its delay is over the margin.</summary>
     public bool IsMiss(double margin) => Delay > margin + 1e-9;
 
@@ -522,6 +643,59 @@ public sealed class GapRecord
 
     /// <summary>Whether the report lists this gap: a miss, or one with an out-of-range flag.</summary>
     public bool IsListed(double margin) => IsMiss(margin) || RangeFlags.Count > 0;
+
+    /// <summary>The icons of the report's Info column at <paramref name="margin"/>, in its order.</summary>
+    /// <param name="timerRestart">A GCD timer the server restarted is flagged too (the debug window's option).</param>
+    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false)
+    {
+        var flags = new List<InfoFlag>();
+        if (RangeFlags.Count > 0) {
+            flags.Add(InfoFlag.OutOfRange);
+        }
+
+        if (HasCancelledCast) {
+            flags.Add(CastsCancelledOnlyByFight ? InfoFlag.CancelledByFight : InfoFlag.Cancelled);
+        }
+
+        if (HasRefusedAction) {
+            flags.Add(InfoFlag.Refused);
+        }
+
+        if (LateOnlyFromLag(margin)) {
+            flags.Add(InfoFlag.LagOnly);
+        }
+
+        if (IsOverWoven) {
+            flags.Add(InfoFlag.OverWeaving);
+        }
+
+        if (IsMiss(margin)) {
+            switch (AfterDowntime, BeforeDowntime) {
+                case (false, true):
+                    flags.Add(InfoFlag.IdleBeforeDowntime);
+                    break;
+                case (true, false):
+                    flags.Add(InfoFlag.SlowAfterDowntime);
+                    break;
+                case (true, true):
+                    flags.Add(InfoFlag.IdleBetweenDowntimes);
+                    break;
+            }
+        }
+
+        if (timerRestart && TimerRestarted) {
+            flags.Add(InfoFlag.TimerRestart);
+        }
+
+        return flags;
+    }
+
+    /// <summary>
+    /// The statuses the report's Buffs column shows: each one that changed one of the gap's actions, once, in the order
+    /// they first come.
+    /// </summary>
+    [JsonIgnore]
+    public List<uint> BuffIds => Actions.SelectMany(a => a.Buffs ?? []).Distinct().ToList();
 
     /// <summary>The flags the report's Info column shows at <paramref name="margin"/> (over weaving aside).</summary>
     public GapFlags FlagsAt(double margin)
