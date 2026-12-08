@@ -20,9 +20,11 @@ namespace AlwaysBeCasting.Game;
 /// <param name="Buffs">The player's statuses then that can change a cast or recast (<see cref="TimingBuffs"/>).</param>
 /// <param name="PressedAt">When the player pressed the button that used it, if seen.</param>
 /// <param name="Press">How that press went.</param>
+/// <param name="Own">The action's own cooldown besides the GCD's (Ten's mudra charges), as it was just before.</param>
 internal sealed record ActionUsedEvent(
     double Time, byte Kind, uint Id, ushort Sequence, bool GcdActive, float GcdElapsed, float GcdTotal, float CastTime,
-    uint CastActionId, float CastElapsed, float CastTotal, uint[] Buffs, double? PressedAt, PressKind Press)
+    uint CastActionId, float CastElapsed, float CastTotal, uint[] Buffs, double? PressedAt, PressKind Press,
+    OwnCooldown? Own = null)
     : GameEvent(Time);
 
 /// <summary>The server's answer to one of the player's actions: its result.</summary>
@@ -107,6 +109,7 @@ internal sealed unsafe class ActionHooks : IDisposable
     private bool loggedStatusError;
     private bool loggedPressError;
     private bool loggedServerError;
+    private bool loggedOwnCooldownError;
 
     /// <summary>The <c>UseAction</c> call in progress (a press, or the game using the queued action), if any.</summary>
     private UseCall? useCall;
@@ -376,10 +379,21 @@ internal sealed unsafe class ActionHooks : IDisposable
     private bool UseActionLocationDetour(
         ActionManager* manager, ActionType actionType, uint actionId, ulong targetId, Vector3* location, uint extraParam, byte a7)
     {
+        // Read before the original (only read): the use starts the cooldown again.
+        OwnCooldown? own = null;
+        try {
+            if (manager != null && actionType == ActionType.Action) {
+                own = ReadOwnCooldown(manager, actionId);
+            }
+        }
+        catch (Exception e) {
+            LogOnce(ref loggedOwnCooldownError, e, "Could not read an action's cooldown");
+        }
+
         var result = useActionLocationHook.Original(manager, actionType, actionId, targetId, location, extraParam, a7);
         try {
             if (result && manager != null) {
-                Record(manager, actionType, actionId);
+                Record(manager, actionType, actionId, own);
             }
         }
         catch (Exception e) {
@@ -392,7 +406,35 @@ internal sealed unsafe class ActionHooks : IDisposable
         return result;
     }
 
-    private void Record(ActionManager* manager, ActionType actionType, uint actionId)
+    /// <summary>
+    /// A GCD's own cooldown besides the GCD's (one of its two recast groups is the GCD's, the other isn't: Ten, Chi and
+    /// Jin's mudra charges), or null.
+    /// </summary>
+    private static OwnCooldown? ReadOwnCooldown(ActionManager* manager, uint actionId)
+    {
+        var main = manager->GetRecastGroup((int)ActionType.Action, actionId);
+        var additional = manager->GetAdditionalRecastGroup(ActionType.Action, actionId);
+        int group;
+        if (main == GcdRecastGroup && additional >= 0 && additional != GcdRecastGroup) {
+            group = additional;
+        }
+        else if (additional == GcdRecastGroup && main >= 0 && main != GcdRecastGroup) {
+            group = main;
+        }
+        else {
+            return null;
+        }
+
+        var detail = manager->GetRecastGroupDetail(group);
+        if (detail == null) {
+            return null;
+        }
+
+        var charges = Math.Max(1, (int)ActionManager.GetMaxCharges(actionId, 0));
+        return new OwnCooldown(group, detail->IsActive, detail->Elapsed, detail->Total, charges);
+    }
+
+    private void Record(ActionManager* manager, ActionType actionType, uint actionId, OwnCooldown? own)
     {
         var time = clock.Elapsed.TotalSeconds;
         var (pressedAt, press) = PressFor(actionType, actionId, time);
@@ -407,7 +449,7 @@ internal sealed unsafe class ActionHooks : IDisposable
 
         Events.Enqueue(new ActionUsedEvent(
             time, (byte)actionType, actionId, manager->LastUsedActionSequence, gcd.IsActive, gcd.Elapsed, gcd.Total,
-            startedCast ? castTotal : 0, castId, castElapsed, castTotal, TimingStatuses(), pressedAt, press));
+            startedCast ? castTotal : 0, castId, castElapsed, castTotal, TimingStatuses(), pressedAt, press, own));
     }
 
     /// <summary>

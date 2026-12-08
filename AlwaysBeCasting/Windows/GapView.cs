@@ -400,6 +400,11 @@ internal static class GapView
             lines.Add(LagOnlyText(gap, margin));
         }
 
+        if (gap.OwnCooldownWait >= 0.0005) {
+            lines.Add($"After the GCD was ready, the next GCD's own cooldown held it {Widgets.Milliseconds(gap.OwnCooldownWait)} " +
+                "more (no charge until then, as Ten's mudras): not counted as delay.");
+        }
+
         var (lag, overWeaving, slow) = Parts(gap);
         var parts = new List<string>();
         if (lag >= 0.005) {

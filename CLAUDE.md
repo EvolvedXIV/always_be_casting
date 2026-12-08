@@ -35,6 +35,11 @@ the game does.
   (animation lock left, downtime, dead), and keeps the gaps between GCDs (`GapRecord`):
   - delay = time between − the leading GCD's recast (or cast + 0.1 s caster tax), as XIVAnalysis's "GCD Delay"
     (`src/parser/core/modules/AlwaysBeCasting/`);
+  - a GCD with a cooldown of its own besides the GCD's (Ten, Chi, Jin: the mudra charges, group 4) may be held by it
+    after the GCD is ready; that wait is part of `Expected`, not delay (`GapRecord.OwnCooldownWait`, from 0.1.3.2).
+    The use hook reads that group just before the original (`OwnCooldown`, tested: when its only charge came back).
+    The user's Ninja log: Ten 115 ms after Hyosho Ranryu's GCD was ready, spammed; the queue took the press 477 ms
+    before Ten went off, so the charge held it, not the player. Testing builds log "GCD RECAST ENDED" each time;
   - downtime is never measured (the user's rule): it cuts the open gap (`BeforeDowntime`: no trailing GCD; its delay
     is the time the GCD had been ready, or 0, then not recorded), and when it ends a gap starts with no leading GCD
     (`AfterDowntime`), whose GCD may come `ReturnGrace` (0.5 s) after, or when the recast ends if later. Downtime seen

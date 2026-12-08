@@ -196,6 +196,9 @@ internal sealed class FightRecorder : IDisposable
                 Note(now, "CAST STOPPED (the cast or the GCD recast stopped early)");
                 tracker.CastCancelled(now);
             }
+            else if (previous.GcdActive && !snapshot.GcdActive) {
+                Note(now, $"GCD RECAST ENDED ({previous.GcdTotal:0.000}s)");
+            }
 
             tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead, DowntimeSince(previous, snapshot));
             NoteGaps(tracker, now);
@@ -347,7 +350,7 @@ internal sealed class FightRecorder : IDisposable
 
                 var record = target.ActionUsed(
                     used.Time, used.Kind, used.Id, info.Gcd, used.Sequence, info.Gcd ? used.GcdTotal : 0, used.CastTime,
-                    used.PressedAt, used.Press);
+                    used.PressedAt, used.Press, used.Own?.ReadyAgo is { } ago ? used.Time - ago : null);
                 record.LimitBreak = info.LimitBreak;
                 if (info.Gcd && used.Buffs.Length > 0) {
                     record.Buffs = TimingBuffs.Of(info.BaseCast, used.CastTime, used.Buffs);
@@ -457,7 +460,9 @@ internal sealed class FightRecorder : IDisposable
     {
         var names = string.Join(", ", gap.Actions.Select(a => data.Action(a.Kind, a.Id).Name + (a.Cancelled ? " (cancelled)" : "")));
         return $"GAP from {Windows.Widgets.ClockMs(gap.Time)}: {Windows.Widgets.Seconds(gap.Between)} between, " +
-            $"GCD ready after {Windows.Widgets.Seconds(gap.Expected)}, delay {Windows.Widgets.Milliseconds(gap.Delay)}, " +
+            $"GCD ready after {Windows.Widgets.Seconds(gap.Expected)}" +
+            (gap.OwnCooldownWait > 0 ? $" ({Windows.Widgets.Milliseconds(gap.OwnCooldownWait)} of it the next GCD's own cooldown)" : "") +
+            $", delay {Windows.Widgets.Milliseconds(gap.Delay)}, " +
             $"lag {Windows.Widgets.Milliseconds(gap.Lag)}, clipping {Windows.Widgets.Milliseconds(gap.Clipping)}, " +
             $"{Categories.Name(gap.Category)}{(gap.BeforeDowntime ? ", before downtime" : "")}{(gap.AfterDowntime ? ", after downtime" : "")} | {names}";
     }

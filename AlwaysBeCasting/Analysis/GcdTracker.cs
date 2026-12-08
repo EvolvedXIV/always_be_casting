@@ -125,9 +125,13 @@ public sealed class GcdTracker
     /// <param name="castTime">The cast time, 0 for an instant action.</param>
     /// <param name="pressedAt">When the player pressed the button that used it, if seen.</param>
     /// <param name="press">How that press went.</param>
+    /// <param name="ownReadyAt">
+    /// For a GCD with a cooldown of its own besides the GCD's (Ten's mudra charges): when that cooldown let it go, if it
+    /// held it (<see cref="OwnCooldown.ReadyAgo"/>). Time it held the GCD after the GCD was ready isn't delay.
+    /// </param>
     public ActionRecord ActionUsed(
         double time, byte kind, uint id, bool gcd, ushort sequence, double recast, double castTime,
-        double? pressedAt = null, PressKind press = PressKind.None)
+        double? pressedAt = null, PressKind press = PressKind.None, double? ownReadyAt = null)
     {
         // Events come between frames; never before the last one.
         if (hasFrame && time < prevTime) {
@@ -183,7 +187,7 @@ public sealed class GcdTracker
         lastGcdCast = record.CastTime;
 
         if (open is not null) {
-            var gap = Close(open, record, time);
+            var gap = Close(open, record, time, ownReadyAt);
             gaps.Add(gap);
             open.Closed = gap;
         }
@@ -613,14 +617,21 @@ public sealed class GcdTracker
         Version++;
     }
 
-    private GapRecord Close(Chain chain, ActionRecord trailing, double time) => Build(chain, trailing, time);
+    private GapRecord Close(Chain chain, ActionRecord trailing, double time, double? ownReadyAt) =>
+        Build(chain, trailing, time, heldUntil: ownReadyAt);
 
     /// <summary>The gap from the chain's start to <paramref name="end"/>: the trailing GCD, or downtime if none.</summary>
     /// <param name="castNeeded">At downtime: the cast a GCD needed to finish before it.</param>
-    private GapRecord Build(Chain chain, ActionRecord? trailing, double end, double castNeeded = 0)
+    /// <param name="heldUntil">When the trailing GCD's own cooldown let it go, if it held it.</param>
+    private GapRecord Build(Chain chain, ActionRecord? trailing, double end, double castNeeded = 0, double? heldUntil = null)
     {
         var between = Math.Max(0, end - chain.LeadingTime);
-        var expected = chain.Available - chain.LeadingTime;
+
+        // The next GCD could go when the GCD was ready, or later if its own cooldown (a charge) held it.
+        var held = trailing is not null && heldUntil is { } until && until > chain.Available
+            ? Math.Min(until, end) - chain.Available
+            : 0;
+        var expected = chain.Available - chain.LeadingTime + held;
         castNeeded = trailing is null ? castNeeded : 0;
         var delay = Math.Max(0, between - expected - chain.Downtime - castNeeded);
         var actions = new List<ActionRecord>(chain.Between.Count + 2);
@@ -647,6 +658,7 @@ public sealed class GcdTracker
             BeforeDowntime = trailing is null,
             AfterDowntime = chain.AfterDowntime,
             CastNeeded = Math.Round(castNeeded, 3),
+            OwnCooldownWait = Math.Round(held, 3),
         };
     }
 
