@@ -36,6 +36,17 @@ internal sealed class DebugWindow : Window
             ImGui.SetClipboardText(all.ToString());
         }
 
+        ImGui.SameLine();
+        var trace = plugin.Recorder.Trace;
+        if (ImGui.Checkbox("Trace every frame", ref trace)) {
+            plugin.Recorder.Trace = trace;
+        }
+
+        Widgets.HelpMarker(
+            "A line per frame with the game's GCD recast (and when it started by it), and every message the server sends " +
+            "about you: here, and in the fight's Debug log during a fight. For checking timings; off again when the plugin " +
+            "reloads.");
+
         ImGui.TextUnformatted(text);
         ImGui.Separator();
         ImGui.TextDisabled("Newest first. Times are seconds on the plugin's clock.");

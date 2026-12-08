@@ -154,7 +154,10 @@ the game does.
   shows the last 300 (`DebugLog`), and each fight keeps all of its own (`FightLog`, times from the fight's start),
   saved in its report (`FightReport.DebugLog`; null in releases). The report's "Debug log" button opens them in
   `ReportLogWindow` (a filter, copy to clipboard; the live fight's so far). The user found the old window's raw ids
-  of no use.
+  of no use. The debug window's "Trace every frame" (session only, `FightRecorder.Trace`) adds a line per frame with
+  the game's GCD recast and the start it implies, and every ActorControl message for the player (`ServerMessageEvent`;
+  0x11 named as xivres' Cooldown): how to check a timing for sure rather than infer it (the user asked for proof of
+  Hyosho Ranryu's recast).
 - **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings, and
   `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report list, the user's design: a run per
   entry on two lines (the duty's name; then date, jobs and time lost, drawn on the draw list over a `Selectable`), a

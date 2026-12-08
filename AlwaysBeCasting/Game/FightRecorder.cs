@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using AlwaysBeCasting.Analysis;
 using Dalamud.Game.DutyState;
@@ -138,6 +139,16 @@ internal sealed class FightRecorder : IDisposable
     /// <summary>The last events, for the debug window.</summary>
     public DebugLog Log { get; } = new();
 
+    /// <summary>
+    /// The debug window's trace (session only): during a fight, a line per frame with the game's GCD recast, and every
+    /// ActorControl message for the player, to check timings (the user wanted proof of Hyosho Ranryu's recast).
+    /// </summary>
+    public bool Trace
+    {
+        get => hooks.TraceServer;
+        set => hooks.TraceServer = value;
+    }
+
     /// <summary>The fight in progress's log, for its report's Debug log button (it keeps its lines after the fight).</summary>
     public FightLog? FightLog => fightLog;
 #endif
@@ -185,6 +196,8 @@ internal sealed class FightRecorder : IDisposable
         if (snapshot.Downtime != previous.Downtime) {
             Note(now, $"DOWNTIME {snapshot.Downtime}");
         }
+
+        TraceFrame(snapshot, tracker?.Origin, now);
 
         if (tracker is not null) {
             // A stun (sleep...) starting: a cast it cancels wasn't the player's doing.
@@ -422,6 +435,26 @@ internal sealed class FightRecorder : IDisposable
 #if TESTING
         Log.Add(time, text);
         fightLog?.Add(time, text);
+#endif
+    }
+
+    /// <summary>
+    /// The debug window's trace: the game's GCD recast this frame, when it started by it (the frame's time less its
+    /// elapsed time, on the fight's clock, or the plugin's outside a fight), and the animation lock (testing builds only).
+    /// </summary>
+    [Conditional("TESTING")]
+    private void TraceFrame(GameSnapshot snapshot, double? origin, double time)
+    {
+#if TESTING
+        if (!Trace || !(snapshot.GcdActive || previous.GcdActive)) {
+            return;
+        }
+
+        var recast = snapshot.GcdActive
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"{snapshot.GcdElapsed:0.000}/{snapshot.GcdTotal:0.000} ({data.Action(GameData.KindAction, snapshot.GcdActionId).Name}), started {(origin is { } o ? Windows.Widgets.ClockMs(time - snapshot.GcdElapsed - o) : (time - snapshot.GcdElapsed).ToString("0.000", CultureInfo.InvariantCulture))}")
+            : "ended";
+        Note(time, string.Create(CultureInfo.InvariantCulture, $"FRAME GCD recast {recast} | lock {snapshot.AnimationLock:0.000}"));
 #endif
     }
 

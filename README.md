@@ -117,4 +117,5 @@ The plugin is `AlwaysBeCasting/bin/x64/Release/AlwaysBeCasting/latest.zip`.
 Releases are made with the **Release** workflow (see the comment at the top of `.github/workflows/release.yml`).
 Testing builds (`-p:TestingBuild=true`, the workflow's *testing* channel) also have `/abc debug`, a window showing
 what the plugin reads from the game and every action, server answer and message it saw, and a **Debug log** button in
-each report with everything seen during that fight; releases leave both out.
+each report with everything seen during that fight; releases leave both out. The debug window's *Trace every frame*
+adds the game's GCD timer on every frame and every message the server sends about you, to check a timing.

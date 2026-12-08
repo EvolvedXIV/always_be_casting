@@ -50,6 +50,12 @@ internal sealed record CastCancelledByServerEvent(double Time, uint ActionId, ui
 /// <param name="EffectType">The effect: 32 knockback, 33 draw-in, 75 interrupt (<see cref="ActionHooks.ForcingEffects"/>).</param>
 internal sealed record ForcedEvent(double Time, byte ActionType, uint ActionId, byte EffectType) : GameEvent(Time);
 
+/// <summary>
+/// Any other ActorControl message for the player, while the debug window's trace is on (testing builds): what the
+/// server told the client, for checking timings.
+/// </summary>
+internal sealed record ServerMessageEvent(double Time, uint Category, uint[] Args) : GameEvent(Time);
+
 /// <summary>A range message from the LogMessage sheet that the game showed (<see cref="Analysis.RangeMessages"/>).</summary>
 /// <param name="Counted">It is flagged in the report: about a press the game refused, or a cast cancelled for range.</param>
 /// <param name="PressType">The press it came with (type and id), if any.</param>
@@ -79,6 +85,9 @@ internal sealed unsafe class ActionHooks : IDisposable
 
     /// <summary>ActorControl: the server cancelled a cast (args: 3 the action).</summary>
     public const uint CancelCast = 0x0F;
+
+    /// <summary>ActorControlSelf: a cooldown from the server (xivres: args 1 the group, 2 the action, 3 the time in 10 ms).</summary>
+    public const uint ServerCooldown = 0x11;
 
     /// <summary>
     /// Action effects on the player that force them, from DeathRecap's ActionEffectType: 32 knockback, 75 interrupt;
@@ -119,6 +128,15 @@ internal sealed unsafe class ActionHooks : IDisposable
 
     /// <summary>The last press the game didn't use, queue or start placing (<c>UseAction</c> returned false).</summary>
     private Press? refusedPress;
+
+    private volatile bool traceServer;
+
+    /// <summary>Every ActorControl message for the player goes to <see cref="Events"/> (the debug window's trace).</summary>
+    public bool TraceServer
+    {
+        get => traceServer;
+        set => traceServer = value;
+    }
 
     /// <summary>The plugin sees presses: its optional <c>UseAction</c> hook is on.</summary>
     public bool HasPressHook => useActionHook is not null;
@@ -345,7 +363,8 @@ internal sealed unsafe class ActionHooks : IDisposable
         uint arg8, ulong targetId, byte isRecorded)
     {
         actorControlHook!.Original(entityId, category, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, targetId, isRecorded);
-        if (category is not (ActionRejected or CancelCast)) {
+        var refusalOrCancel = category is ActionRejected or CancelCast;
+        if (!refusalOrCancel && !traceServer) {
             return;
         }
 
@@ -357,9 +376,12 @@ internal sealed unsafe class ActionHooks : IDisposable
 
             var time = clock.Elapsed.TotalSeconds;
             uint[] args = [arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8];
-            Events.Enqueue(category == ActionRejected
-                ? new RejectedEvent(time, arg3, (ushort)arg6, args)
-                : new CastCancelledByServerEvent(time, arg3, args));
+            Events.Enqueue(category switch
+            {
+                ActionRejected => new RejectedEvent(time, arg3, (ushort)arg6, args),
+                CancelCast => new CastCancelledByServerEvent(time, arg3, args),
+                _ => new ServerMessageEvent(time, category, args),
+            });
         }
         catch (Exception e) {
             LogOnce(ref loggedServerError, e, "Could not read a message from the server");
