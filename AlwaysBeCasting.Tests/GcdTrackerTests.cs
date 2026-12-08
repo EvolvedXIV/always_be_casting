@@ -36,7 +36,7 @@ public class GcdTrackerTests
         Assert.Equal(0.5, gap.Delay, 6);
         Assert.Equal(0, gap.Clipping, 6);
         Assert.Equal(0, gap.Lag, 6);
-        Assert.Equal(0.5, gap.DelayWithoutLag, 6);
+        Assert.Equal(0.5, gap.PlayerDelay, 6);
         Assert.True(gap.IsMiss(0.05));
         Assert.False(gap.LateOnlyFromLag(0.05));
         Assert.Equal(WeaveCategory.Pure, gap.Category);
@@ -76,7 +76,7 @@ public class GcdTrackerTests
         Assert.Equal(0.5, gap.Delay, 6);
         Assert.Equal(0.5, gap.Clipping, FrameTolerance);
         Assert.Equal(0.5, gap.Lag, FrameTolerance);
-        Assert.Equal(0, gap.DelayWithoutLag, FrameTolerance);
+        Assert.Equal(0, gap.PlayerDelay, FrameTolerance);
         Assert.True(gap.IsMiss(0.05));
         Assert.True(gap.LateOnlyFromLag(0.05));
     }
@@ -99,7 +99,7 @@ public class GcdTrackerTests
         Assert.Equal(1.25, gap.Delay, 6);
         Assert.Equal(1.25, gap.Clipping, FrameTolerance);
         Assert.Equal(0.75, gap.Lag, FrameTolerance);
-        Assert.Equal(0.5, gap.DelayWithoutLag, FrameTolerance);
+        Assert.Equal(0.5, gap.PlayerDelay, FrameTolerance);
         Assert.True(gap.IsMiss(0.05));
         Assert.False(gap.LateOnlyFromLag(0.05));
     }
@@ -124,7 +124,7 @@ public class GcdTrackerTests
         Assert.Equal(1.185, gap.Delay, 6);
         Assert.Equal(1.185, gap.Clipping, frame + 1e-6);
         Assert.Equal(0.685, gap.Lag, frame + 1e-6);
-        Assert.Equal(0.5, gap.DelayWithoutLag, frame + 1e-6);
+        Assert.Equal(0.5, gap.PlayerDelay, frame + 1e-6);
     }
 
     [Fact]
@@ -238,7 +238,7 @@ public class GcdTrackerTests
         Assert.Equal(0.85, gap.Delay, 6);
         Assert.Equal(0.75, gap.Clipping, FrameTolerance);
         Assert.Equal(0.15, gap.Lag, FrameTolerance);
-        Assert.Equal(0.70, gap.DelayWithoutLag, FrameTolerance);
+        Assert.Equal(0.70, gap.PlayerDelay, FrameTolerance);
         Assert.Equal(WeaveCategory.Single, gap.Category);
     }
 
@@ -255,7 +255,7 @@ public class GcdTrackerTests
         Assert.Equal(0.4, gap.Delay, 6);
         Assert.Equal(0.4, gap.Clipping, FrameTolerance);
         Assert.Equal(0.3, gap.Lag, FrameTolerance); // only the weave's 0.3 s, not the GCD's
-        Assert.Equal(0.1, gap.DelayWithoutLag, FrameTolerance);
+        Assert.Equal(0.1, gap.PlayerDelay, FrameTolerance);
     }
 
     [Fact]
@@ -660,7 +660,7 @@ public class GcdTrackerTests
 
         sim.Gcd(sim.FreeAt());
         var gap = Assert.Single(sim.Tracker.Gaps);
-        var lostBefore = gap.DelayWithoutLag;
+        var lostBefore = gap.PlayerDelay;
         var version = sim.Tracker.Version;
 
         sim.Advance(3.8);
@@ -672,7 +672,7 @@ public class GcdTrackerTests
         Assert.Equal(3.8, gap.Actions[0].AnsweredAt!.Value, 6);
         Assert.Equal(3.8, gap.Actions[0].Response!.Value, 6);
         Assert.Equal(0, gap.Actions[0].LagEffect!.Value, 6);
-        Assert.Equal(lostBefore, gap.DelayWithoutLag, 6);
+        Assert.Equal(lostBefore, gap.PlayerDelay, 6);
         sim.Tracker.Answered(3.9, 0); // sequence 0: never matched
     }
 

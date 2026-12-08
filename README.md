@@ -6,17 +6,20 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV th
 your GCDs in duties and against training dummies ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in the
-  fight, the GCD delay, the lag, flags for out of range, a cancelled cast, an action the server refused, late only
+  fight, the total GCD delay, your part of it (the player GCD delay: the total less the lag, in orange when it alone is
+  over your margin) and the lag, flags for out of range, a cancelled cast, an action the server refused, late only
   because of lag, over weaving, and idle before or slow after downtime, the total time between the two GCDs, the GCDs
   and the oGCDs woven between them (drawn small and raised), and the buffs that changed their cast or recast (Swiftcast,
   Lightspeed, Presence of Mind, Ley Lines...). Hover an action for how long the server took to answer it, then
   everything that happened to it, to the millisecond: when you pressed it (and how long it waited in the queue), when
   the game used it and sent it to the server, the server's reply, its cast and result, and when you could act again.
   A cancelled cast is crossed out: in red when you cancelled it, in yellow when the fight did, with a small stun icon
-  in the corner when a knockback, draw-in, interrupt or stun did it. The
-  header has your job, level and GCD recast. Summary per weave category, filter and sort. Try another margin, show only
-  gaps with some lag, or hide the GCDs late only because of lag, right in the report (− and + change the numbers by 50
-  ms) without touching the settings. **Click a row for its timeline**, opened under it: each action's icon over its
+  in the corner when a knockback, draw-in, interrupt or stun did it. The header has the duty, the fight, your job,
+  level and GCD recast, the date, and the time lost: in total, and yours (the lag left out). Open the **Summary** for a
+  table per weave category (total delay, your part, the lag, and how many) and the time you couldn't act or were out of
+  range; open the **Filters** to try another margin, show only rows with at least some player delay or lag (− and +
+  change them by 50 ms), or hide delay types and flags, without touching the settings. Click a column's header to sort
+  by it. **Click a row for its timeline**, opened under it: each action's icon over its
   stretch, then a bar with its cast, animation lock and lag in order, the wait for the GCD's cooldown, the moment the
   GCD was ready and the delay after it, with the times in milliseconds. Hover any part to see how long it took.
 - **Weave categories**: *Pure* (two GCDs with nothing between), *single*, *double* and *multi* (three or more) weaves,
@@ -25,8 +28,8 @@ your GCDs in duties and against training dummies ("always be casting").
   hardcast is over weaving.
 - **Your lag is measured**: how much longer than its animation lock the game held you after each action, waiting on the
   server's answer, frame by frame. A GCD that would be within your margin without its lag is marked as *late only
-  because of lag*. The overlay can leave those out of its counts and lag out of its times; the report always shows
-  everything.
+  because of lag*. The overlay can leave those out of its counts and lag out of its times; the report shows the
+  total delay, your part and the lag side by side.
 - **A live overlay** with your last late GCD and counters (time lost and how many) per weave category. Choose which
   counters show; move, lock, resize. Between fights in a duty it has a **Report** button to the last fight's report.
   When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last fight, with the same button.

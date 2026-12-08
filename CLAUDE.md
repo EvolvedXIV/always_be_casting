@@ -165,22 +165,32 @@ the game does.
   off in releases; the user wanted it only there) lists every gap with `GapRecord.TimerRestarted`, late or not
   (`GapFilter.ListTimerRestarts`, tested), with a green history icon in the Info column saying when it restarted.
 - **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings, and
-  `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report list, the user's design: a run per
-  entry on two lines (the duty's name; then date, jobs and time lost, drawn on the draw list over a `Selectable`), a
-  run with several fights opening to them (number, enemy, time lost) and to its overview (`DrawRun`: the fights' totals
-  added up, `CategoryTotals.Sum`, each at its role's margin, and a table of the fights). Save works on the whole run
-  ("Save duty"); Delete on a fight or a run. The report's table, in the user's order: Time |
-  GCD Delay | Lag | Info (flag icons only: out of range, cancelled cast, late only because of lag, over weaving, idle
-  before or slow after downtime) | Total (time between the GCDs) | Actions | Buffs (status icons of what changed the
-  row's GCDs: casts made instant or shorter, haste; the user's examples: Lightspeed, Swiftcast, Presence of Mind);
-  no column for the weave category (the user wants only over weaving flagged; the others are filters). An action's
-  tooltip (also on the timeline's icons) gives "Server answered in X ms" (`GapView.AnswerText`), then the action's
-  trace, each moment to the millisecond (`Widgets.ClockMs`). The Info column flags a refused action (undo icon). The
-  user dropped the Clipping column and doesn't want the time locked called clipping (the base lock is part of
-  weaving); the delay's tooltip splits it into lag, over weaving (`WeaveTime` − `Expected`) and slow. The header: job,
-  level, GCD recast (the most common). Its filters (`GapFilter`, tested): a margin and a lag minimum (−/+ in 50 ms
-  steps, for that look only, reset when it closes), weave categories, and hiding GCDs late only because of lag (they
-  then leave the summary too).
+  `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report list, the user's design: a run per entry
+  on two lines (the duty's name; then date, jobs and time lost, drawn on the draw list over a `Selectable`), a run with
+  several fights opening to them (number, enemy, time lost) and to its overview (`DrawRun`: the fights' totals added
+  up, `CategoryTotals.Sum`, each at its role's margin, and a table of the fights). Save works on the whole run ("Save
+  duty"); Delete on a fight or a run. The report's table, in the user's order: Time | Total GCD Delay (the whole delay,
+  plain when late) | Player GCD Delay (`GapRecord.PlayerDelay`, the delay less the lag: orange only when it alone is
+  over the margin; the user found a 0.58s delay in orange misleading when 0.31s of it was lag) | Lag (blue) | Info
+  (flag icons only: out of range, cancelled cast, late only because of lag, over weaving, idle before or slow after
+  downtime) | Total (time between the GCDs) | Actions | Buffs (status icons of what changed the row's GCDs: casts made
+  instant or shorter, haste; the user's examples: Lightspeed, Swiftcast, Presence of Mind); no column for the weave
+  category (the user wants only over weaving flagged; the others are filters). Every header has a tooltip, and a click
+  on Time, a delay, Lag or Total sorts by it (ImGui's sortable table; the order combo is gone). An action's tooltip
+  (also on the timeline's icons) gives "Server answered in X ms" (`GapView.AnswerText`), then the action's trace, each
+  moment to the millisecond (`Widgets.ClockMs`). The Info column flags a refused action (undo icon). The user dropped
+  the Clipping column and doesn't want the time locked called clipping (the base lock is part of weaving); the total's
+  tooltip splits it into lag, over weaving (`WeaveTime` − `Expected`) and slow. The header, the user's layout (0.1.3.5;
+  `ReportWindow.FlowLine` wraps each line's items in a narrow window): the duty, the fight, job and level, GCD recast,
+  then the buttons; the date and length; "Total time lost: X; Player time lost: Y; N late GCDs" with a grey (?) saying
+  the margin is the configured one (and where to set it). Then two collapsing boxes. Summary: a table of the weave
+  categories by Total delay, Player delay, Lag delay and Occurrences (`CategoryTotals`: `Time`, `PlayerTime`,
+  `LagTime`, `Count`, tested), and one of Unable to act (the downtime, "not accounted for") and Out of range (the
+  player's part of the late GCDs flagged so). Filters (`GapFilter`, tested): total GCD delay equal or above (the
+  margin, for that look only: the only filter that changes what counts as late and the time lost), player GCD delay and
+  lag equal or above (−/+ in 50 ms steps; the three reset when the window closes), the delay types, and the Info flags
+  (`GapFlags`, with their icons, `GapView.FlagKinds`; over weaving is a category) that hide rows. The duty overview has
+  the same header lines and Summary.
 - **The report's timeline** (the user's design: icons over brackets, the bar, times under it, hover for durations):
   each row is a `Selectable` across the columns (`SpanAllColumns | AllowItemOverlap`, drawn under the cells; the arrow
   and time are drawn on the draw list), and clicking it opens a row under it. ImGui tables can't span columns, so the
@@ -215,6 +225,8 @@ and from 0.1.2.0: answers before the cast bar ends (a forum claim; the likely re
 lock measured from frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the
 Buffs column, and every optional hook: the presses (queue, area targeting), the server's cast start message for the
 player, the args of the 0x2BC refusal and the 0x0F cancel (ActorControlSelf does go through `HandleActorControlPacket`,
-seen in 0.1.3.2's trace), the refused and cancelled actions in the report.
+seen in 0.1.3.2's trace), the refused and cancelled actions in the report; from 0.1.3.5: the report's new header (its
+lines wrapping in a narrow window), the Summary and Filters boxes, the flag toggles with their icons, and the sortable
+columns.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

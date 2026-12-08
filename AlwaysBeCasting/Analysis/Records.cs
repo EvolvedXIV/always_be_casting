@@ -33,6 +33,34 @@ public enum CategorySet
     All = Pure | Single | Double | Multi | OverWeaving,
 }
 
+/// <summary>
+/// What the report's Info column flags on a gap, which its filters can hide (over weaving is a category:
+/// <see cref="CategorySet.OverWeaving"/>). Not saved.
+/// </summary>
+[Flags]
+public enum GapFlags
+{
+    None = 0,
+
+    /// <summary>The game refused an action, or cancelled a cast, for range or line of sight.</summary>
+    OutOfRange = 1 << 0,
+
+    /// <summary>Late only because of lag (<see cref="GapRecord.LateOnlyFromLag"/>).</summary>
+    LagOnly = 1 << 1,
+
+    /// <summary>A cast was cancelled (by the player or by the fight).</summary>
+    CancelledCast = 1 << 2,
+
+    /// <summary>The server refused an action.</summary>
+    RefusedAction = 1 << 3,
+
+    /// <summary>Late at downtime: idle before it, slow after it, or idle between two.</summary>
+    Downtime = 1 << 4,
+
+    /// <summary>The server restarted the GCD timer (flagged only with the debug window's option).</summary>
+    TimerRestart = 1 << 5,
+}
+
 /// <summary>The player's role, which picks the margin a late GCD must exceed to count. Saved by number.</summary>
 public enum Role : byte
 {
@@ -479,18 +507,52 @@ public sealed class GapRecord
         }
     }
 
-    /// <summary>How late the GCD would have been with no lag.</summary>
+    /// <summary>
+    /// The player's part of the delay: the delay less the lag (the report's Player GCD Delay), how late the GCD would
+    /// have been with no lag.
+    /// </summary>
     [JsonIgnore]
-    public double DelayWithoutLag => Math.Max(0, Delay - Lag);
+    public double PlayerDelay => Math.Max(0, Delay - Lag);
 
     /// <summary>A late GCD: its delay is over the margin.</summary>
     public bool IsMiss(double margin) => Delay > margin + 1e-9;
 
     /// <summary>Late only because of lag: without its lag, the delay would be within the margin.</summary>
-    public bool LateOnlyFromLag(double margin) => IsMiss(margin) && DelayWithoutLag <= margin + 1e-9;
+    public bool LateOnlyFromLag(double margin) => IsMiss(margin) && PlayerDelay <= margin + 1e-9;
 
     /// <summary>Whether the report lists this gap: a miss, or one with an out-of-range flag.</summary>
     public bool IsListed(double margin) => IsMiss(margin) || RangeFlags.Count > 0;
+
+    /// <summary>The flags the report's Info column shows at <paramref name="margin"/> (over weaving aside).</summary>
+    public GapFlags FlagsAt(double margin)
+    {
+        var flags = GapFlags.None;
+        if (RangeFlags.Count > 0) {
+            flags |= GapFlags.OutOfRange;
+        }
+
+        if (LateOnlyFromLag(margin)) {
+            flags |= GapFlags.LagOnly;
+        }
+
+        if (HasCancelledCast) {
+            flags |= GapFlags.CancelledCast;
+        }
+
+        if (HasRefusedAction) {
+            flags |= GapFlags.RefusedAction;
+        }
+
+        if ((AfterDowntime || BeforeDowntime) && IsMiss(margin)) {
+            flags |= GapFlags.Downtime;
+        }
+
+        if (TimerRestarted) {
+            flags |= GapFlags.TimerRestart;
+        }
+
+        return flags;
+    }
 
     /// <summary>An oGCD that happened (not one the server refused), not a limit break.</summary>
     private static bool IsWeave(ActionRecord action) => !action.Gcd && !action.LimitBreak && !action.Cancelled;
@@ -504,25 +566,46 @@ public sealed class GapRecord
     }
 }
 
-/// <summary>Late GCDs per weave category: how many, and the time they lost.</summary>
+/// <summary>
+/// Late GCDs per weave category: how many, and the time they lost, with the player's part and the lag's (each late GCD's
+/// <see cref="GapRecord.PlayerDelay"/> and <see cref="GapRecord.Lag"/>: they add up to its delay).
+/// </summary>
 public sealed class CategoryTotals
 {
     private readonly int[] counts = new int[Categories.All.Length];
     private readonly double[] times = new double[Categories.All.Length];
+    private readonly double[] playerTimes = new double[Categories.All.Length];
+    private readonly double[] lagTimes = new double[Categories.All.Length];
 
     public int Count(WeaveCategory category) => counts[(int)category];
 
+    /// <summary>The time lost: the late GCDs' delays (as the options say).</summary>
     public double Time(WeaveCategory category) => times[(int)category];
+
+    /// <summary>The player's part of the time lost: the delays less the lag (every late GCD, whatever the options).</summary>
+    public double PlayerTime(WeaveCategory category) => playerTimes[(int)category];
+
+    /// <summary>The lag in the late GCDs (all of them, whatever the options).</summary>
+    public double LagTime(WeaveCategory category) => lagTimes[(int)category];
 
     public int TotalCount => counts.Sum();
 
     public double TotalTime => times.Sum();
+
+    /// <inheritdoc cref="PlayerTime"/>
+    public double TotalPlayerTime => playerTimes.Sum();
 
     /// <summary>Late GCDs that lag alone made late (counted whatever the options).</summary>
     public int LagOnlyCount { get; private set; }
 
     /// <summary>The lag in the late GCDs (all of them, whatever the options).</summary>
     public double Lag { get; private set; }
+
+    /// <summary>Late GCDs flagged out of range (whatever the options).</summary>
+    public int OutOfRangeCount { get; private set; }
+
+    /// <summary>The player's part of their time lost: their delays less the lag.</summary>
+    public double OutOfRangePlayerTime { get; private set; }
 
     /// <summary>Totals of the gaps that are late at <paramref name="margin"/>.</summary>
     /// <param name="skipLagOnlyCounts">A GCD late only because of lag isn't counted.</param>
@@ -540,15 +623,22 @@ public sealed class CategoryTotals
             var lagOnly = gap.LateOnlyFromLag(margin);
             var index = (int)gap.Category;
             totals.Lag += gap.Lag;
+            totals.lagTimes[index] += gap.Lag;
+            totals.playerTimes[index] += gap.PlayerDelay;
             if (lagOnly) {
                 totals.LagOnlyCount++;
+            }
+
+            if (gap.RangeFlags.Count > 0) {
+                totals.OutOfRangeCount++;
+                totals.OutOfRangePlayerTime += gap.PlayerDelay;
             }
 
             if (!(skipLagOnlyCounts && lagOnly)) {
                 totals.counts[index]++;
             }
 
-            totals.times[index] += !takeOutLag ? gap.Delay : lagOnly ? 0 : gap.DelayWithoutLag;
+            totals.times[index] += !takeOutLag ? gap.Delay : lagOnly ? 0 : gap.PlayerDelay;
         }
 
         return totals;
@@ -562,41 +652,64 @@ public sealed class CategoryTotals
             for (var i = 0; i < sum.counts.Length; i++) {
                 sum.counts[i] += part.counts[i];
                 sum.times[i] += part.times[i];
+                sum.playerTimes[i] += part.playerTimes[i];
+                sum.lagTimes[i] += part.lagTimes[i];
             }
 
             sum.Lag += part.Lag;
             sum.LagOnlyCount += part.LagOnlyCount;
+            sum.OutOfRangeCount += part.OutOfRangeCount;
+            sum.OutOfRangePlayerTime += part.OutOfRangePlayerTime;
         }
 
         return sum;
     }
 }
 
-/// <summary>Which gaps the report window counts and lists.</summary>
-/// <param name="Margin">A GCD later than this is late (seconds).</param>
-/// <param name="MinLagMs">Only rows with at least this much lag (rounded to the millisecond); 0 lists them all.</param>
-/// <param name="Shown">The weave categories listed.</param>
-/// <param name="HideLagOnly">GCDs late only because of lag don't count as late: not listed, not in the totals.</param>
+/// <summary>
+/// Which gaps the report window counts as late, and which of its rows it shows. Only the margin changes what counts
+/// (the time lost and the summary); the rest only hides rows.
+/// </summary>
+/// <param name="Margin">A GCD whose delay is over this is late (seconds).</param>
+/// <param name="MinPlayerMs">
+/// Only rows with at least this much player delay (<see cref="GapRecord.PlayerDelay"/>, rounded to the millisecond); 0
+/// shows them all.
+/// </param>
+/// <param name="MinLagMs">Only rows with at least this much lag (rounded to the millisecond); 0 shows them all.</param>
+/// <param name="Shown">The weave categories shown (over weaving among them).</param>
+/// <param name="Hidden">Rows with any of these flags are hidden.</param>
 /// <param name="ListTimerRestarts">
-/// Gaps whose GCD timer the server restarted are listed too, late or not (testing builds: the debug window's option).
+/// Gaps whose GCD timer the server restarted are listed too, late or not, and flagged (testing builds: the debug
+/// window's option). Without it, that flag hides nothing.
 /// </param>
 public sealed record GapFilter(
-    double Margin, int MinLagMs = 0, CategorySet Shown = CategorySet.All, bool HideLagOnly = false, bool ListTimerRestarts = false)
+    double Margin,
+    int MinPlayerMs = 0,
+    int MinLagMs = 0,
+    CategorySet Shown = CategorySet.All,
+    GapFlags Hidden = GapFlags.None,
+    bool ListTimerRestarts = false)
 {
-    /// <summary>Late, unless only because of lag and those are hidden.</summary>
-    public bool IsLate(GapRecord gap) => gap.IsMiss(Margin) && !(HideLagOnly && gap.LateOnlyFromLag(Margin));
+    public bool IsLate(GapRecord gap) => gap.IsMiss(Margin);
 
     /// <summary>A row of the report before the view's filters: late, flagged out of range, or a timer restart listed.</summary>
     public bool IsListed(GapRecord gap) =>
         IsLate(gap) || gap.RangeFlags.Count > 0 || (ListTimerRestarts && gap.TimerRestarted);
 
-    /// <summary>A row shown: listed, in a shown category, with enough lag.</summary>
-    public bool Shows(GapRecord gap) =>
-        IsListed(gap) && Shown.Contains(gap.Category) && Math.Round(gap.Lag * 1000) >= MinLagMs;
+    /// <summary>The flags the row shows in its Info column (over weaving aside).</summary>
+    public GapFlags FlagsOf(GapRecord gap)
+    {
+        var flags = gap.FlagsAt(Margin);
+        return ListTimerRestarts ? flags : flags & ~GapFlags.TimerRestart;
+    }
 
-    /// <summary>The totals of the late GCDs (whatever the category and lag filters).</summary>
-    public CategoryTotals Totals(IEnumerable<GapRecord> gaps) =>
-        CategoryTotals.Of(HideLagOnly ? gaps.Where(g => !g.LateOnlyFromLag(Margin)) : gaps, Margin);
+    /// <summary>A row shown: listed, in a shown category, with none of the hidden flags, and enough player delay and lag.</summary>
+    public bool Shows(GapRecord gap) =>
+        IsListed(gap) && Shown.Contains(gap.Category) && (FlagsOf(gap) & Hidden) == 0
+        && Math.Round(gap.PlayerDelay * 1000) >= MinPlayerMs && Math.Round(gap.Lag * 1000) >= MinLagMs;
+
+    /// <summary>The totals of the late GCDs (whatever the other filters).</summary>
+    public CategoryTotals Totals(IEnumerable<GapRecord> gaps) => CategoryTotals.Of(gaps, Margin);
 }
 
 /// <summary>One fight's results, as saved on disk.</summary>
