@@ -192,10 +192,39 @@ public class RulesTests
         Assert.Equal(0.3, duty.Time(WeaveCategory.Double), 9);
         Assert.Equal(1, duty.LagOnlyCount);
         Assert.Equal(healer.Lag + tank.Lag, duty.Lag, 9);
+        Assert.Equal(healer.TotalPlayerTime + tank.TotalPlayerTime, duty.TotalPlayerTime, 9);
+        Assert.Equal(0.05, duty.PlayerTime(WeaveCategory.Pure), 9);
+        Assert.Equal(0.07, duty.LagTime(WeaveCategory.Pure), 9);
     }
 
     [Fact]
-    public void ReportCanHideGcdsLateOnlyFromLag()
+    public void TotalsSplitTheTimeLostIntoThePlayersPartAndTheLag()
+    {
+        // The user's example: 0.58s late, 0.31s of it lag, so 0.27s theirs.
+        var lagged = Lagged(0.58, 0.31);
+        var doubled = Gap(delay: 0.2, weaves: 2);
+        var flagged = Lagged(0.3, 0.1);
+        flagged.RangeFlags.Add(new RangeFlag { Time = 1, MessageId = 565 });
+        var notLate = Gap(delay: 0.02, weaves: 0);
+        notLate.RangeFlags.Add(new RangeFlag { Time = 2, MessageId = 566 });
+
+        var totals = CategoryTotals.Of([lagged, doubled, flagged, notLate], 0.05);
+        Assert.Equal(0.88, totals.Time(WeaveCategory.Pure), 9);
+        Assert.Equal(0.47, totals.PlayerTime(WeaveCategory.Pure), 9);
+        Assert.Equal(0.41, totals.LagTime(WeaveCategory.Pure), 9);
+        Assert.Equal(0.2, totals.PlayerTime(WeaveCategory.Double), 9);
+        Assert.Equal(0, totals.LagTime(WeaveCategory.Double), 9);
+        Assert.Equal(1.08, totals.TotalTime, 9);
+        Assert.Equal(0.67, totals.TotalPlayerTime, 9);
+        Assert.Equal(totals.TotalTime, totals.TotalPlayerTime + totals.Lag, 9);
+
+        // Out of range: the late ones only, the player's part.
+        Assert.Equal(1, totals.OutOfRangeCount);
+        Assert.Equal(0.2, totals.OutOfRangePlayerTime, 9);
+    }
+
+    [Fact]
+    public void ReportFlagFiltersHideRowsButNotTheTotals()
     {
         var lagOnly = Lagged(0.12, 0.07); // 50 ms late without its lag: within 100 ms
         var late = Lagged(0.22, 0.07); // 150 ms late without its lag
@@ -205,29 +234,64 @@ public class RulesTests
 
         var all = new GapFilter(0.1);
         Assert.True(all.Shows(lagOnly));
+        Assert.Equal(GapFlags.LagOnly, all.FlagsOf(lagOnly));
+        Assert.Equal(GapFlags.None, all.FlagsOf(late));
+        Assert.Equal(GapFlags.LagOnly | GapFlags.OutOfRange, all.FlagsOf(flagged));
         Assert.Equal(3, all.Totals(gaps).TotalCount);
 
-        var hidden = new GapFilter(0.1, HideLagOnly: true);
-        Assert.False(hidden.IsLate(lagOnly));
-        Assert.False(hidden.Shows(lagOnly));
-        Assert.True(hidden.Shows(late));
-        Assert.True(hidden.Shows(flagged)); // still listed for its out-of-range flag
-        var totals = hidden.Totals(gaps);
-        Assert.Equal(1, totals.TotalCount);
-        Assert.Equal(0.22, totals.TotalTime, 9);
+        var noLagOnly = new GapFilter(0.1, Hidden: GapFlags.LagOnly);
+        Assert.True(noLagOnly.IsLate(lagOnly));
+        Assert.False(noLagOnly.Shows(lagOnly));
+        Assert.True(noLagOnly.Shows(late));
+        Assert.False(noLagOnly.Shows(flagged)); // any hidden flag hides the row
+        Assert.Equal(3, noLagOnly.Totals(gaps).TotalCount); // the time lost still counts them
+
+        var noRange = new GapFilter(0.1, Hidden: GapFlags.OutOfRange);
+        Assert.True(noRange.Shows(lagOnly));
+        Assert.False(noRange.Shows(flagged));
     }
 
     [Fact]
-    public void ReportFiltersByLagAndCategory()
+    public void FlagsFollowWhatTheInfoColumnShows()
+    {
+        var cancelled = Gap(delay: 0.3, weaves: 1);
+        cancelled.Actions[1].Cancelled = true;
+        Assert.Equal(GapFlags.CancelledCast, cancelled.FlagsAt(0.05));
+
+        var refused = Gap(delay: 0.3, weaves: 1);
+        refused.Actions[1].RejectedAt = 1;
+        refused.Actions[1].Cancelled = true;
+        Assert.Equal(GapFlags.RefusedAction, refused.FlagsAt(0.05)); // refused, not a cancelled cast
+
+        // Idle before downtime: only when late.
+        var idle = Gap(delay: 0.3, weaves: 0);
+        idle.BeforeDowntime = true;
+        Assert.Equal(GapFlags.Downtime, idle.FlagsAt(0.05));
+        Assert.Equal(GapFlags.None, idle.FlagsAt(0.5));
+
+        // The GCD timer restart is a row's flag only with the debug option.
+        var restarted = Gap(delay: 0.3, weaves: 0);
+        restarted.RecastLag = 0.05;
+        Assert.Equal(GapFlags.TimerRestart, restarted.FlagsAt(0.05));
+        Assert.Equal(GapFlags.None, new GapFilter(0.05).FlagsOf(restarted));
+        Assert.True(new GapFilter(0.05, Hidden: GapFlags.TimerRestart).Shows(restarted));
+        Assert.False(new GapFilter(0.05, Hidden: GapFlags.TimerRestart, ListTimerRestarts: true).Shows(restarted));
+    }
+
+    [Fact]
+    public void ReportFiltersByPlayerDelayLagAndCategory()
     {
         var noLag = Gap(delay: 0.3, weaves: 0);
-        var lagged = Lagged(0.3, 0.12);
+        var lagged = Lagged(0.3, 0.12); // 180 ms the player's
         var doubled = Gap(delay: 0.3, weaves: 2);
 
         Assert.True(new GapFilter(0.05).Shows(noLag));
         Assert.True(new GapFilter(0.05, MinLagMs: 100).Shows(lagged));
         Assert.False(new GapFilter(0.05, MinLagMs: 100).Shows(noLag));
         Assert.False(new GapFilter(0.05, MinLagMs: 150).Shows(lagged));
+        Assert.True(new GapFilter(0.05, MinPlayerMs: 180).Shows(lagged)); // equal or above
+        Assert.False(new GapFilter(0.05, MinPlayerMs: 200).Shows(lagged));
+        Assert.True(new GapFilter(0.05, MinPlayerMs: 200).Shows(noLag));
         Assert.True(new GapFilter(0.05, Shown: CategorySet.Double).Shows(doubled));
         Assert.False(new GapFilter(0.05, Shown: CategorySet.Double).Shows(noLag));
         Assert.False(new GapFilter(0.5).Shows(doubled)); // within a 500 ms margin
@@ -373,7 +437,7 @@ public class RulesTests
         gap.Actions[1].Response = 0.2;
         gap.Actions[^1].Response = 3; // the next gap's business
         Assert.Equal(0.25, gap.Lag, 9);
-        Assert.Equal(0.15, gap.DelayWithoutLag, 9);
+        Assert.Equal(0.15, gap.PlayerDelay, 9);
 
         gap.LagFrom = 0.5; // the leading GCD's wait started before the player was last free
         Assert.Equal(0.2, gap.Lag, 9);

@@ -22,6 +22,33 @@ internal static class GapView
     private static readonly Vector4 MissingIcon = new(0.3f, 0.3f, 0.3f, 1f);
 
     /// <summary>
+    /// The Info column's flags, as the report's filters show them: the icon and colour <see cref="Flags"/> draws (a
+    /// cancelled cast's is yellow when the fight cancelled it; downtime has an hourglass for each case).
+    /// </summary>
+    public static readonly FlagKind[] FlagKinds =
+    [
+        new(GapFlags.OutOfRange, FontAwesomeIcon.RulerHorizontal, ImGuiColors.DalamudOrange, "Out of range",
+            "The game refused an action, or cancelled a cast, for range or line of sight."),
+        new(GapFlags.LagOnly, FontAwesomeIcon.Wifi, Widgets.LagColor, "Server lag",
+            "Late only because of lag: without its lag, the GCD would be within the margin."),
+        new(GapFlags.CancelledCast, FontAwesomeIcon.Ban, ImGuiColors.DalamudRed, "Cancelled cast",
+            "A cast was cancelled: by you (red), or by the fight (yellow)."),
+        new(GapFlags.RefusedAction, FontAwesomeIcon.Undo, ImGuiColors.DalamudRed, "Refused action",
+            "The server refused an action: it didn't happen, and the game took it back."),
+        new(GapFlags.Downtime, FontAwesomeIcon.HourglassHalf, Widgets.IdleColor, "Downtime",
+            "Idle before downtime, slow after it, or idle between two."),
+        new(GapFlags.TimerRestart, FontAwesomeIcon.History, ImGuiColors.HealerGreen, "GCD timer restart",
+            "The server restarted the GCD timer (the debug window's option)."),
+    ];
+
+    /// <summary>The flag's icon and colour.</summary>
+    public static FlagKind Kind(GapFlags flag) => Array.Find(FlagKinds, k => k.Flag == flag);
+
+    /// <summary>The over weaving flag (a weave category rather than a <see cref="GapFlags"/>).</summary>
+    public static readonly FlagKind OverWeavingKind = new(GapFlags.None, FontAwesomeIcon.LayerGroup, Widgets.OverWeavingColor,
+        "Over weaving", Categories.Description(WeaveCategory.OverWeaving));
+
+    /// <summary>
     /// The gap's actions, like XIVAnalysis draws them: the GCDs full size, the oGCDs between them smaller and raised.
     /// A cancelled cast is faded and crossed out. Hover an icon for its name and timing.
     /// </summary>
@@ -332,7 +359,7 @@ internal static class GapView
     {
         var first = !sameLine;
         if (gap.RangeFlags.Count > 0) {
-            Flag(ref first, FontAwesomeIcon.RulerHorizontal, ImGuiColors.DalamudOrange,
+            Flag(ref first, Kind(GapFlags.OutOfRange).Icon, Kind(GapFlags.OutOfRange).Color,
                 "Out of range: the game refused an action\n" + string.Join("\n",
                     gap.RangeFlags.Select(f => $"{data.Message(f.MessageId)} ({Widgets.Clock(f.Time)}, +{Widgets.Seconds(f.Time - gap.Time)})")));
         }
@@ -349,16 +376,16 @@ internal static class GapView
         }
 
         if (gap.HasRefusedAction) {
-            Flag(ref first, FontAwesomeIcon.Undo, ImGuiColors.DalamudRed,
+            Flag(ref first, Kind(GapFlags.RefusedAction).Icon, Kind(GapFlags.RefusedAction).Color,
                 "The server refused an action: it didn't happen, and the game took it back.");
         }
 
         if (gap.LateOnlyFromLag(margin)) {
-            Flag(ref first, FontAwesomeIcon.Wifi, Widgets.LagColor, LagOnlyText(gap, margin));
+            Flag(ref first, Kind(GapFlags.LagOnly).Icon, Kind(GapFlags.LagOnly).Color, LagOnlyText(gap, margin));
         }
 
         if (gap.IsOverWoven) {
-            Flag(ref first, FontAwesomeIcon.LayerGroup, Widgets.OverWeavingColor, OverWeavingText(gap));
+            Flag(ref first, OverWeavingKind.Icon, OverWeavingKind.Color, OverWeavingText(gap));
         }
 
         if (gap.IsMiss(margin)) {
@@ -384,29 +411,71 @@ internal static class GapView
         }
 
         if (timerRestart && RestartText(gap, "after the first GCD") is { } restart) {
-            Flag(ref first, FontAwesomeIcon.History, ImGuiColors.HealerGreen,
+            Flag(ref first, Kind(GapFlags.TimerRestart).Icon, Kind(GapFlags.TimerRestart).Color,
                 $"{restart}\nThat time is Waiting CD on the timeline, not delay. (Debug window option.)");
         }
     }
 
     /// <summary>
-    /// The GCD delay: orange when late, blue when late only because of lag, grey when not late (listed for an
-    /// out-of-range flag). Hover for what it's made of.
+    /// The whole GCD delay, lag included (the report's Total GCD Delay): plain when late, grey when not (a row listed
+    /// for a flag). Hover for what it's made of.
     /// </summary>
-    public static void Delay(GapRecord gap, double margin)
+    public static void TotalDelay(GapRecord gap, double margin)
     {
         var text = Widgets.Seconds(gap.Delay);
-        if (!gap.IsMiss(margin)) {
-            ImGui.TextDisabled(text);
+        if (gap.IsMiss(margin)) {
+            ImGui.TextUnformatted(text);
         }
         else {
-            ImGui.TextColored(gap.LateOnlyFromLag(margin) ? Widgets.LagColor : Widgets.LateColor, text);
+            ImGui.TextDisabled(text);
         }
 
         var tooltip = DelayText(gap, margin);
         if (tooltip.Length > 0) {
             Widgets.Tooltip(tooltip);
         }
+    }
+
+    /// <summary>
+    /// The player's part of the delay, the total less the lag (the report's Player GCD Delay): orange when it alone is
+    /// over the margin, plain when the GCD is late only because of lag, grey when it isn't late.
+    /// </summary>
+    public static void PlayerDelay(GapRecord gap, double margin)
+    {
+        var text = Widgets.Seconds(gap.PlayerDelay);
+        if (!gap.IsMiss(margin)) {
+            ImGui.TextDisabled(text);
+        }
+        else if (gap.PlayerDelay > margin + 1e-9) {
+            ImGui.TextColored(Widgets.LateColor, text);
+        }
+        else {
+            ImGui.TextUnformatted(text);
+        }
+
+        Widgets.Tooltip(PlayerDelayText(gap, margin));
+    }
+
+    /// <summary>The player's part of the delay: what it is, against the margin, and what it's made of.</summary>
+    public static string PlayerDelayText(GapRecord gap, double margin)
+    {
+        var lines = new List<string>
+        {
+            gap.Lag >= 0.0005
+                ? $"Your part of the delay: the {Widgets.Seconds(gap.Delay)} total less {Widgets.Seconds(gap.Lag)} of lag " +
+                    "(your actions waiting on the server's answers)."
+                : $"Your part of the delay: all of its {Widgets.Seconds(gap.Delay)}, with no lag in it.",
+            !gap.IsMiss(margin) ? $"The GCD isn't late: its total is within the {Widgets.Milliseconds(margin)} margin."
+            : gap.PlayerDelay > margin + 1e-9 ? $"Over the {Widgets.Milliseconds(margin)} margin even without the lag."
+            : $"Within the {Widgets.Milliseconds(margin)} margin: the GCD is late only because of lag.",
+        };
+
+        var (_, overWeaving, slow) = Parts(gap);
+        if (overWeaving >= 0.005) {
+            lines.Add($"Of it: {Widgets.Seconds(overWeaving)} over weaving, {Widgets.Seconds(slow)} slow.");
+        }
+
+        return string.Join("\n", lines);
     }
 
     /// <summary>
@@ -456,7 +525,7 @@ internal static class GapView
     /// <summary>Why a GCD counts as late only because of lag.</summary>
     public static string LagOnlyText(GapRecord gap, double margin) =>
         $"Late only because of lag: without its {Widgets.Seconds(gap.Lag)} of lag it would be " +
-        $"{Widgets.Seconds(gap.DelayWithoutLag)} late, within the {Widgets.Milliseconds(margin)} margin.";
+        $"{Widgets.Seconds(gap.PlayerDelay)} late, within the {Widgets.Milliseconds(margin)} margin.";
 
     /// <summary>What didn't fit in an over-woven gap.</summary>
     public static string OverWeavingText(GapRecord gap)
@@ -477,7 +546,7 @@ internal static class GapView
             return;
         }
 
-        ImGui.TextUnformatted(Widgets.Seconds(gap.Lag));
+        ImGui.TextColored(Widgets.LagColor, Widgets.Seconds(gap.Lag));
         Widgets.Tooltip("The part of the delay your actions spent waiting on the server's answers.");
     }
 
@@ -492,3 +561,7 @@ internal static class GapView
         Widgets.Tooltip(tooltip);
     }
 }
+
+/// <summary>A kind of flag in the report's Info column, as its filters show it.</summary>
+/// <param name="Flag">What it is (<see cref="GapFlags.None"/> for over weaving, a weave category).</param>
+internal readonly record struct FlagKind(GapFlags Flag, FontAwesomeIcon Icon, Vector4 Color, string Name, string Description);
