@@ -38,10 +38,13 @@ internal sealed class WelcomeWindow : Window
 
     public override void PreDraw()
     {
-        // In the middle of the screen when it opens.
+        // In the middle of the screen when it opens, with a margin around the text.
         var viewport = ImGui.GetMainViewport();
         ImGui.SetNextWindowPos(viewport.Pos + viewport.Size * 0.5f, ImGuiCond.Appearing, new Vector2(0.5f, 0.5f));
+        TextPage.PushPagePadding();
     }
+
+    public override void PostDraw() => TextPage.PopPagePadding();
 
     /// <summary>Once closed, it no longer opens by itself.</summary>
     public override void OnClose()
@@ -52,33 +55,33 @@ internal sealed class WelcomeWindow : Window
         }
     }
 
-    public override void Draw()
+    public override void Draw() => TextPage.Draw(DrawText);
+
+    private void DrawText()
     {
         var command = plugin.CommandName;
-        ImGui.TextColored(ImGuiColors.DalamudViolet, "Thank you for installing Always Be Casting!");
-        ImGui.Spacing();
-
-        Paragraph.Draw(
+        TextPage.Heading("Thank you for installing Always Be Casting!", ImGuiColors.DalamudViolet);
+        TextPage.Paragraph(
             "This plugin looks to assist you in identifying possible improvements and optimization, by flagging where " +
             "you could be using more GCD skills or were late to use them.");
-        Paragraph.Draw(
+        TextPage.Paragraph(
             "It doesn't, however, tell you what the best rotation is, or whether you are maximizing all your " +
             "cooldowns for your job.");
-        Paragraph.Draw(
+        TextPage.Paragraph(
             "By default, the plugin enables an Overlay that shows during combat with a dummy or in duties, and flags " +
             "late GCD casts based on a margin configured in ",
             Span.Link("Settings", plugin.OpenSettings),
             ".");
-        Paragraph.Draw(
+        TextPage.Paragraph(
             "After each fight, a ",
             Span.Link("Report", plugin.OpenReports),
             " is generated that allows you to see in high detail everything that caused the delays. Up to " +
             $"{ReportStore.RecentLimit} duty reports are saved automatically, and you can save them forever in the " +
             "Report window.");
-        Paragraph.Draw(
+        TextPage.Paragraph(
             $"You can open the Reports with the {command} command, and the Settings with {command} settings or from " +
             "the Dalamud plugin list.");
-        Paragraph.Draw("Click the ? in the title bar of either the Report or the Settings window to learn more.");
-        Paragraph.Draw("The plugin is still in development and always welcomes feedback.");
+        TextPage.Paragraph("Click the ? in the title bar of either the Report or the Settings window to learn more.");
+        TextPage.Paragraph("The plugin is still in development and always welcomes feedback.");
     }
 }
