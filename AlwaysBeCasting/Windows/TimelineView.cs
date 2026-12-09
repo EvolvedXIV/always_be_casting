@@ -132,7 +132,7 @@ internal static class TimelineView
     }
 
     /// <summary>The legend's sample of a mark.</summary>
-    private static void Swatch(ImDrawListPtr drawList, TimelineInk ink, Vector2 min, Vector2 max, float scale)
+    internal static void Swatch(ImDrawListPtr drawList, TimelineInk ink, Vector2 min, Vector2 max, float scale)
     {
         var color = Color(TimelinePalette.Of(ink));
         switch (ink) {

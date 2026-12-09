@@ -6,6 +6,7 @@ using AlwaysBeCasting.Game;
 using AlwaysBeCasting.Reports;
 using AlwaysBeCasting.Windows;
 using Dalamud.Game.Chat;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Command;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
@@ -38,6 +39,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ConfigWindow configWindow;
     private readonly ReportWindow reportWindow;
     private readonly OverlayWindow overlayWindow;
+    private readonly GuideWindow guideWindow;
 #if TESTING
     private readonly DebugWindow debugWindow;
     private readonly ReportLogWindow reportLogWindow = new();
@@ -50,6 +52,9 @@ public sealed class Plugin : IDalamudPlugin
     private uint nextLinkId = (uint)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
     private bool loggedUpdateError;
+
+    /// <summary>The guide was opened by itself this session (or needn't be).</summary>
+    private bool guideOffered;
 
     public Plugin(IDalamudPluginInterface pluginInterface)
     {
@@ -64,9 +69,11 @@ public sealed class Plugin : IDalamudPlugin
         configWindow = new ConfigWindow(this);
         reportWindow = new ReportWindow(this);
         overlayWindow = new OverlayWindow(this);
+        guideWindow = new GuideWindow(this);
         windowSystem.AddWindow(overlayWindow);
         windowSystem.AddWindow(reportWindow);
         windowSystem.AddWindow(configWindow);
+        windowSystem.AddWindow(guideWindow);
 #if TESTING
         debugWindow = new DebugWindow(this);
         windowSystem.AddWindow(debugWindow);
@@ -80,8 +87,9 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.UiBuilder.OpenMainUi += reportWindow.Toggle;
 
         var help = IsTestingBuild
-            ? "Open the fight reports. \"settings\" opens the settings, \"debug\" what the plugin reads (testing builds)."
-            : "Open the fight reports. \"/abc settings\" opens the settings.";
+            ? "Open the fight reports. \"settings\" opens the settings, \"help\" the guide, \"debug\" what the plugin " +
+                "reads (testing builds)."
+            : "Open the fight reports. \"/abc settings\" opens the settings, \"/abc help\" the guide.";
         Service.CommandManager.AddHandler(LongCommand, new CommandInfo(OnCommand) { HelpMessage = help });
         shortCommand = Service.CommandManager.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = help });
         if (!shortCommand) {
@@ -109,6 +117,9 @@ public sealed class Plugin : IDalamudPlugin
 #endif
 
     internal bool SettingsOpen => configWindow.IsOpen;
+
+    /// <summary>The command to show players: /abc, or /alwaysbecasting when another plugin has /abc.</summary>
+    internal string CommandName => shortCommand ? Command : LongCommand;
 
 #if TESTING
     /// <summary>Opens a report's debug log (testing builds).</summary>
@@ -138,6 +149,15 @@ public sealed class Plugin : IDalamudPlugin
 
     internal void OpenReports() => reportWindow.ShowLatest();
 
+    internal void OpenSettings()
+    {
+        configWindow.IsOpen = true;
+        configWindow.BringToFront();
+    }
+
+    /// <summary>Opens the guide, at a page if given.</summary>
+    internal void OpenGuide(GuidePage? page = null) => guideWindow.Show(page);
+
     /// <summary>Opens the report window on a fight's report.</summary>
     internal void OpenReport(string reportId) => reportWindow.Show(reportId);
 
@@ -152,6 +172,33 @@ public sealed class Plugin : IDalamudPlugin
                 loggedUpdateError = true;
             }
         }
+
+        try {
+            OfferGuide();
+        }
+        catch (Exception e) {
+            guideOffered = true;
+            Service.Log.Error(e, "Could not open the guide");
+        }
+    }
+
+    /// <summary>
+    /// The guide opens by itself once (the user's request: a welcome for first-time users), in game and not in a fight,
+    /// until it is closed (<see cref="PluginConfiguration.GuideShown"/>).
+    /// </summary>
+    private void OfferGuide()
+    {
+        if (guideOffered || Configuration.GuideShown) {
+            guideOffered = true;
+            return;
+        }
+
+        if (!Service.ClientState.IsLoggedIn || Service.Condition[ConditionFlag.InCombat]) {
+            return;
+        }
+
+        guideOffered = true;
+        guideWindow.Show(GuidePage.Welcome);
     }
 
     /// <summary>Only reads the message's id; the message itself is left alone.</summary>
@@ -243,6 +290,11 @@ public sealed class Plugin : IDalamudPlugin
             case "settings":
             case "config":
                 configWindow.Toggle();
+                break;
+            case "help":
+            case "guide":
+            case "tutorial":
+                guideWindow.Toggle();
                 break;
 #if TESTING
             case "debug":
