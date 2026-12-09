@@ -22,7 +22,7 @@ internal sealed class ConfigWindow : Window
         config = plugin.Configuration;
         Size = new Vector2(520, 520);
         SizeCondition = ImGuiCond.FirstUseEver;
-        TitleBarButtons = [GuideWindow.OpenButton(plugin, GuidePage.Commands, "The guide")];
+        TitleBarButtons = [plugin.SettingsGuide.OpenButton("Settings guide")];
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(420, 360),
@@ -180,11 +180,6 @@ internal sealed class ConfigWindow : Window
         ImGui.Spacing();
         if (ImGui.Button("Open the reports")) {
             plugin.OpenReports();
-        }
-
-        ImGui.SameLine();
-        if (ImGui.Button("Open the guide")) {
-            plugin.OpenGuide(GuidePage.Welcome);
         }
 
         ImGui.Spacing();

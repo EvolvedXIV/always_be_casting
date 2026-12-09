@@ -39,7 +39,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ConfigWindow configWindow;
     private readonly ReportWindow reportWindow;
     private readonly OverlayWindow overlayWindow;
-    private readonly GuideWindow guideWindow;
+    private readonly WelcomeWindow welcomeWindow;
 #if TESTING
     private readonly DebugWindow debugWindow;
     private readonly ReportLogWindow reportLogWindow = new();
@@ -53,8 +53,8 @@ public sealed class Plugin : IDalamudPlugin
 
     private bool loggedUpdateError;
 
-    /// <summary>The guide was opened by itself this session (or needn't be).</summary>
-    private bool guideOffered;
+    /// <summary>The welcome was opened by itself this session, or needn't be.</summary>
+    private bool welcomeChecked;
 
     public Plugin(IDalamudPluginInterface pluginInterface)
     {
@@ -66,14 +66,19 @@ public sealed class Plugin : IDalamudPlugin
         Recorder = new FightRecorder(Data);
         Recorder.FightEnded += OnFightEnded;
 
+        // The guides first: the settings and the report windows put a ? in their title bars that opens them.
+        SettingsGuide = Guides.Settings();
+        ReportGuide = Guides.Report();
         configWindow = new ConfigWindow(this);
         reportWindow = new ReportWindow(this);
         overlayWindow = new OverlayWindow(this);
-        guideWindow = new GuideWindow(this);
+        welcomeWindow = new WelcomeWindow(this);
         windowSystem.AddWindow(overlayWindow);
         windowSystem.AddWindow(reportWindow);
         windowSystem.AddWindow(configWindow);
-        windowSystem.AddWindow(guideWindow);
+        windowSystem.AddWindow(welcomeWindow);
+        windowSystem.AddWindow(SettingsGuide);
+        windowSystem.AddWindow(ReportGuide);
 #if TESTING
         debugWindow = new DebugWindow(this);
         windowSystem.AddWindow(debugWindow);
@@ -87,9 +92,9 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.UiBuilder.OpenMainUi += reportWindow.Toggle;
 
         var help = IsTestingBuild
-            ? "Open the fight reports. \"settings\" opens the settings, \"help\" the guide, \"debug\" what the plugin " +
-                "reads (testing builds)."
-            : "Open the fight reports. \"/abc settings\" opens the settings, \"/abc help\" the guide.";
+            ? "Open the fight reports. \"settings\" opens the settings, \"welcome\" the welcome window, \"debug\" what " +
+                "the plugin reads (testing builds)."
+            : "Open the fight reports. \"/abc settings\" opens the settings, \"/abc welcome\" the welcome window.";
         Service.CommandManager.AddHandler(LongCommand, new CommandInfo(OnCommand) { HelpMessage = help });
         shortCommand = Service.CommandManager.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = help });
         if (!shortCommand) {
@@ -104,6 +109,10 @@ public sealed class Plugin : IDalamudPlugin
     internal ReportService Reports { get; }
 
     internal FightRecorder Recorder { get; }
+
+    internal GuideWindow SettingsGuide { get; }
+
+    internal GuideWindow ReportGuide { get; }
 
 #if TESTING
     /// <summary>
@@ -155,9 +164,6 @@ public sealed class Plugin : IDalamudPlugin
         configWindow.BringToFront();
     }
 
-    /// <summary>Opens the guide, at a page if given.</summary>
-    internal void OpenGuide(GuidePage? page = null) => guideWindow.Show(page);
-
     /// <summary>Opens the report window on a fight's report.</summary>
     internal void OpenReport(string reportId) => reportWindow.Show(reportId);
 
@@ -174,22 +180,22 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         try {
-            OfferGuide();
+            ShowWelcomeOnce();
         }
         catch (Exception e) {
-            guideOffered = true;
-            Service.Log.Error(e, "Could not open the guide");
+            welcomeChecked = true;
+            Service.Log.Error(e, "Could not open the welcome window");
         }
     }
 
     /// <summary>
-    /// The guide opens by itself once (the user's request: a welcome for first-time users), in game and not in a fight,
-    /// until it is closed (<see cref="PluginConfiguration.GuideShown"/>).
+    /// The welcome opens by itself once (the user's request: when the plugin is installed), in game and not in a
+    /// fight, until it is closed (<see cref="PluginConfiguration.WelcomeShown"/>).
     /// </summary>
-    private void OfferGuide()
+    private void ShowWelcomeOnce()
     {
-        if (guideOffered || Configuration.GuideShown) {
-            guideOffered = true;
+        if (welcomeChecked || Configuration.WelcomeShown) {
+            welcomeChecked = true;
             return;
         }
 
@@ -197,8 +203,8 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        guideOffered = true;
-        guideWindow.Show(GuidePage.Welcome);
+        welcomeChecked = true;
+        welcomeWindow.Show();
     }
 
     /// <summary>Only reads the message's id; the message itself is left alone.</summary>
@@ -239,7 +245,7 @@ public sealed class Plugin : IDalamudPlugin
             builder.Add(link).AddUiForeground(LinkColor).AddText("[Report]").AddUiForegroundOff().Add(RawPayload.LinkTerminator);
         }
         else {
-            builder.AddText($"Type {(shortCommand ? Command : LongCommand)} for the report.");
+            builder.AddText($"Type {CommandName} for the report.");
         }
 
         Service.ChatGui.Print(builder.Build(), ChatTag);
@@ -291,10 +297,8 @@ public sealed class Plugin : IDalamudPlugin
             case "config":
                 configWindow.Toggle();
                 break;
-            case "help":
-            case "guide":
-            case "tutorial":
-                guideWindow.Toggle();
+            case "welcome":
+                welcomeWindow.Toggle();
                 break;
 #if TESTING
             case "debug":

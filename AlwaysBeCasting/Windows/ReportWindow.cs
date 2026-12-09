@@ -72,7 +72,7 @@ internal sealed class ReportWindow : Window
         this.plugin = plugin;
         Size = new Vector2(980, 640);
         SizeCondition = ImGuiCond.FirstUseEver;
-        TitleBarButtons = [GuideWindow.OpenButton(plugin, GuidePage.Report, "The guide: how to read the report")];
+        TitleBarButtons = [plugin.ReportGuide.OpenButton("Report guide")];
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(640, 360),
@@ -168,10 +168,6 @@ internal sealed class ReportWindow : Window
                 else if (report is null) {
                     ImGui.TextWrapped("No fights yet. A report is made after every fight in a duty (dungeons, trials, " +
                         "raids; not PvP) and at training dummies, grouped by duty.");
-                    ImGui.Spacing();
-                    if (ImGui.Button("How to read it: the guide")) {
-                        plugin.OpenGuide(GuidePage.Welcome);
-                    }
                 }
                 else {
                     DrawReport(report.Value.Report, report.Value.Saved, report.Value.Live);
@@ -928,7 +924,7 @@ internal sealed class ReportWindow : Window
             if (open) {
                 ImGui.TableNextRow();
                 ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, openColor);
-                TimelineRow(gap, plugin.Data, margin, stepMargin, ColumnCount);
+                TimelineRow(gap, margin, stepMargin);
             }
         }
     }
@@ -1080,7 +1076,7 @@ internal sealed class ReportWindow : Window
     /// The row's time with an arrow; the whole row is a button (a selectable across the columns, under what the cells
     /// draw) that opens or closes its timeline.
     /// </summary>
-    internal static bool RowToggle(GapRecord gap, bool open, float height)
+    private static bool RowToggle(GapRecord gap, bool open, float height)
     {
         var pos = ImGui.GetCursorScreenPos();
         var clicked = ImGui.Selectable("##row", false,
@@ -1108,14 +1104,14 @@ internal sealed class ReportWindow : Window
     /// A row under the gap's row with its timeline, across the whole table: drawn from the first cell to the last cell's
     /// right edge (ImGui tables have no cells spanning columns).
     /// </summary>
-    internal static void TimelineRow(GapRecord gap, Game.GameData data, double margin, double stepMargin, int columnCount)
+    private void TimelineRow(GapRecord gap, double margin, double stepMargin)
     {
-        ImGui.TableSetColumnIndex(columnCount - 1);
+        ImGui.TableSetColumnIndex(ColumnCount - 1);
         var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
         ImGui.TableSetColumnIndex(0);
         var origin = ImGui.GetCursorScreenPos();
         var width = Math.Max(200 * Widgets.Scale, right - origin.X);
-        var height = TimelineView.Draw(gap, data, margin, origin, width, stepMargin);
+        var height = TimelineView.Draw(gap, plugin.Data, margin, origin, width, stepMargin);
         ImGui.Dummy(new Vector2(1, height));
     }
 }

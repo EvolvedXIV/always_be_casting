@@ -28,6 +28,12 @@ the game does.
 - Never write to game memory (no assignments to ClientStructs fields), never call `PreventOriginal()`.
 - Chat output is local only (`IChatGui.Print`).
 
+## Working with the user
+
+- Every text players see (windows, tooltips, chat) goes to the user for review before it goes to testing. Keep it
+  short and plain, about what the player sees and does, not how the plugin works.
+- When the user asks whether something is possible, answer and ask what they want; don't build it yet.
+
 ## How it works
 
 - **Measuring** (`Analysis/`, game-free, tested): `GcdTracker` takes, in time order, the actions the game executed,
@@ -225,17 +231,14 @@ the game does.
   `SummarySeconds` (30) with the last fight's numbers and a Report button, clickable even when locked. The button is
   also there between fights in the duty once one made a report (the user: to open it quickly between pulls;
   `OverlayWindow.ShowsReportButton`), not during a pull, so a locked overlay still lets clicks through then.
-- **The guide** (`GuideWindow`, 0.1.3.8; the user asked for a welcome for first-time users that can be read again as a
-  tutorial): pages in order (welcome, late GCDs, lag, the overlay, the report, the timeline, commands and settings) with
-  Back and Next, or any page from the list on the left. It opens by itself once, in game and out of combat
-  (`Plugin.OfferGuide`), until it is closed (`PluginConfiguration.GuideShown`, set in `OnClose`, so players updating
-  from an older version see it once too); `/abc help` (or `guide`, `tutorial`), a ? in the report's and the settings'
-  title bars (Dalamud's `TitleBarButton`, `GuideWindow.OpenButton`), the settings' Reports tab and the empty report open
-  it again. Its examples are drawn by the report's own code (`GapView`'s cells, `ReportWindow.RowToggle` and
-  `TimelineRow`, `TimelineView`, the flag list `GapView.FlagKinds`): two Paladin rows at a 50 ms margin
-  (`Analysis/GuideExamples.cs`), one late only because of lag, one the player's (Spirits Within 520 ms after they could
-  act). The guide's text quotes their numbers, and `GuideExamplesTests` checks them against the rules: change the words
-  with the rules.
+- **Welcome and guides** (0.1.3.8, the user's design): `WelcomeWindow`, in the user's words (grammar fixed), opens by
+  itself once, in game and out of combat (`Plugin.ShowWelcomeOnce`), until it is closed
+  (`PluginConfiguration.WelcomeShown`, set in `OnClose`, so players updating see it once too); `/abc welcome` opens it
+  again. Its Settings and Report links open those windows and leave it open. The ? in the settings' and the report's
+  title bars (Dalamud's `TitleBarButton`, `GuideWindow.OpenButton`) each open their own guide, in sections that open
+  and close like the report's Summary (`GuideWindow`); the texts are in `Guides.cs`: the settings' (margins first, open:
+  they change only what is flagged, every GCD is recorded) and the report's (its parts, then an FAQ). `Paragraph`
+  wraps text with coloured names and links (a word per item, as ImGui's wrapped text has one colour).
 
 Seen in game (0.1.3.6, "ok, looks good", the user): the Lag and Player GCD Delay colours, and sorting by Info and Buffs.
 Seen in game (0.1.3.5): the report's new header, its lines wrapping in a narrow window, its Summary and Filters boxes,
@@ -260,6 +263,6 @@ player, the args of the 0x2BC refusal and the 0x0F cancel (ActorControlSelf does
 seen in 0.1.3.2's trace), the refused and cancelled actions in the report; from 0.1.3.7: an open timeline closing when
 the filters hide its row, and late only because of lag needing the player in time at every step (blue and the Wifi flag
 gone from rows like the user's Death Rattle one, the tooltips saying where they could have acted sooner); from 0.1.3.8:
-the guide (opening by itself once, its layout, the ? title bar buttons).
+the welcome window (opening by itself once, its links) and the guides (the ? title bar buttons, the text's layout).
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.
