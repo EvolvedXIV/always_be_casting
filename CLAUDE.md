@@ -235,15 +235,16 @@ the game does.
   itself once, in game and out of combat (`Plugin.ShowWelcomeOnce`), until it is closed
   (`PluginConfiguration.WelcomeShown`, set in `OnClose`, so players updating see it once too); `/abc welcome` opens it
   again. Its Settings and Report links open those windows and leave it open. Its feedback line has no link yet (the
-  user: a Discord link eventually, once more players use it). The ? in the settings' and the report's
-  title bars (Dalamud's `TitleBarButton`, `GuideWindow.OpenButton`) each open their own guide, in sections that open
-  and close like the report's Summary (`GuideWindow`); the texts are in `Guides.cs`: the settings' (margins first, open:
-  they change only what is flagged, every GCD is recorded) and the report's (its parts, then an FAQ). `TextPage` lays
-  their text out like a web page (0.1.3.9; the user found 0.1.3.8's tight lines hard to read): lines 0.35 em apart,
-  paragraphs 0.8 em, list items and questions 0.6 em, a section's text indented under its header's title, a margin of
-  an em around the window, FAQ questions in violet (ImGui has no bold). Gaps are whole pixels: a fraction leaves a
-  window sized to its text a fraction too short, which shows a scrollbar. It wraps text with coloured names and links
-  (a word per item, as ImGui's wrapped text has one colour).
+  user: a Discord link eventually, once more players use it). The ? in the settings' and the report's title bars
+  (Dalamud's `TitleBarButton`, `GuideWindow.OpenButton`) each open their own guide, in sections that open and close like
+  the report's Summary (`GuideWindow`); the texts are in `Guides.cs`: the settings' (margins first, open: they change
+  only what is flagged, every GCD is recorded) and the report's (its parts, then an FAQ). `TextPage` lays their text out
+  like a web page (0.1.3.9; the user found 0.1.3.8's tight lines hard to read): lines 0.35 em apart, paragraphs 0.8 em,
+  list items 0.6 em, a section's text indented under its header's title, a margin of an em around the window. FAQ
+  questions are violet bars 0.3 em apart, an open one's answer under its text with a violet line down the left (the
+  user's pick of three looks: a bar, a bar and that line, a bar and a box). Gaps are whole pixels: a fraction leaves a
+  window sized to its text a fraction too short, which shows a scrollbar. It wraps text with coloured names and links (a
+  word per item, as ImGui's wrapped text has one colour).
 
 Seen in game (0.1.3.6, "ok, looks good", the user): the Lag and Player GCD Delay colours, and sorting by Info and Buffs.
 Seen in game (0.1.3.5): the report's new header, its lines wrapping in a narrow window, its Summary and Filters boxes,
