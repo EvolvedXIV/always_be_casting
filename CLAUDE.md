@@ -234,7 +234,8 @@ the game does.
 - **Welcome and guides** (0.1.3.8, the user's design): `WelcomeWindow`, in the user's words (grammar fixed), opens by
   itself once, in game and out of combat (`Plugin.ShowWelcomeOnce`), until it is closed
   (`PluginConfiguration.WelcomeShown`, set in `OnClose`, so players updating see it once too); `/abc welcome` opens it
-  again. Its Settings and Report links open those windows and leave it open. The ? in the settings' and the report's
+  again. Its Settings and Report links open those windows and leave it open. Its feedback line has no link yet (the
+  user: a Discord link eventually, once more players use it). The ? in the settings' and the report's
   title bars (Dalamud's `TitleBarButton`, `GuideWindow.OpenButton`) each open their own guide, in sections that open
   and close like the report's Summary (`GuideWindow`); the texts are in `Guides.cs`: the settings' (margins first, open:
   they change only what is flagged, every GCD is recorded) and the report's (its parts, then an FAQ). `Paragraph`
