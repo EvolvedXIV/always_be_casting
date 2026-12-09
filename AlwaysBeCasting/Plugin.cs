@@ -6,6 +6,7 @@ using AlwaysBeCasting.Game;
 using AlwaysBeCasting.Reports;
 using AlwaysBeCasting.Windows;
 using Dalamud.Game.Chat;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Command;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
@@ -38,6 +39,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ConfigWindow configWindow;
     private readonly ReportWindow reportWindow;
     private readonly OverlayWindow overlayWindow;
+    private readonly WelcomeWindow welcomeWindow;
 #if TESTING
     private readonly DebugWindow debugWindow;
     private readonly ReportLogWindow reportLogWindow = new();
@@ -51,6 +53,9 @@ public sealed class Plugin : IDalamudPlugin
 
     private bool loggedUpdateError;
 
+    /// <summary>The welcome was opened by itself this session, or needn't be.</summary>
+    private bool welcomeChecked;
+
     public Plugin(IDalamudPluginInterface pluginInterface)
     {
         pluginInterface.Create<Service>();
@@ -61,12 +66,19 @@ public sealed class Plugin : IDalamudPlugin
         Recorder = new FightRecorder(Data);
         Recorder.FightEnded += OnFightEnded;
 
+        // The guides first: the settings and the report windows put a ? in their title bars that opens them.
+        SettingsGuide = Guides.Settings();
+        ReportGuide = Guides.Report();
         configWindow = new ConfigWindow(this);
         reportWindow = new ReportWindow(this);
         overlayWindow = new OverlayWindow(this);
+        welcomeWindow = new WelcomeWindow(this);
         windowSystem.AddWindow(overlayWindow);
         windowSystem.AddWindow(reportWindow);
         windowSystem.AddWindow(configWindow);
+        windowSystem.AddWindow(welcomeWindow);
+        windowSystem.AddWindow(SettingsGuide);
+        windowSystem.AddWindow(ReportGuide);
 #if TESTING
         debugWindow = new DebugWindow(this);
         windowSystem.AddWindow(debugWindow);
@@ -80,8 +92,9 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.UiBuilder.OpenMainUi += reportWindow.Toggle;
 
         var help = IsTestingBuild
-            ? "Open the fight reports. \"settings\" opens the settings, \"debug\" what the plugin reads (testing builds)."
-            : "Open the fight reports. \"/abc settings\" opens the settings.";
+            ? "Open the fight reports. \"settings\" opens the settings, \"welcome\" the welcome window, \"debug\" what " +
+                "the plugin reads (testing builds)."
+            : "Open the fight reports. \"/abc settings\" opens the settings, \"/abc welcome\" the welcome window.";
         Service.CommandManager.AddHandler(LongCommand, new CommandInfo(OnCommand) { HelpMessage = help });
         shortCommand = Service.CommandManager.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = help });
         if (!shortCommand) {
@@ -97,6 +110,10 @@ public sealed class Plugin : IDalamudPlugin
 
     internal FightRecorder Recorder { get; }
 
+    internal GuideWindow SettingsGuide { get; }
+
+    internal GuideWindow ReportGuide { get; }
+
 #if TESTING
     /// <summary>
     /// The report lists the gaps whose GCD timer the server restarted and flags them in the Info column: the debug
@@ -109,6 +126,9 @@ public sealed class Plugin : IDalamudPlugin
 #endif
 
     internal bool SettingsOpen => configWindow.IsOpen;
+
+    /// <summary>The command to show players: /abc, or /alwaysbecasting when another plugin has /abc.</summary>
+    internal string CommandName => shortCommand ? Command : LongCommand;
 
 #if TESTING
     /// <summary>Opens a report's debug log (testing builds).</summary>
@@ -138,6 +158,12 @@ public sealed class Plugin : IDalamudPlugin
 
     internal void OpenReports() => reportWindow.ShowLatest();
 
+    internal void OpenSettings()
+    {
+        configWindow.IsOpen = true;
+        configWindow.BringToFront();
+    }
+
     /// <summary>Opens the report window on a fight's report.</summary>
     internal void OpenReport(string reportId) => reportWindow.Show(reportId);
 
@@ -152,6 +178,33 @@ public sealed class Plugin : IDalamudPlugin
                 loggedUpdateError = true;
             }
         }
+
+        try {
+            ShowWelcomeOnce();
+        }
+        catch (Exception e) {
+            welcomeChecked = true;
+            Service.Log.Error(e, "Could not open the welcome window");
+        }
+    }
+
+    /// <summary>
+    /// The welcome opens by itself once (the user's request: when the plugin is installed), in game and not in a
+    /// fight, until it is closed (<see cref="PluginConfiguration.WelcomeShown"/>).
+    /// </summary>
+    private void ShowWelcomeOnce()
+    {
+        if (welcomeChecked || Configuration.WelcomeShown) {
+            welcomeChecked = true;
+            return;
+        }
+
+        if (!Service.ClientState.IsLoggedIn || Service.Condition[ConditionFlag.InCombat]) {
+            return;
+        }
+
+        welcomeChecked = true;
+        welcomeWindow.Show();
     }
 
     /// <summary>Only reads the message's id; the message itself is left alone.</summary>
@@ -192,7 +245,7 @@ public sealed class Plugin : IDalamudPlugin
             builder.Add(link).AddUiForeground(LinkColor).AddText("[Report]").AddUiForegroundOff().Add(RawPayload.LinkTerminator);
         }
         else {
-            builder.AddText($"Type {(shortCommand ? Command : LongCommand)} for the report.");
+            builder.AddText($"Type {CommandName} for the report.");
         }
 
         Service.ChatGui.Print(builder.Build(), ChatTag);
@@ -243,6 +296,9 @@ public sealed class Plugin : IDalamudPlugin
             case "settings":
             case "config":
                 configWindow.Toggle();
+                break;
+            case "welcome":
+                welcomeWindow.Toggle();
                 break;
 #if TESTING
             case "debug":

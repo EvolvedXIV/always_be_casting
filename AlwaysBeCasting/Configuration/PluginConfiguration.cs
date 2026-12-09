@@ -12,6 +12,9 @@ public sealed class PluginConfiguration : IPluginConfiguration
     public MissSettings Misses = new();
     public ReportSettings Reports = new();
 
+    /// <summary>The welcome window was shown and closed: it no longer opens by itself.</summary>
+    public bool WelcomeShown;
+
     public void Sanitize()
     {
         Overlay ??= new OverlaySettings();

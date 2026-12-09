@@ -22,6 +22,7 @@ internal sealed class ConfigWindow : Window
         config = plugin.Configuration;
         Size = new Vector2(520, 520);
         SizeCondition = ImGuiCond.FirstUseEver;
+        TitleBarButtons = [plugin.SettingsGuide.OpenButton("Settings guide")];
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(420, 360),

@@ -72,6 +72,7 @@ internal sealed class ReportWindow : Window
         this.plugin = plugin;
         Size = new Vector2(980, 640);
         SizeCondition = ImGuiCond.FirstUseEver;
+        TitleBarButtons = [plugin.ReportGuide.OpenButton("Report guide")];
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(640, 360),

@@ -52,8 +52,11 @@ your GCDs in duties and against training dummies ("always be casting").
   the dummies in one place are grouped the same way.
 - **The last 20 duties are kept**, across restarts; save a duty to keep it for good. The chat summary after each
   fight has a **[Report]** link that opens it.
+- **A welcome window** the first time, with links to the settings and the reports, and a **?** at the top of the
+  report and the settings that opens a guide to each.
 
-Open the reports with `/abc` (or `/alwaysbecasting`) and the settings with `/abc settings`.
+Open the reports with `/abc` (or `/alwaysbecasting`), the settings with `/abc settings` and the welcome window
+with `/abc welcome`.
 
 **It only reads the game.** Nothing sent to or received from the server is changed, and the game behaves exactly as
 without the plugin. The chat summary is only shown to you.
