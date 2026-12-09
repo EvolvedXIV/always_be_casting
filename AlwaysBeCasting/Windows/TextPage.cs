@@ -41,8 +41,14 @@ internal static class TextPage
     /// <summary>Between a question and its answer.</summary>
     private const float AnswerGap = 0.45f;
 
-    /// <summary>A question, set apart from its answer as headings are (ImGui has no bold).</summary>
-    private static readonly Vector4 QuestionColor = ImGuiColors.DalamudViolet;
+    /// <summary>Between two closed questions' bars.</summary>
+    private const float BarGap = 0.3f;
+
+    /// <summary>The FAQ's look, for the user to pick one (preview only): 1 bar, 2 bar and line, 3 bar and box.</summary>
+    internal static int FaqLook = 1;
+
+    /// <summary>The questions' bars: violet, set apart from the sections' grey headers.</summary>
+    private static Vector4 Violet(float alpha) => ImGuiColors.DalamudViolet with { W = alpha };
 
     private enum Block
     {
@@ -110,27 +116,65 @@ internal static class TextPage
         Flow(spans);
     }
 
-    /// <summary>A question that opens to its answer, under its text.</summary>
+    /// <summary>
+    /// A question in a violet bar that opens to its answer under the question's text, set apart by a line down its left
+    /// or a box, depending on <see cref="FaqLook"/>.
+    /// </summary>
     public static void Question(string question, params Span[] answer)
     {
         Before(Block.Question);
+        var drawList = ImGui.GetWindowDrawList();
+        var left = ImGui.GetCursorScreenPos().X;
+        var right = left + ImGui.GetContentRegionAvail().X;
+        var padding = ImGui.GetStyle().FramePadding;
         bool open;
-        using (ImRaii.PushColor(ImGuiCol.Text, QuestionColor)) {
+        using (ImRaii.PushColor(ImGuiCol.Header, Violet(0.22f)))
+        using (ImRaii.PushColor(ImGuiCol.HeaderHovered, Violet(0.34f)))
+        using (ImRaii.PushColor(ImGuiCol.HeaderActive, Violet(0.44f))) {
             // Its id and label are both the question (Dalamud's TreeNodeEx takes the label apart from the id).
-            open = ImGui.TreeNodeEx(question, ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.NoTreePushOnOpen, question);
+            open = ImGui.TreeNodeEx(question, ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.NoTreePushOnOpen, question);
         }
 
         if (!open) {
             return;
         }
 
-        // The answer starts under the question's text.
-        using (ImRaii.PushIndent(ImGui.GetTreeNodeToLabelSpacing(), scaled: false)) {
-            Gap(AnswerGap);
-            Flow(answer);
+        // The answer starts under the question's text (a framed node's text is after its arrow and three paddings).
+        var indent = Em + padding.X * 3;
+        var boxed = FaqLook == 3;
+        if (boxed) {
+            drawList.ChannelsSplit(2);
+            drawList.ChannelsSetCurrent(1);
         }
 
-        // A little more room before the next question.
+        var barBottom = ImGui.GetCursorScreenPos().Y;
+        Gap(boxed ? 0.6f : AnswerGap);
+        var top = ImGui.GetCursorScreenPos().Y;
+        using (ImRaii.PushIndent(indent, scaled: false)) {
+            Flow(answer, boxed ? Pixels(0.5f) : 0);
+        }
+
+        var bottom = ImGui.GetItemRectMax().Y;
+        if (FaqLook == 2) {
+            // A line down the answer's left, under the arrow.
+            var x = left + padding.X + Em * 0.5f;
+            drawList.AddLine(new Vector2(x, top), new Vector2(x, bottom), ImGui.GetColorU32(Violet(0.6f)), Pixels(0.12f));
+        }
+
+        if (boxed) {
+            Gap(0.6f);
+            // As wide as the bar: ImGui draws a framed header half the window's padding past the text on each side.
+            var extend = MathF.Floor(ImGui.GetStyle().WindowPadding.X * 0.5f);
+            var min = new Vector2(left - extend, barBottom + Pixels(0.12f));
+            var max = new Vector2(right + extend, ImGui.GetCursorScreenPos().Y);
+            drawList.ChannelsSetCurrent(0);
+            var rounding = ImGui.GetStyle().FrameRounding;
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(new Vector4(1, 1, 1, 0.045f)), rounding);
+            drawList.AddRect(min, max, ImGui.GetColorU32(Violet(0.25f)), rounding);
+            drawList.ChannelsMerge();
+        }
+
+        // More room before the next question.
         Gap(ItemGap);
     }
 
@@ -142,7 +186,7 @@ internal static class TextPage
             (Block.Heading, _) => ParagraphGap,
             (Block.Item, Block.Item) => ItemGap,
             (Block.Paragraph, Block.Item) => ItemGap,
-            (Block.Question, Block.Question) => ItemGap,
+            (Block.Question, Block.Question) => BarGap,
             _ => ParagraphGap,
         };
 
@@ -153,8 +197,11 @@ internal static class TextPage
         last = block;
     }
 
-    /// <summary>The words, wrapped at the right edge, each line <see cref="LineGap"/> under the one before.</summary>
-    private static void Flow(Span[] spans)
+    /// <summary>
+    /// The words, wrapped at the right edge (<paramref name="rightInset"/> before it), each line <see cref="LineGap"/>
+    /// under the one before.
+    /// </summary>
+    private static void Flow(Span[] spans, float rightInset = 0)
     {
         var words = Words(spans);
         if (words.Count == 0) {
@@ -162,7 +209,7 @@ internal static class TextPage
         }
 
         var space = ImGui.CalcTextSize(" ").X;
-        var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X - rightInset;
 
         // New lines start where the text does (under the text after a bullet, too), and the group is one item.
         using var group = ImRaii.Group();
