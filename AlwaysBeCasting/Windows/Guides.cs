@@ -14,6 +14,7 @@ internal static class Guides
         new("Margins (Late GCDs tab)", Margins, Open: true),
         new("Overlay tab", Overlay),
         new("Reports tab", Reports),
+        new("Duties tab", Duties),
     ]);
 
     public static GuideWindow Report() => new("Always Be Casting: Report guide", "ABCReportGuide",
@@ -47,8 +48,8 @@ internal static class Guides
     private static void Overlay()
     {
         TextPage.Bullet(Name("Show the overlay in duties"),
-            ": the live numbers during fights, in duties and at training dummies. While the Settings are open, it " +
-            "shows a preview you can move.");
+            ": the live numbers during the fights you track (Duties tab). While the Settings are open, it shows a " +
+            "preview you can move.");
         TextPage.Bullet(Name("The last late GCD"), ": your most recent late GCD, shown like a row of the Report.");
         TextPage.Bullet(Name("Counters"),
             ": the time lost and how many late GCDs, for each type: Pure (nothing woven between two GCDs), Single, " +
@@ -79,6 +80,20 @@ internal static class Guides
             $"The reports of the last {ReportStore.RecentLimit} duties are kept. To keep one for good, use ",
             Name("Save duty"),
             " in the Report window.");
+    }
+
+    private static void Duties()
+    {
+        TextPage.Paragraph(
+            "Choose where your fights are tracked. Where a type is off, there's no Overlay and no Report. All are on " +
+            "at first.");
+        TextPage.Bullet(Name("Raids"), ": normal and savage.");
+        TextPage.Bullet(Name("Alliance raids"), ": the chaotic alliance raid too.");
+        TextPage.Bullet(Name("Other duties"),
+            ": everything else, like guildhests, deep dungeons, variant and criterion dungeons, Eureka, Bozja, Occult " +
+            "Crescent, treasure dungeons, quest battles and the Masked Carnivale.");
+        TextPage.Bullet(Name("Training dummies"), ": striking dummies outside duties.");
+        TextPage.Paragraph("PvP is never tracked.");
     }
 
     private static void Delay()

@@ -168,7 +168,14 @@ the game does.
   without the press hook, only the press errors (562, 565, 566). Seen in game (0.1.3.0, the user's Red Mage
   at a dummy, in range): 598 "Target out of range." twice with no press refused and no GCD late, which 0.1.3.0
   flagged; likely the auto-attack's (not yet seen which). `FightRecorder` runs a tracker
-  per fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count). Dummy fights
+  per fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count), only where the
+  settings' Duties tab tracks it (the user's request, 0.1.4.1; `DutySettings`, all on by default): dungeons, trials,
+  raids, alliance raids, ultimates, other duties, training dummies. A place's kind (`GameData.DutyKindOf`, on the
+  snapshot) comes from its Duty Finder entry (`TerritoryType.ContentFinderCondition`, as the duty's name;
+  checked in the sheets: every dungeon's, trial's, raid's and ultimate's place points back to it) by `DutyKinds.Of`
+  (tested): ContentType 2, 4, 5 (three parties in its ContentMemberType: an alliance raid), 28, and 37 (the chaotic
+  alliance raid); anything else is Other. It is checked when a fight would start, so turning a kind off lets the fight
+  in progress end as usual; between fights in a duty whose kind is off the overlay shows nothing. Dummy fights
   (the user wants to test on them): a battle NPC named BNpcName 541 "striking dummy" or 13078 "timeworn striking
   dummy" (`GameData.DummyNameIds`, checked in the sheet), targetable and alive, on the player's enmity list
   (`UIState.Hater`) or with the `InCombat` flag, starts one outside a duty; it counts as an enemy, so no downtime while
@@ -295,6 +302,7 @@ gone from rows like the user's Death Rattle one, the tooltips saying where they 
 the welcome window (opening by itself once, its links) and the guides' ? title bar buttons; from 0.1.3.9: their
 spacing; from 0.1.4.0: look-aways (whether an enemy's look-away effect reaches the effect hook, the cast's end against
 its effect, the scans seeing an untargetable statue's casts, which action ids Kefka's statue uses in the ultimate, and
-look-at mechanics other than Ave Maria), and the second after downtime. Seen in game (0.1.3.8, the user): the welcome and the guides, their text too tight to read.
+look-at mechanics other than Ave Maria), and the second after downtime; from 0.1.4.1: each duty's kind (the debug
+window's first line) and the Duties tab's toggles. Seen in game (0.1.3.8, the user): the welcome and the guides, their text too tight to read.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

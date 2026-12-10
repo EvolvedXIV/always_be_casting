@@ -63,7 +63,7 @@ public sealed class Plugin : IDalamudPlugin
         Configuration = PluginConfiguration.Load();
         Data = new GameData();
         Reports = new ReportService(pluginInterface.GetPluginConfigDirectory());
-        Recorder = new FightRecorder(Data);
+        Recorder = new FightRecorder(Data, kind => Configuration.Duties.Tracks(kind));
         Recorder.FightEnded += OnFightEnded;
 
         // The guides first: the settings and the report windows put a ? in their title bars that opens them.

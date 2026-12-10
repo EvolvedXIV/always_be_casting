@@ -118,3 +118,29 @@ public sealed class ReportSettings
 
     public bool OpenWhenFightEnds;
 }
+
+/// <summary>
+/// Where fights are tracked (the overlay and the reports), by kind of duty; all on by default. PvP never is.
+/// </summary>
+[Serializable]
+public sealed class DutySettings
+{
+    public bool Dungeons = true;
+    public bool Trials = true;
+    public bool Raids = true;
+    public bool AllianceRaids = true;
+    public bool Ultimates = true;
+    public bool OtherDuties = true;
+    public bool TrainingDummies = true;
+
+    public bool Tracks(DutyKind kind) => kind switch
+    {
+        DutyKind.Dungeon => Dungeons,
+        DutyKind.Trial => Trials,
+        DutyKind.Raid => Raids,
+        DutyKind.AllianceRaid => AllianceRaids,
+        DutyKind.Ultimate => Ultimates,
+        DutyKind.TrainingDummy => TrainingDummies,
+        _ => OtherDuties,
+    };
+}
