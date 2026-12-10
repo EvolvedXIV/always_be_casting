@@ -12,6 +12,9 @@ public sealed class PluginConfiguration : IPluginConfiguration
     public MissSettings Misses = new();
     public ReportSettings Reports = new();
 
+    /// <summary>Which kinds of duty are tracked (from 0.1.4.1; older configurations get every kind).</summary>
+    public DutySettings Duties = new();
+
     /// <summary>The welcome window was shown and closed: it no longer opens by itself.</summary>
     public bool WelcomeShown;
 
@@ -20,6 +23,7 @@ public sealed class PluginConfiguration : IPluginConfiguration
         Overlay ??= new OverlaySettings();
         Misses ??= new MissSettings();
         Reports ??= new ReportSettings();
+        Duties ??= new DutySettings();
         Overlay.Sanitize();
         Misses.Sanitize();
     }

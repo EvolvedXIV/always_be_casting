@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using AlwaysBeCasting.Analysis;
+using Dalamud.Game;
 using Lumina.Excel.Sheets;
 using LuminaAction = Lumina.Excel.Sheets.Action;
 using Role = AlwaysBeCasting.Analysis.Role;
@@ -41,6 +43,7 @@ internal sealed class GameData
     private readonly ConcurrentDictionary<uint, StatusInfo> statuses = new();
     private readonly ConcurrentDictionary<uint, string> messages = new();
     private readonly ConcurrentDictionary<uint, bool> lookAways = new();
+    private readonly ConcurrentDictionary<uint, DutyKind> dutyKinds = new();
     private readonly HashSet<uint> lockingStatuses;
 
     public GameData()
@@ -80,6 +83,40 @@ internal sealed class GameData
         dummy = string.IsNullOrEmpty(dummy) ? "Striking dummy" : char.ToUpperInvariant(dummy[0]) + dummy[1..];
         var place = DutyName(territoryId);
         return place.Length > 0 ? $"{dummy} ({place})" : dummy;
+    }
+
+    /// <summary>
+    /// The kind of duty a place is, from its Duty Finder entry (as <see cref="DutyName"/>; checked in the sheets: every
+    /// dungeon's, trial's, raid's and ultimate's place points back to it). Other when it has none.
+    /// </summary>
+    public DutyKind DutyKindOf(uint territoryId) => dutyKinds.GetOrAdd(territoryId, static id =>
+    {
+        if (Service.DataManager.GetExcelSheet<TerritoryType>().GetRowOrDefault(id)?.ContentFinderCondition.ValueNullable is not { } duty) {
+            return DutyKind.Other;
+        }
+
+        var (group, name) = EnglishNames(duty.ContentUICategory.RowId, duty.RowId);
+        return DutyKinds.Of(duty.ContentType.RowId, duty.ContentMemberType.ValueNullable?.PartyCount ?? 1, duty.HighEndDuty,
+            group, name);
+    });
+
+    /// <summary>
+    /// A duty's English names for <see cref="DutyKinds.Of"/>, whatever the game's language: its group in the Duty Finder
+    /// (ContentUICategory: "Savage Raids (Heavensward)") and its own ("Another Aloalo Island (Savage)"); "" where the
+    /// English sheets can't be read.
+    /// </summary>
+    private static (string Group, string Name) EnglishNames(uint groupId, uint dutyId)
+    {
+        try {
+            var data = Service.DataManager;
+            return (
+                data.GetExcelSheet<ContentUICategory>(ClientLanguage.English).GetRowOrDefault(groupId)?.Name.ExtractText() ?? "",
+                data.GetExcelSheet<ContentFinderCondition>(ClientLanguage.English).GetRowOrDefault(dutyId)?.Name.ExtractText() ?? "");
+        }
+        catch (Exception e) {
+            Service.Log.Warning(e, "Could not read the duties' English names");
+            return ("", "");
+        }
     }
 
     /// <summary>The duty's name: the Duty Finder's, or the place's.</summary>

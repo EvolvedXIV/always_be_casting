@@ -20,6 +20,7 @@
         <Compile Include="../AlwaysBeCasting/Analysis/TimingBuffs.cs" Link="Plugin/TimingBuffs.cs" />
         <Compile Include="../AlwaysBeCasting/Analysis/DutyRuns.cs" Link="Plugin/DutyRuns.cs" />
         <Compile Include="../AlwaysBeCasting/Analysis/RangeMessages.cs" Link="Plugin/RangeMessages.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/DutyKinds.cs" Link="Plugin/DutyKinds.cs" />
         <Compile Include="../AlwaysBeCasting/Configuration/Settings.cs" Link="Plugin/Settings.cs" />
         <Compile Include="../AlwaysBeCasting/Reports/ReportStore.cs" Link="Plugin/ReportStore.cs" />
     </ItemGroup>

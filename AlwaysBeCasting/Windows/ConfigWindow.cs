@@ -8,7 +8,10 @@ using Dalamud.Interface.Windowing;
 
 namespace AlwaysBeCasting.Windows;
 
-/// <summary>The settings: the overlay, what counts as a late GCD per role, and what happens after a fight.</summary>
+/// <summary>
+/// The settings: the overlay, what counts as a late GCD per role, what happens after a fight, and which kinds of duty
+/// are tracked.
+/// </summary>
 internal sealed class ConfigWindow : Window
 {
     private readonly Plugin plugin;
@@ -49,6 +52,12 @@ internal sealed class ConfigWindow : Window
                 using (var tab = ImRaii.TabItem("Overlay")) {
                     if (tab) {
                         changed |= DrawOverlayTab();
+                    }
+                }
+
+                using (var tab = ImRaii.TabItem("Duties")) {
+                    if (tab) {
+                        changed |= DrawDutiesTab();
                     }
                 }
 
@@ -185,8 +194,43 @@ internal sealed class ConfigWindow : Window
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
         ImGui.TextDisabled(
-            "A report is made after every fight in a duty (not PvP) and at training dummies, grouped by duty. The fights " +
-            $"of the last {ReportStore.RecentLimit} duties are kept; saved duties are kept until you delete them.");
+            "A report is made after each fight you track (Duties tab), grouped by duty. The fights of the last " +
+            $"{ReportStore.RecentLimit} duties are kept; saved duties are kept until you delete them.");
+        ImGui.PopTextWrapPos();
+        return changed;
+    }
+
+    private bool DrawDutiesTab()
+    {
+        var d = config.Duties;
+        var changed = ImGui.Checkbox("Training dummies", ref d.TrainingDummies);
+        Widgets.HelpMarker("Striking dummies outside duties.");
+
+        Widgets.SectionHeader("Regular Duty");
+        changed |= ImGui.Checkbox("Dungeons", ref d.Dungeons);
+        changed |= ImGui.Checkbox("Trials", ref d.Trials);
+        Widgets.HelpMarker("Normal and hard.");
+        changed |= ImGui.Checkbox("Raids", ref d.Raids);
+        Widgets.HelpMarker("Normal raids.");
+        changed |= ImGui.Checkbox("Alliance raids", ref d.AllianceRaids);
+        changed |= ImGui.Checkbox("Other duties", ref d.OtherDuties);
+        Widgets.HelpMarker(
+            "Everything else, like guildhests, deep dungeons, variant and criterion dungeons (not savage), Eureka, " +
+            "Bozja, Occult Crescent, treasure dungeons, quest battles and the Masked Carnivale.");
+
+        Widgets.SectionHeader("High-end Duty");
+        changed |= ImGui.Checkbox("Savage raids", ref d.SavageRaids);
+        Widgets.HelpMarker("Every savage raid, the older ones too.");
+        changed |= ImGui.Checkbox("Trials##highEnd", ref d.HighEndTrials);
+        Widgets.HelpMarker("Extreme and unreal.");
+        changed |= ImGui.Checkbox("Chaotic alliance raids", ref d.ChaoticAllianceRaids);
+        changed |= ImGui.Checkbox("Ultimate raids", ref d.UltimateRaids);
+        changed |= ImGui.Checkbox("Other duties##highEnd", ref d.HighEndOtherDuties);
+        Widgets.HelpMarker("Savage criterion dungeons.");
+
+        ImGui.Spacing();
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextDisabled("Where a type is off, there's no overlay and no report. PvP is never tracked.");
         ImGui.PopTextWrapPos();
         return changed;
     }

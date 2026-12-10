@@ -60,8 +60,8 @@ internal sealed class LiveView
 
 /// <summary>
 /// Runs on the framework thread: reads the game every update, feeds the current fight's <see cref="GcdTracker"/>
-/// with what the hooks saw, starts and ends fights (every combat inside a duty, not PvP), and hands finished fights
-/// to <see cref="FightEnded"/>.
+/// with what the hooks saw, starts and ends fights (every combat inside a duty, not PvP, where its kind is tracked),
+/// and hands finished fights to <see cref="FightEnded"/>.
 /// </summary>
 internal sealed class FightRecorder : IDisposable
 {
@@ -88,6 +88,9 @@ internal sealed class FightRecorder : IDisposable
 
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly GameData data;
+
+    /// <summary>The settings: whether fights in a kind of duty (or at a training dummy) are tracked.</summary>
+    private readonly Func<DutyKind, bool> tracks;
     private readonly GameReader reader;
     private readonly ActionHooks hooks;
     private readonly Queue<(GameEvent Event, string? Text)> recent = new();
@@ -126,14 +129,21 @@ internal sealed class FightRecorder : IDisposable
 
     private double lastScanSeen = double.NegativeInfinity;
 
+    /// <summary>A combat that isn't tracked was noted in the debug log (once, until it ends).</summary>
+    private bool untrackedNoted;
+
+    /// <summary>The last view was published in a duty whose kind isn't tracked.</summary>
+    private bool lastUntracked;
+
     private bool dutyEnded;
     private bool dutyEndsPending;
     private bool completionPending;
     private volatile bool dutyCompleted;
 
-    public FightRecorder(GameData data)
+    public FightRecorder(GameData data, Func<DutyKind, bool> tracks)
     {
         this.data = data;
+        this.tracks = tracks;
         reader = new GameReader(data);
         hooks = new ActionHooks(clock, data.IsLookAway);
 #if TESTING
@@ -191,7 +201,13 @@ internal sealed class FightRecorder : IDisposable
         }
 
         if (tracker is null && Fighting(snapshot)) {
-            StartFight(snapshot);
+            if (tracks(KindOf(snapshot))) {
+                StartFight(snapshot);
+            }
+            else if (!untrackedNoted) {
+                untrackedNoted = true;
+                Note(now, $"NOT TRACKED: {KindOf(snapshot)} is turned off in the settings");
+            }
         }
 
         if (fight is not null && snapshot.MainEnemyMaxHp > enemyMaxHp && !string.IsNullOrEmpty(snapshot.MainEnemy)) {
@@ -252,6 +268,10 @@ internal sealed class FightRecorder : IDisposable
             EndFight(now);
         }
 
+        if (!Fighting(snapshot)) {
+            untrackedNoted = false;
+        }
+
         TrackDutyEnd(snapshot);
         Publish(snapshot);
         previous = snapshot;
@@ -261,9 +281,16 @@ internal sealed class FightRecorder : IDisposable
     /// A fight is every combat in a duty (not PvP), and outside duties a combat with a training dummy, which goes on
     /// while the player is in combat (whatever they target), until they stop acting (<see cref="DummyIdleSeconds"/>).
     /// </summary>
+    /// <remarks>
+    /// Only where the settings track it (<see cref="tracks"/>): checked when a fight would start, so turning a kind off
+    /// lets the fight in progress end as usual, and turning one on during a combat starts tracking it then.
+    /// </remarks>
     private bool Fighting(GameSnapshot snapshot) =>
         snapshot.InCombat && !snapshot.PvP
         && (snapshot.InDuty || (!dummyIdle && (snapshot.DummyFight || (tracker is not null && dummyFight))));
+
+    /// <summary>Where a fight would be: the duty's kind, or outside duties a training dummy (the only fights there).</summary>
+    private static DutyKind KindOf(GameSnapshot snapshot) => snapshot.InDuty ? snapshot.DutyKind : DutyKind.TrainingDummy;
 
     /// <summary>
     /// When downtime that starts on this frame began: the scans that find no target or a stun run 10 times a second,
@@ -619,14 +646,19 @@ internal sealed class FightRecorder : IDisposable
     {
         var version = tracker?.Version ?? -1;
         var inDuty = snapshot.InDuty && !snapshot.PvP;
+
+        // In a duty whose kind isn't tracked (turned off, maybe during it), nothing is shown between fights.
+        var untracked = inDuty && tracker is null && !tracks(snapshot.DutyKind);
         var fightChanged = Live.Fighting != (tracker is not null);
-        if (!fightChanged && version == publishedVersion && inDuty == lastInDuty && !dutyEndsPending) {
+        if (!fightChanged && version == publishedVersion && inDuty == lastInDuty && !dutyEndsPending
+            && untracked == lastUntracked) {
             return;
         }
 
         var enteredDuty = inDuty && !lastInDuty;
         publishedVersion = version;
         lastInDuty = inDuty;
+        lastUntracked = untracked;
         dutyEndsPending = false;
 
         if (tracker is not null && fight is not null) {
@@ -647,7 +679,7 @@ internal sealed class FightRecorder : IDisposable
                 Gaps = tracker.Gaps.Select(g => g.Clone()).ToList(),
             };
         }
-        else if (enteredDuty || !Live.HasFight) {
+        else if (enteredDuty || !Live.HasFight || untracked) {
             // A new duty starts with nothing to show.
             Live = inDuty ? new LiveView { InDuty = true } : LiveView.Empty;
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using AlwaysBeCasting.Analysis;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -40,6 +41,9 @@ internal readonly record struct GameSnapshot
     /// <summary>The player's level (synced, in a synced duty).</summary>
     public int Level { get; init; }
     public uint TerritoryId { get; init; }
+
+    /// <summary>The kind of duty the place is (<see cref="GameData.DutyKindOf"/>), whether or not the player is in it.</summary>
+    public DutyKind DutyKind { get; init; }
     public bool InDuty { get; init; }
     public bool InCombat { get; init; }
     public bool PvP { get; init; }
@@ -115,6 +119,8 @@ internal sealed unsafe class GameReader(GameData data)
     private bool cantAct;
     private float lastCastElapsed;
     private double limitBreakSince = double.NaN;
+    private uint kindTerritory = uint.MaxValue;
+    private DutyKind dutyKind;
 
     public GameSnapshot Current { get; private set; }
 
@@ -137,6 +143,12 @@ internal sealed unsafe class GameReader(GameData data)
             }
         }
 
+        var territory = Service.ClientState.TerritoryType;
+        if (territory != kindTerritory) {
+            kindTerritory = territory;
+            dutyKind = data.DutyKindOf(territory);
+        }
+
         var snapshot = new GameSnapshot
         {
             Time = time,
@@ -144,7 +156,8 @@ internal sealed unsafe class GameReader(GameData data)
             EntityId = player?.EntityId ?? 0,
             ClassJobId = player?.ClassJob.RowId ?? 0,
             Level = player?.Level ?? 0,
-            TerritoryId = Service.ClientState.TerritoryType,
+            TerritoryId = territory,
+            DutyKind = dutyKind,
             InDuty = condition[ConditionFlag.BoundByDuty] || condition[ConditionFlag.BoundByDuty56] || condition[ConditionFlag.BoundByDuty95],
             InCombat = inCombat,
             PvP = Service.ClientState.IsPvP,

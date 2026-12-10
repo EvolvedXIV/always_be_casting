@@ -118,3 +118,42 @@ public sealed class ReportSettings
 
     public bool OpenWhenFightEnds;
 }
+
+/// <summary>
+/// Where fights are tracked (the overlay and the reports), split like the Duty Finder into regular and high-end duty
+/// (the user's design); all on by default. PvP never is.
+/// </summary>
+[Serializable]
+public sealed class DutySettings
+{
+    public bool TrainingDummies = true;
+
+    // Regular Duty.
+    public bool Dungeons = true;
+    public bool Trials = true;
+    public bool Raids = true;
+    public bool AllianceRaids = true;
+    public bool OtherDuties = true;
+
+    // High-end Duty.
+    public bool SavageRaids = true;
+    public bool HighEndTrials = true;
+    public bool ChaoticAllianceRaids = true;
+    public bool UltimateRaids = true;
+    public bool HighEndOtherDuties = true;
+
+    public bool Tracks(DutyKind kind) => kind switch
+    {
+        DutyKind.TrainingDummy => TrainingDummies,
+        DutyKind.Dungeon => Dungeons,
+        DutyKind.Trial => Trials,
+        DutyKind.Raid => Raids,
+        DutyKind.AllianceRaid => AllianceRaids,
+        DutyKind.SavageRaid => SavageRaids,
+        DutyKind.HighEndTrial => HighEndTrials,
+        DutyKind.ChaoticAllianceRaid => ChaoticAllianceRaids,
+        DutyKind.Ultimate => UltimateRaids,
+        DutyKind.HighEndOther => HighEndOtherDuties,
+        _ => OtherDuties,
+    };
+}

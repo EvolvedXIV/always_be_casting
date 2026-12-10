@@ -33,6 +33,9 @@ the game does.
 - Every text players see (windows, tooltips, chat) goes to the user for review before it goes to testing. Keep it
   short and plain, about what the player sees and does, not how the plugin works.
 - When the user asks whether something is possible, answer and ask what they want; don't build it yet.
+- The manifest's `Description` (shown in Dalamud's plugin installer when the plugin is opened) stays to the point:
+  80 words at most (the user's limit, room for the commands), the main functionality, not every feature (the user
+  found the old feature list "a wall of text"). Don't add a line to it for each new feature.
 
 ## How it works
 
@@ -168,7 +171,24 @@ the game does.
   without the press hook, only the press errors (562, 565, 566). Seen in game (0.1.3.0, the user's Red Mage
   at a dummy, in range): 598 "Target out of range." twice with no press refused and no GCD late, which 0.1.3.0
   flagged; likely the auto-attack's (not yet seen which). `FightRecorder` runs a tracker
-  per fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count). Dummy fights
+  per fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count), only where the
+  settings' Duties tab tracks it (the user's request and layout, 0.1.4.1: the second tab; `DutySettings`, all on by
+  default): training dummies first, then Regular Duty (dungeons, trials, raids, alliance raids, other duties) and
+  High-end Duty (savage raids, every one: the user didn't want only the Duty Finder's current tier; extreme and unreal
+  trials; chaotic alliance raids; ultimate raids; other duties: the savage criterion dungeons, the user's choice, while
+  Delubrum Reginae (Savage) and the Forked Tower stay regular), split like the Duty Finder. A place's kind
+  (`GameData.DutyKindOf`, on the snapshot) comes from its Duty Finder entry (`TerritoryType.ContentFinderCondition`, as
+  the duty's name;
+  checked in the sheets: every dungeon's, trial's, raid's and ultimate's place points back to it) by `DutyKinds.Of`
+  (tested): ContentType 2, 4, 5 (three parties in its ContentMemberType: an alliance raid), 28, 37 (chaotic); a
+  trial or one-party raid is high-end when the sheet's `HighEndDuty` mark is on (the Duty Finder's High-end Duty list:
+  only the current savage tier, the unreal trial, the chaotic alliance raid and the ultimates) or its Duty Finder group
+  (`ContentUICategory`, read in English whatever the game's language) is "Savage Raids (expansion)" or "High-end Trials
+  (expansion)" (checked against every row: 64 savage raids, all named "(Savage)"; 47 extreme, unreal and Minstrel's
+  Ballad trials, none left among the trials); a variant or criterion dungeon (ContentType 30) whose English name has
+  "(Savage)" is High-end Other (three: they alone need a full party of four with set roles); anything else is Other.
+  It is checked when a fight would start, so turning a kind off lets the fight in progress end as usual; between
+  fights in a duty whose kind is off the overlay shows nothing. Dummy fights
   (the user wants to test on them): a battle NPC named BNpcName 541 "striking dummy" or 13078 "timeworn striking
   dummy" (`GameData.DummyNameIds`, checked in the sheet), targetable and alive, on the player's enmity list
   (`UIState.Hater`) or with the `InCombat` flag, starts one outside a duty; it counts as an enemy, so no downtime while
@@ -295,6 +315,7 @@ gone from rows like the user's Death Rattle one, the tooltips saying where they 
 the welcome window (opening by itself once, its links) and the guides' ? title bar buttons; from 0.1.3.9: their
 spacing; from 0.1.4.0: look-aways (whether an enemy's look-away effect reaches the effect hook, the cast's end against
 its effect, the scans seeing an untargetable statue's casts, which action ids Kefka's statue uses in the ultimate, and
-look-at mechanics other than Ave Maria), and the second after downtime. Seen in game (0.1.3.8, the user): the welcome and the guides, their text too tight to read.
+look-at mechanics other than Ave Maria), and the second after downtime; from 0.1.4.1: each duty's kind (the debug
+window's first line) and the Duties tab's toggles. Seen in game (0.1.3.8, the user): the welcome and the guides, their text too tight to read.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.
