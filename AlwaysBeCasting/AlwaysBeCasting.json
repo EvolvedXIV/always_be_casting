@@ -2,7 +2,7 @@
   "Author": "EvolvedXIV",
   "Name": "Always Be Casting",
   "Punchline": "See the GCD time you lose, live and after every fight.",
-  "Description": "Measures the time lost between your GCDs in duties and at training dummies. A live overlay tracks it as you fight, and a report after each fight shows which GCDs were late, by how much, and why. It only reads the game. Open it with /abc.",
+  "Description": "Measures the time lost between your GCDs in duties and at training dummies. A live overlay tracks it as you fight, and a report after each fight shows which GCDs were late, by how much, and why. It only reads the game.\n\nOpen the report with /abc or /alwaysbecasting, and the settings with /abc settings.",
   "InternalName": "AlwaysBeCasting",
   "RepoUrl": "https://github.com/EvolvedXIV/always_be_casting",
   "ApplicableVersion": "any",
