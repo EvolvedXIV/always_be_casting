@@ -286,6 +286,35 @@ public class RulesTests
     }
 
     [Fact]
+    public void UntickingNoneHidesTheRowsWithNothingInTheirInfoColumn()
+    {
+        var plain = Lagged(0.22, 0.07); // late, and nothing to flag
+        var lagOnly = Lagged(0.12, 0.07);
+        var ranged = Lagged(0.22, 0.07);
+        ranged.RangeFlags.Add(new RangeFlag { Time = 1, MessageId = 565 });
+        var overWoven = Gap(delay: 0.2, weaves: 3, expected: 2.3);
+        var restarted = Lagged(0.22, 0.07);
+        restarted.RecastLag = 0.05;
+        var gaps = new List<GapRecord> { plain, lagOnly, ranged, overWoven, restarted };
+
+        var all = new GapFilter(0.1);
+        var flaggedOnly = new GapFilter(0.1, ShowUnflagged: false);
+        Assert.All(gaps, gap => Assert.True(all.Shows(gap)));
+        Assert.False(flaggedOnly.Shows(plain));
+        Assert.True(flaggedOnly.Shows(lagOnly));
+        Assert.True(flaggedOnly.Shows(ranged));
+        Assert.True(flaggedOnly.Shows(overWoven)); // over weaving is in the Info column too
+        Assert.False(flaggedOnly.Shows(restarted)); // its flag shows only with the debug window's option
+        Assert.True((flaggedOnly with { ListTimerRestarts = true }).Shows(restarted));
+        Assert.Equal(all.Totals(gaps).TotalCount, flaggedOnly.Totals(gaps).TotalCount); // the time lost still counts them
+
+        // The same rows as the Info column draws something for.
+        foreach (var view in new[] { all, all with { ListTimerRestarts = true } }) {
+            Assert.All(gaps, gap => Assert.Equal(gap.InfoFlags(view.Margin, view.ListTimerRestarts).Count > 0, view.HasInfo(gap)));
+        }
+    }
+
+    [Fact]
     public void TheServersLagIsTheAverageOfTheActionsBeforeTheGcdReady()
     {
         // The leading GCD at 0 (80 ms of lag), two weaves (40 and 120 ms), the GCD ready at 2.5, a weave after it
