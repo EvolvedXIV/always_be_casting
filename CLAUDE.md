@@ -106,8 +106,12 @@ the game does.
     (`GapRecord.LookAways`, from the leading GCD up to the next), even a gap already closed. The report shows an Info
     flag (eye, `GapFlags.LookAway`, filterable) and the Total GCD Delay in green when the delay is at most a GCD
     (`GapRecord.GcdRecast`: the leading GCD's recast, after downtime the trailing one's, else 2.5 s) plus the margin
-    (`LookAwayForgiven`; blue, late only because of lag, comes first). The overlay shows neither (the user's choice), and
-    the time lost, the counts and the Player GCD Delay's colours are unchanged. Testing builds log every enemy cast
+    (`LookAwayForgiven`). Such a GCD lost no time (the user: "it should not be considered Time Lost, but show in the
+    Report"): `CategoryTotals.Of` leaves it out of every count and time (only `LookAwayCount`/`LookAwayTime`, which the
+    header's (?) mentions), so the report's header and Summary, the duty list and overview, the chat summary and the
+    overlay's counters skip it; its Player GCD Delay is grey, its tooltip names no slow steps, and green comes before blue.
+    The overlay shows no look-aways (the user's choice): no flag, no green, and a forgiven GCD is never its last late
+    one. Testing builds log every enemy cast
     (name, id, cast effect, caster, untargetable) and every look-away, to find the ones missed (the user: failing to flag
     some is fine);
   - weave category by oGCD count (3+ is Multi), or Over weaving when the leading GCD's cast plus its own and every
@@ -202,8 +206,8 @@ the game does.
   run with several fights opening to them (number, enemy, time lost) and to its overview (`DrawRun`: the fights'
   totals added up, `CategoryTotals.Sum`, each at its role's margin, and a table of the fights). Save works on the
   whole run ("Save duty"); Delete on a fight or a run. The report's table, in the user's order: Time | Total GCD Delay
-  (the whole delay: white when late, blue when late only because of lag, green when a look-away forgives it) | Player
-  GCD Delay (`GapRecord.PlayerDelay`,
+  (the whole delay: white when late, green when a look-away forgives it, blue when late only because of lag) | Player
+  GCD Delay (`GapRecord.PlayerDelay`, grey when not counted,
   the delay less the lag; the user found a 0.58s delay in orange misleading when 0.31s of it was lag: white under 5
   times the margin, yellow from 5 to 10 times, red over, `Severities.OfPlayerDelay`, tested) | Lag (coloured by the
   server's lag, not the lag in the delay, the user's thresholds: `GapRecord.AverageLag`, the average `LagEffect` of

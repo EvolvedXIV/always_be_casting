@@ -178,6 +178,40 @@ public class RulesTests
     }
 
     [Fact]
+    public void ALateGcdALookAwayForgivesLosesNoTime()
+    {
+        // 1.5 s late after a gaze, within a 2.5 s GCD and 100 ms: listed, but in no total. 2.7 s late: it counts.
+        var forgiven = Lagged(1.5, 0.07);
+        forgiven.Actions[0].Recast = 2.5;
+        forgiven.LookAways.Add(new LookAwayFlag { Time = 2.0, ActionId = 500 });
+        forgiven.RangeFlags.Add(new RangeFlag { Time = 1, MessageId = 565 });
+        var tooLate = Gap(delay: 2.7, weaves: 1);
+        tooLate.Actions[0].Recast = 2.5;
+        tooLate.LookAways.Add(new LookAwayFlag { Time = 3.0, ActionId = 500 });
+        var late = Gap(delay: 0.3, weaves: 0);
+
+        var totals = CategoryTotals.Of([forgiven, tooLate, late], 0.1);
+        Assert.Equal(2, totals.TotalCount);
+        Assert.Equal(3.0, totals.TotalTime, 9);
+        Assert.Equal(3.0, totals.TotalPlayerTime, 9);
+        Assert.Equal(0, totals.Lag, 9);
+        Assert.Equal(0, totals.OutOfRangeCount);
+        Assert.Equal(1, totals.LookAwayCount);
+        Assert.Equal(1.5, totals.LookAwayTime, 9);
+
+        // The report still lists it, and the overlay's options don't bring it back.
+        Assert.True(new GapFilter(0.1).IsListed(forgiven));
+        Assert.Equal(2, CategoryTotals.Of([forgiven, tooLate, late], 0.1, skipLagOnlyCounts: true, takeOutLag: true).TotalCount);
+
+        var duty = CategoryTotals.Sum([totals, totals]);
+        Assert.Equal(2, duty.LookAwayCount);
+        Assert.Equal(3.0, duty.LookAwayTime, 9);
+
+        // At a 1 s margin the gaze's row is forgiven up to 3.5 s: the 2.7 s one too.
+        Assert.Equal(2, CategoryTotals.Of([forgiven, tooLate, late], 1.0).LookAwayCount);
+    }
+
+    [Fact]
     public void ADutysTotalsAreItsFightsAddedUp()
     {
         // A healer's fight at 100 ms and a tank's at 50 ms: each at its own margin.

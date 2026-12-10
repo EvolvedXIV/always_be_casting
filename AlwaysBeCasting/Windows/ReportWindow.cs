@@ -424,7 +424,7 @@ internal sealed class ReportWindow : Window
             .Select(r => $"{RoleName(r)} {plugin.Configuration.Misses.MarginMs(r)} ms"));
         TimeLostLine(totals,
             $"{run.Fights.Sum(f => f.Report.GcdCount)} GCDs; late means over the margin configured for each fight's role " +
-            $"({margins}; in the settings, Late GCDs tab).\n{TimeLostHelp}{LagOnlyHelp(totals)}");
+            $"({margins}; in the settings, Late GCDs tab).\n{TimeLostHelp}{LagOnlyHelp(totals)}{LookAwayHelp(totals)}");
 
         if (ImGui.CollapsingHeader("Summary", ImGuiTreeNodeFlags.None)) {
             DrawSummary(totals, run.Fights.Sum(f => f.Report.Downtime));
@@ -556,7 +556,7 @@ internal sealed class ReportWindow : Window
             ? $"late means over the configured margin of {marginMs} ms (for {role}, in the settings: Late GCDs tab)."
             : $"late means over {marginMs} ms here, as the Filters below set it for this look. The configured margin for " +
                 $"{role} is {settingsMarginMs} ms (in the settings: Late GCDs tab).";
-        TimeLostLine(totals, $"{report.GcdCount} GCDs; {lateMeans}\n{TimeLostHelp}{LagOnlyHelp(totals)}");
+        TimeLostLine(totals, $"{report.GcdCount} GCDs; {lateMeans}\n{TimeLostHelp}{LagOnlyHelp(totals)}{LookAwayHelp(totals)}");
 
         if (ImGui.CollapsingHeader("Summary", ImGuiTreeNodeFlags.None)) {
             DrawSummary(totals, report.Downtime);
@@ -614,6 +614,16 @@ internal sealed class ReportWindow : Window
         0 => "",
         1 => "\n1 of the late GCDs is late only because of lag (the Wifi icon in the Info column).",
         var n => $"\n{n} of the late GCDs are late only because of lag (the Wifi icon in the Info column).",
+    };
+
+    /// <summary>The late GCDs a look-away forgives (green): listed, but not counted.</summary>
+    private static string LookAwayHelp(CategoryTotals totals) => totals.LookAwayCount switch
+    {
+        0 => "",
+        1 => $"\n1 more GCD was late ({Widgets.Seconds(totals.LookAwayTime)}) when an enemy's look-away went off, within a GCD " +
+            "plus the margin: it's green, and isn't counted.",
+        var n => $"\n{n} more GCDs were late ({Widgets.Seconds(totals.LookAwayTime)}) when an enemy's look-away went off, " +
+            "within a GCD plus the margin: they're green, and aren't counted.",
     };
 
     private static string LateGcds(int count) => count == 1 ? "1 late GCD" : $"{count} late GCDs";
@@ -870,10 +880,11 @@ internal sealed class ReportWindow : Window
                 $"less time you couldn't act. A GCD is late when this is over the {Widgets.Milliseconds(margin)} margin; " +
                 $"blue when it's late only because of lag: within the margin without it, and you acted in time (within " +
                 $"{Widgets.Milliseconds(stepMargin)} of when you could, or early enough for your weaves to fit before the GCD " +
-                "was ready); green when an enemy's look-away went off between the GCDs and it's within a GCD plus the margin. " +
-                "Hover a value for why.",
+                "was ready); green when an enemy's look-away went off between the GCDs and it's within a GCD plus the margin: " +
+                "not counted in the time lost. Hover a value for why.",
             $"Your part: the total GCD delay less the lag. White under 5 times the {Widgets.Milliseconds(margin)} margin " +
-                $"({Widgets.Milliseconds(5 * margin)}), yellow from 5 to 10 times ({Widgets.Milliseconds(10 * margin)}), red over.",
+                $"({Widgets.Milliseconds(5 * margin)}), yellow from 5 to 10 times ({Widgets.Milliseconds(10 * margin)}), red over; " +
+                "grey when it isn't counted in the time lost.",
             "The part of the delay your actions spent waiting on the server's answers. Its colour is the server's lag: the " +
                 "average lag of the actions up to the GCD ready, white under 50 ms, yellow from 50 to 150 ms, red over.",
             "What else happened: hover a flag for details. Click the header to put the rows with the same flags together; " +

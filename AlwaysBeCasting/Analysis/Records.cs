@@ -520,7 +520,7 @@ public sealed class GapRecord
 
     /// <summary>
     /// Enemies' look-away (or look-at) mechanics that went off during the gap, in time order (reports from 0.1.4.0 on):
-    /// the player may have held a GCD to look away. A late GCD within a GCD and the margin is forgiven
+    /// the player may have held a GCD to look away. A late GCD within a GCD and the margin is forgiven: no time lost
     /// (<see cref="LookAwayForgiven"/>).
     /// </summary>
     public List<LookAwayFlag> LookAways { get; set; } = [];
@@ -564,7 +564,8 @@ public sealed class GapRecord
     /// <summary>
     /// A late GCD that a look-away forgives (the report's green Total GCD Delay; the user's rule): an enemy's look-away went
     /// off in the gap, and the delay is at most a GCD (<see cref="GcdRecast"/>, or <see cref="GcdTracker.DefaultRecast"/>
-    /// when it has none) plus <paramref name="margin"/>.
+    /// when it has none) plus <paramref name="margin"/>. It lost no time: the report lists it, but no total counts it
+    /// (<see cref="CategoryTotals"/>).
     /// </summary>
     public bool LookAwayForgiven(double margin) =>
         LookAways.Count > 0 && IsMiss(margin) && Delay <= (GcdRecast ?? GcdTracker.DefaultRecast) + margin + 1e-9;
@@ -935,7 +936,9 @@ public sealed class GapRecord
 
 /// <summary>
 /// Late GCDs per weave category: how many, and the time they lost, with the player's part and the lag's (each late GCD's
-/// <see cref="GapRecord.PlayerDelay"/> and <see cref="GapRecord.Lag"/>: they add up to its delay).
+/// <see cref="GapRecord.PlayerDelay"/> and <see cref="GapRecord.Lag"/>: they add up to its delay). A late GCD a look-away
+/// forgives (<see cref="GapRecord.LookAwayForgiven"/>) lost no time (the user's rule): it is only in
+/// <see cref="LookAwayCount"/> and <see cref="LookAwayTime"/>.
 /// </summary>
 public sealed class CategoryTotals
 {
@@ -974,6 +977,12 @@ public sealed class CategoryTotals
     /// <summary>The player's part of their time lost: their delays less the lag.</summary>
     public double OutOfRangePlayerTime { get; private set; }
 
+    /// <summary>Late GCDs a look-away forgives: not in the counts or the times.</summary>
+    public int LookAwayCount { get; private set; }
+
+    /// <summary>Their delays, added up: not time lost.</summary>
+    public double LookAwayTime { get; private set; }
+
     /// <summary>Totals of the gaps that are late at <paramref name="margin"/>.</summary>
     /// <param name="skipLagOnlyCounts">A GCD late only because of lag isn't counted.</param>
     /// <param name="takeOutLag">
@@ -986,6 +995,12 @@ public sealed class CategoryTotals
         var totals = new CategoryTotals();
         foreach (var gap in gaps) {
             if (!gap.IsMiss(margin)) {
+                continue;
+            }
+
+            if (gap.LookAwayForgiven(margin)) {
+                totals.LookAwayCount++;
+                totals.LookAwayTime += gap.Delay;
                 continue;
             }
 
@@ -1029,6 +1044,8 @@ public sealed class CategoryTotals
             sum.LagOnlyCount += part.LagOnlyCount;
             sum.OutOfRangeCount += part.OutOfRangeCount;
             sum.OutOfRangePlayerTime += part.OutOfRangePlayerTime;
+            sum.LookAwayCount += part.LookAwayCount;
+            sum.LookAwayTime += part.LookAwayTime;
         }
 
         return sum;

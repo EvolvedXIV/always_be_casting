@@ -6,8 +6,8 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV th
 your GCDs in duties and against training dummies ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in the
-  fight, the total GCD delay (in blue when only lag made it late, in green when an enemy's look-away forgives it), your
-  part of it (the player GCD delay: the total less
+  fight, the total GCD delay (in blue when only lag made it late, in green when an enemy's look-away forgives it: not
+  time lost), your part of it (the player GCD delay: the total less
   the lag, yellow from 5 times your margin, red over 10 times) and the lag (coloured by the server's lag: the average
   lag of the actions up to the GCD ready, yellow from 50 ms, red over 150 ms), flags for an enemy's look-away, out of
   range, a cancelled cast, an action the server refused, late only because of lag, over weaving, and idle before or slow
@@ -43,10 +43,11 @@ your GCDs in duties and against training dummies ("always be casting").
   limit break. Waiting before it (the GCD was ready, and none came before it) and after it (more than a second to
   target and start a GCD) is. Actions the game refused because the target was out of range or line of sight, and casts
   it cancelled for range, are flagged in the report.
-- **Look-aways are flagged**: when an enemy's look-away mechanic (a gaze, or Kefka's statue's look at it or look away)
-  goes off between two GCDs, the report flags the row, and its total GCD delay is green when it's no more than one GCD
-  plus your margin. Any enemy counts, targetable or not. It still counts in the time lost, and the overlay leaves it
-  out. Not every look-away is caught: those the game marks as gazes, and Kefka's statue's.
+- **Look-aways are forgiven**: when an enemy's look-away mechanic (a gaze, or Kefka's statue's look at it or look away)
+  goes off between two GCDs, the report flags the row, and when its delay is no more than one GCD plus your margin it is
+  green and not counted in the time lost (nor in the overlay's counters or the chat summary). Any enemy counts,
+  targetable or not. The overlay shows no look-aways. Not every look-away is caught: those the game marks as gazes, and
+  Kefka's statue's.
 - **A margin per role** (tank, healer, melee, physical ranged, magical ranged): a GCD counts as late when it's more than
   that late. Defaults: 50 ms, and 100 ms for healers and magical ranged.
 - **Practice on a training dummy**: outside a duty, a fight against a striking dummy is recorded too, from when you
@@ -80,8 +81,8 @@ start), or what's left of the recast if that's longer; beyond that it's late (sl
 
 **Look-aways**: an enemy's action with the game's gaze cast effect (the eye over the caster while it casts; Mortal Gaze,
 Petrifaction, Demon Eye and some 230 others), or Kefka's statue's Ave Maria and Indolent Will, goes off when its effect
-comes, or when its cast ends if no effect is seen. The row it goes off in is flagged, and green when its delay is at most
-a GCD (the first GCD's recast) plus your margin. Its delay is unchanged.
+comes, or when its cast ends if no effect is seen. The row it goes off in is flagged, and when its delay is at most a GCD
+(the first GCD's recast) plus your margin it is green and lost no time: it stays in the report, but no total counts it.
 
 Each action locks you for a moment (its animation lock, 0.6s for most). A lock is no problem while it fits before the
 GCD is ready. The **lag** is how much longer than that the game kept you locked, waiting on the server's answer,

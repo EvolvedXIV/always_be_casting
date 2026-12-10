@@ -115,6 +115,7 @@ internal static class Guides
         TextPage.Bullet(Name("Player time lost"), ": the same without the lag: your part.");
         TextPage.Bullet(Name("Total lag time"), ": the part that was lag.");
         TextPage.Bullet("How many ", Name("late GCDs"), " there were.");
+        TextPage.Paragraph("Green delays (an enemy's look-away) aren't counted.");
     }
 
     private static void Summary()
@@ -144,7 +145,7 @@ internal static class Guides
         TextPage.Bullet(Name("Time"), ": when it was in the fight.");
         TextPage.Bullet(Name("Total GCD Delay"),
             ": how late the GCD was. Blue when it was late only because of lag. Green when an enemy's look-away went " +
-            "off, and the delay was no more than one GCD plus your margin.");
+            "off and the delay was no more than one GCD plus your margin: it isn't counted in the time lost.");
         TextPage.Bullet(Name("Player GCD Delay"),
             ": the delay without the lag. Yellow from 5 times your margin, red from 10 times.");
         TextPage.Bullet(Name("Lag"),
@@ -172,7 +173,7 @@ internal static class Guides
             "every action in time.");
         TextPage.Question("Why is a delay green?",
             "An enemy's look-away went off between those two GCDs, and the delay was no more than one GCD plus your " +
-            "margin. It still counts in the time lost. Some look-aways may not be caught.");
+            "margin, so it isn't counted in the time lost. Some look-aways may not be caught.");
         TextPage.Question("I had lag. Why isn't my delay blue?",
             "Somewhere before that GCD, you waited longer than your margin when you could have acted. Hover the delay " +
             "to see where.");
