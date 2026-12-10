@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using AlwaysBeCasting.Analysis;
+using Dalamud.Game;
 using Lumina.Excel.Sheets;
 using LuminaAction = Lumina.Excel.Sheets.Action;
 using Role = AlwaysBeCasting.Analysis.Role;
@@ -89,8 +91,24 @@ internal sealed class GameData
     /// </summary>
     public DutyKind DutyKindOf(uint territoryId) => dutyKinds.GetOrAdd(territoryId, static id =>
         Service.DataManager.GetExcelSheet<TerritoryType>().GetRowOrDefault(id)?.ContentFinderCondition.ValueNullable is { } duty
-            ? DutyKinds.Of(duty.ContentType.RowId, duty.ContentMemberType.ValueNullable?.PartyCount ?? 1)
+            ? DutyKinds.Of(duty.ContentType.RowId, duty.ContentMemberType.ValueNullable?.PartyCount ?? 1, duty.HighEndDuty,
+                DutyGroup(duty.ContentUICategory.RowId))
             : DutyKind.Other);
+
+    /// <summary>
+    /// A duty's group in the Duty Finder (ContentUICategory: "Savage Raids (Heavensward)") in English, whatever the
+    /// game's language, for <see cref="DutyKinds.Of"/>; "" if the English sheet can't be read.
+    /// </summary>
+    private static string DutyGroup(uint id)
+    {
+        try {
+            return Service.DataManager.GetExcelSheet<ContentUICategory>(ClientLanguage.English).GetRowOrDefault(id)?.Name.ExtractText() ?? "";
+        }
+        catch (Exception e) {
+            Service.Log.Warning(e, "Could not read the Duty Finder's groups in English");
+            return "";
+        }
+    }
 
     /// <summary>The duty's name: the Duty Finder's, or the place's.</summary>
     public static string DutyName(uint territoryId)

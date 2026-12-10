@@ -55,6 +55,12 @@ internal sealed class ConfigWindow : Window
                     }
                 }
 
+                using (var tab = ImRaii.TabItem("Duties")) {
+                    if (tab) {
+                        changed |= DrawDutiesTab();
+                    }
+                }
+
                 using (var tab = ImRaii.TabItem("Late GCDs")) {
                     if (tab) {
                         changed |= DrawMissesTab();
@@ -64,12 +70,6 @@ internal sealed class ConfigWindow : Window
                 using (var tab = ImRaii.TabItem("Reports")) {
                     if (tab) {
                         changed |= DrawReportsTab();
-                    }
-                }
-
-                using (var tab = ImRaii.TabItem("Duties")) {
-                    if (tab) {
-                        changed |= DrawDutiesTab();
                     }
                 }
             }
@@ -203,20 +203,28 @@ internal sealed class ConfigWindow : Window
     private bool DrawDutiesTab()
     {
         var d = config.Duties;
-        ImGui.TextUnformatted("Track fights in:");
-        var changed = ImGui.Checkbox("Dungeons", ref d.Dungeons);
+        var changed = ImGui.Checkbox("Training dummies", ref d.TrainingDummies);
+        Widgets.HelpMarker("Striking dummies outside duties.");
+
+        Widgets.SectionHeader("Regular Duty");
+        changed |= ImGui.Checkbox("Dungeons", ref d.Dungeons);
         changed |= ImGui.Checkbox("Trials", ref d.Trials);
+        Widgets.HelpMarker("Normal and hard.");
         changed |= ImGui.Checkbox("Raids", ref d.Raids);
-        Widgets.HelpMarker("Normal and savage.");
+        Widgets.HelpMarker("Normal raids.");
         changed |= ImGui.Checkbox("Alliance raids", ref d.AllianceRaids);
-        Widgets.HelpMarker("The chaotic alliance raid too.");
-        changed |= ImGui.Checkbox("Ultimates", ref d.Ultimates);
         changed |= ImGui.Checkbox("Other duties", ref d.OtherDuties);
         Widgets.HelpMarker(
             "Everything else, like guildhests, deep dungeons, variant and criterion dungeons, Eureka, Bozja, Occult " +
             "Crescent, treasure dungeons, quest battles and the Masked Carnivale.");
-        changed |= ImGui.Checkbox("Training dummies", ref d.TrainingDummies);
-        Widgets.HelpMarker("Striking dummies outside duties.");
+
+        Widgets.SectionHeader("High-end Duty");
+        changed |= ImGui.Checkbox("Savage raids", ref d.SavageRaids);
+        Widgets.HelpMarker("Every savage raid, the older ones too.");
+        changed |= ImGui.Checkbox("Trials##highEnd", ref d.HighEndTrials);
+        Widgets.HelpMarker("Extreme and unreal.");
+        changed |= ImGui.Checkbox("Chaotic alliance raids", ref d.ChaoticAllianceRaids);
+        changed |= ImGui.Checkbox("Ultimate raids", ref d.UltimateRaids);
 
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);

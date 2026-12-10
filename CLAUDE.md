@@ -169,13 +169,20 @@ the game does.
   at a dummy, in range): 598 "Target out of range." twice with no press refused and no GCD late, which 0.1.3.0
   flagged; likely the auto-attack's (not yet seen which). `FightRecorder` runs a tracker
   per fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count), only where the
-  settings' Duties tab tracks it (the user's request, 0.1.4.1; `DutySettings`, all on by default): dungeons, trials,
-  raids, alliance raids, ultimates, other duties, training dummies. A place's kind (`GameData.DutyKindOf`, on the
-  snapshot) comes from its Duty Finder entry (`TerritoryType.ContentFinderCondition`, as the duty's name;
+  settings' Duties tab tracks it (the user's request and layout, 0.1.4.1: the second tab; `DutySettings`, all on by
+  default): training dummies first, then Regular Duty (dungeons, trials, raids, alliance raids, other duties) and
+  High-end Duty (savage raids, every one: the user didn't want only the Duty Finder's current tier; extreme and unreal
+  trials; chaotic alliance raids; ultimate raids), split like the Duty Finder. A place's kind (`GameData.DutyKindOf`,
+  on the snapshot) comes from its Duty Finder entry (`TerritoryType.ContentFinderCondition`, as the duty's name;
   checked in the sheets: every dungeon's, trial's, raid's and ultimate's place points back to it) by `DutyKinds.Of`
-  (tested): ContentType 2, 4, 5 (three parties in its ContentMemberType: an alliance raid), 28, and 37 (the chaotic
-  alliance raid); anything else is Other. It is checked when a fight would start, so turning a kind off lets the fight
-  in progress end as usual; between fights in a duty whose kind is off the overlay shows nothing. Dummy fights
+  (tested): ContentType 2, 4, 5 (three parties in its ContentMemberType: an alliance raid), 28, 37 (chaotic); a
+  trial or one-party raid is high-end when the sheet's `HighEndDuty` mark is on (the Duty Finder's High-end Duty list:
+  only the current savage tier, the unreal trial, the chaotic alliance raid and the ultimates) or its Duty Finder group
+  (`ContentUICategory`, read in English whatever the game's language) is "Savage Raids (expansion)" or "High-end Trials
+  (expansion)" (checked against every row: 64 savage raids, all named "(Savage)"; 47 extreme, unreal and Minstrel's
+  Ballad trials, none left among the trials); anything else is Other (criterion and Bozja savage, the Forked Tower too).
+  It is checked when a fight would start, so turning a kind off lets the fight in progress end as usual; between
+  fights in a duty whose kind is off the overlay shows nothing. Dummy fights
   (the user wants to test on them): a battle NPC named BNpcName 541 "striking dummy" or 13078 "timeworn striking
   dummy" (`GameData.DummyNameIds`, checked in the sheet), targetable and alive, on the player's enmity list
   (`UIState.Hater`) or with the `InCombat` flag, starts one outside a duty; it counts as an enemy, so no downtime while

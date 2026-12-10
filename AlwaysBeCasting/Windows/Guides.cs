@@ -13,8 +13,8 @@ internal static class Guides
     [
         new("Margins (Late GCDs tab)", Margins, Open: true),
         new("Overlay tab", Overlay),
-        new("Reports tab", Reports),
         new("Duties tab", Duties),
+        new("Reports tab", Reports),
     ]);
 
     public static GuideWindow Report() => new("Always Be Casting: Report guide", "ABCReportGuide",
@@ -87,12 +87,14 @@ internal static class Guides
         TextPage.Paragraph(
             "Choose where your fights are tracked. Where a type is off, there's no Overlay and no Report. All are on " +
             "at first.");
-        TextPage.Bullet(Name("Raids"), ": normal and savage.");
-        TextPage.Bullet(Name("Alliance raids"), ": the chaotic alliance raid too.");
-        TextPage.Bullet(Name("Other duties"),
+        TextPage.Bullet(Name("Training dummies"), ": striking dummies outside duties.");
+        TextPage.Bullet(Name("Regular Duty"),
+            ": dungeons, normal and hard trials, normal raids, alliance raids, and ", Name("Other duties"),
             ": everything else, like guildhests, deep dungeons, variant and criterion dungeons, Eureka, Bozja, Occult " +
             "Crescent, treasure dungeons, quest battles and the Masked Carnivale.");
-        TextPage.Bullet(Name("Training dummies"), ": striking dummies outside duties.");
+        TextPage.Bullet(Name("High-end Duty"),
+            ": every savage raid (the older ones too), extreme and unreal trials, chaotic alliance raids and ultimate " +
+            "raids.");
         TextPage.Paragraph("PvP is never tracked.");
     }
 

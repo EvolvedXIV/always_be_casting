@@ -9,22 +9,37 @@ namespace AlwaysBeCasting.Tests;
 public sealed class DutyKindsTests
 {
     [Theory]
-    // ContentType rows from the sheets, with the number of parties of their ContentMemberType.
-    [InlineData(2u, 1, DutyKind.Dungeon)]
-    [InlineData(4u, 1, DutyKind.Trial)]
-    [InlineData(5u, 1, DutyKind.Raid)]
-    [InlineData(5u, 3, DutyKind.AllianceRaid)]
-    [InlineData(28u, 1, DutyKind.Ultimate)]
-    [InlineData(37u, 3, DutyKind.AllianceRaid)]
-    [InlineData(3u, 1, DutyKind.Other)]   // guildhests
-    [InlineData(21u, 1, DutyKind.Other)]  // deep dungeons
-    [InlineData(26u, 1, DutyKind.Other)]  // Eureka
-    [InlineData(29u, 1, DutyKind.Other)]  // Bozja (Save the Queen)
-    [InlineData(30u, 1, DutyKind.Other)]  // variant and criterion dungeons
-    [InlineData(38u, 1, DutyKind.Other)]  // Occult Crescent
-    [InlineData(0u, 1, DutyKind.Other)]   // no Duty Finder entry
-    public void ADutysKindComesFromItsDutyFinderCategory(uint contentType, int parties, DutyKind kind) =>
-        Assert.Equal(kind, DutyKinds.Of(contentType, parties));
+    // Rows of the Duty Finder's sheet: ContentType, its ContentMemberType's parties, the HighEndDuty mark, and the
+    // English ContentUICategory.
+    [InlineData(2u, 1, false, "Dungeons (Dawntrail)", DutyKind.Dungeon)]                    // Worqor Zormor
+    [InlineData(4u, 1, false, "Trials (A Realm Reborn)", DutyKind.Trial)]                   // the Navel (Hard)
+    [InlineData(4u, 1, false, "High-end Trials (Heavensward)", DutyKind.HighEndTrial)]      // Thok ast Thok (Extreme)
+    [InlineData(4u, 1, false, "High-end Trials (Endwalker)", DutyKind.HighEndTrial)]        // the Minstrel's Ballad: Zodiark's Fall
+    [InlineData(4u, 1, true, "High-end Trials (Dawntrail)", DutyKind.HighEndTrial)]         // Shinryu's Domain (Unreal)
+    [InlineData(5u, 1, false, "Raids (A Realm Reborn)", DutyKind.Raid)]                     // the Binding Coil of Bahamut - Turn 1
+    [InlineData(5u, 1, false, "Normal Raids (Dawntrail)", DutyKind.Raid)]                   // AAC Light-heavyweight M1
+    [InlineData(5u, 1, false, "Savage Raids (A Realm Reborn)", DutyKind.SavageRaid)]        // the Second Coil of Bahamut (Savage) - Turn 1
+    [InlineData(5u, 1, false, "Savage Raids (Dawntrail)", DutyKind.SavageRaid)]             // AAC Light-heavyweight M1 (Savage)
+    [InlineData(5u, 1, true, "Savage Raids (Dawntrail)", DutyKind.SavageRaid)]              // AAC Heavyweight M1 (Savage)
+    [InlineData(5u, 3, false, "Alliance Raids (Endwalker)", DutyKind.AllianceRaid)]         // Aglaia
+    [InlineData(28u, 1, true, "", DutyKind.Ultimate)]                                       // the Weapon's Refrain (Ultimate)
+    [InlineData(37u, 3, true, "", DutyKind.ChaoticAllianceRaid)]                            // the Cloud of Darkness (Chaotic)
+    [InlineData(3u, 1, false, "", DutyKind.Other)]                                          // guildhests
+    [InlineData(21u, 1, false, "", DutyKind.Other)]                                         // deep dungeons
+    [InlineData(29u, 1, false, "", DutyKind.Other)]                                         // Delubrum Reginae (Savage)
+    [InlineData(30u, 1, false, "", DutyKind.Other)]                                         // Another Aloalo Island (Savage)
+    [InlineData(38u, 1, false, "", DutyKind.Other)]                                         // Occult Crescent
+    [InlineData(0u, 1, false, "", DutyKind.Other)]                                          // no Duty Finder entry
+    public void ADutysKindComesFromItsDutyFinderEntry(uint contentType, int parties, bool highEnd, string group, DutyKind kind) =>
+        Assert.Equal(kind, DutyKinds.Of(contentType, parties, highEnd, group));
+
+    [Fact]
+    public void WithoutTheEnglishGroupsTheHighEndMarkStillFindsTheCurrentOnes()
+    {
+        Assert.Equal(DutyKind.SavageRaid, DutyKinds.Of(DutyKinds.Raids, 1, true, ""));
+        Assert.Equal(DutyKind.HighEndTrial, DutyKinds.Of(DutyKinds.Trials, 1, true, ""));
+        Assert.Equal(DutyKind.Raid, DutyKinds.Of(DutyKinds.Raids, 1, false, ""));
+    }
 
     [Fact]
     public void EveryKindIsTrackedAtFirst()
@@ -34,24 +49,30 @@ public sealed class DutyKindsTests
     }
 
     [Theory]
+    [InlineData(DutyKind.TrainingDummy)]
     [InlineData(DutyKind.Dungeon)]
     [InlineData(DutyKind.Trial)]
     [InlineData(DutyKind.Raid)]
     [InlineData(DutyKind.AllianceRaid)]
-    [InlineData(DutyKind.Ultimate)]
     [InlineData(DutyKind.Other)]
-    [InlineData(DutyKind.TrainingDummy)]
+    [InlineData(DutyKind.SavageRaid)]
+    [InlineData(DutyKind.HighEndTrial)]
+    [InlineData(DutyKind.ChaoticAllianceRaid)]
+    [InlineData(DutyKind.Ultimate)]
     public void EachToggleTurnsOffItsKindOnly(DutyKind off)
     {
         var duties = new DutySettings();
         switch (off) {
+            case DutyKind.TrainingDummy: duties.TrainingDummies = false; break;
             case DutyKind.Dungeon: duties.Dungeons = false; break;
             case DutyKind.Trial: duties.Trials = false; break;
             case DutyKind.Raid: duties.Raids = false; break;
             case DutyKind.AllianceRaid: duties.AllianceRaids = false; break;
-            case DutyKind.Ultimate: duties.Ultimates = false; break;
             case DutyKind.Other: duties.OtherDuties = false; break;
-            case DutyKind.TrainingDummy: duties.TrainingDummies = false; break;
+            case DutyKind.SavageRaid: duties.SavageRaids = false; break;
+            case DutyKind.HighEndTrial: duties.HighEndTrials = false; break;
+            case DutyKind.ChaoticAllianceRaid: duties.ChaoticAllianceRaids = false; break;
+            case DutyKind.Ultimate: duties.UltimateRaids = false; break;
         }
 
         Assert.False(duties.Tracks(off));
