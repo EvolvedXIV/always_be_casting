@@ -51,6 +51,13 @@ internal sealed record CastCancelledByServerEvent(double Time, uint ActionId, ui
 internal sealed record ForcedEvent(double Time, byte ActionType, uint ActionId, byte EffectType) : GameEvent(Time);
 
 /// <summary>
+/// An enemy's look-away (or look-at) mechanic went off: its action's effect came (<see cref="GameData.IsLookAway"/>),
+/// whoever it hit.
+/// </summary>
+/// <param name="CasterId">The enemy's entity id.</param>
+internal sealed record LookAwayEvent(double Time, uint ActionId, uint CasterId) : GameEvent(Time);
+
+/// <summary>
 /// Any other ActorControl message for the player, while the debug window's trace is on (testing builds): what the
 /// server told the client, for checking timings.
 /// </summary>
@@ -109,6 +116,7 @@ internal sealed unsafe class ActionHooks : IDisposable
     private const double RefusedPressMessageWindow = 0.25;
 
     private readonly Stopwatch clock;
+    private readonly Func<uint, bool> isLookAway;
     private readonly Hook<ActionManager.Delegates.UseActionLocation> useActionLocationHook;
     private readonly Hook<ActionEffectHandler.Delegates.Receive> receiveHook;
     private readonly Hook<ActionManager.Delegates.UseAction>? useActionHook;
@@ -159,9 +167,11 @@ internal sealed unsafe class ActionHooks : IDisposable
             : null;
     }
 
-    public ActionHooks(Stopwatch clock)
+    /// <param name="isLookAway">Whether an action is an enemy's look-away (<see cref="GameData.IsLookAway"/>).</param>
+    public ActionHooks(Stopwatch clock, Func<uint, bool> isLookAway)
     {
         this.clock = clock;
+        this.isLookAway = isLookAway;
         useActionLocationHook = Service.GameInteropProvider.HookFromAddress<ActionManager.Delegates.UseActionLocation>(
             (nint)ActionManager.MemberFunctionPointers.UseActionLocation, UseActionLocationDetour);
         receiveHook = Service.GameInteropProvider.HookFromAddress<ActionEffectHandler.Delegates.Receive>(
@@ -469,7 +479,8 @@ internal sealed unsafe class ActionHooks : IDisposable
 
     /// <summary>
     /// Called by the game for every action effect it receives, anyone's: the player's own are answers to their
-    /// requests, and anyone else's may knock the player back, draw them in or interrupt them.
+    /// requests, and anyone else's may knock the player back, draw them in or interrupt them, or be an enemy's
+    /// look-away going off.
     /// </summary>
     private void ReceiveDetour(
         uint casterEntityId, Character* casterPtr, Vector3* targetPos, ActionEffectHandler.Header* header,
@@ -489,8 +500,14 @@ internal sealed unsafe class ActionHooks : IDisposable
                     time, header->SourceSequence, header->ActionId, header->ActionType,
                     header->AnimationLock, manager != null ? manager->AnimationLock : -1));
             }
-            else if (effects != null && targetEntityIds != null && Forcing(header->NumTargets, effects, targetEntityIds, local) is { } effect) {
-                Events.Enqueue(new ForcedEvent(time, header->ActionType, header->ActionId, effect));
+            else {
+                if (effects != null && targetEntityIds != null && Forcing(header->NumTargets, effects, targetEntityIds, local) is { } effect) {
+                    Events.Enqueue(new ForcedEvent(time, header->ActionType, header->ActionId, effect));
+                }
+
+                if (header->ActionType == GameData.KindAction && isLookAway(header->ActionId)) {
+                    Events.Enqueue(new LookAwayEvent(time, header->ActionId, casterEntityId));
+                }
             }
         }
         catch (Exception e) {

@@ -371,6 +371,90 @@ public class GcdTrackerTests
     }
 
     [Fact]
+    public void ALookAwayFlagsTheGapItGoesOffIn()
+    {
+        var sim = new TrackerSim();
+        sim.Gcd(0, id: 1);
+        sim.Advance(2.0);
+        sim.Tracker.LookAway(2.0, 500);
+        sim.Gcd(4.0, id: 2);
+        sim.Gcd(6.5, id: 3);
+
+        Assert.Equal(2, sim.Tracker.Gaps.Count);
+        var flag = Assert.Single(sim.Tracker.Gaps[0].LookAways);
+        Assert.Equal((2.0, 500u), (flag.Time, flag.ActionId));
+        Assert.True(sim.Tracker.Gaps[0].LookAwayForgiven(0.1)); // 1.5 s late: within a GCD and the margin
+        Assert.Empty(sim.Tracker.Gaps[1].LookAways);
+    }
+
+    [Fact]
+    public void ALookAwaySeenAfterItsGapClosedStillFlagsIt()
+    {
+        // Its cast's end, seen a moment after the next GCD.
+        var sim = new TrackerSim();
+        sim.Gcd(0, id: 1);
+        sim.Gcd(3.0, id: 2);
+        sim.Advance(3.4);
+        var version = sim.Tracker.Version;
+        sim.Tracker.LookAway(2.9, 500);
+
+        Assert.Equal(2.9, Assert.Single(sim.Tracker.Gaps[0].LookAways).Time, 6);
+        Assert.True(sim.Tracker.Version > version);
+
+        // The gap open from 3.0 didn't take it.
+        sim.Gcd(5.5, id: 3);
+        Assert.Empty(sim.Tracker.Gaps[1].LookAways);
+    }
+
+    [Fact]
+    public void TheSameLookAwaySeenTwiceIsOne()
+    {
+        // From its cast's end and from its effect, or cast by two enemies at once.
+        var sim = new TrackerSim();
+        sim.Gcd(0, id: 1);
+        sim.Tracker.LookAway(2.0, 500);
+        sim.Tracker.LookAway(2.3, 500);
+        sim.Tracker.LookAway(2.3, 501);
+        sim.Tracker.LookAway(6.0, 500); // the next one
+        sim.Gcd(7.0, id: 2);
+
+        Assert.Equal([(2.0, 500u), (2.3, 501u), (6.0, 500u)],
+            Assert.Single(sim.Tracker.Gaps).LookAways.Select(l => (l.Time, l.ActionId)));
+    }
+
+    [Fact]
+    public void ALookAwayStaysWithTheGapWhenTheGcdAfterItIsCancelled()
+    {
+        var sim = new TrackerSim();
+        sim.Gcd(0, id: 1);
+        sim.Tracker.LookAway(2.2, 500);
+        sim.Use(2.5, 2, true, 2.5, 2.0, answer: false);
+        Assert.Single(Assert.Single(sim.Tracker.Gaps).LookAways);
+
+        sim.Advance(3.2);
+        sim.Tracker.CastCancelled(3.2);
+        sim.Gcd(3.5, id: 3);
+
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(3.5, gap.Between, 6);
+        Assert.Equal(2.2, Assert.Single(gap.LookAways).Time, 6);
+    }
+
+    [Fact]
+    public void ALookAwayDuringDowntimeFlagsNoGap()
+    {
+        var sim = new TrackerSim();
+        sim.Gcd(0, id: 1);
+        sim.Downtime(1.0, 10.0);
+        sim.Advance(5.0);
+        sim.Tracker.LookAway(5.0, 500);
+        sim.Gcd(10.5, id: 2);
+
+        Assert.NotEmpty(sim.Tracker.Gaps);
+        Assert.All(sim.Tracker.Gaps, g => Assert.Empty(g.LookAways));
+    }
+
+    [Fact]
     public void CancelledCastWithdrawsItsGapAndTheGapGoesOn()
     {
         var sim = new TrackerSim();
@@ -484,7 +568,7 @@ public class GcdTrackerTests
         Assert.Equal(new uint[] { 1 }, before.Actions.Select(a => a.Id)); // no GCD closes it
         Assert.Equal(WeaveCategory.Pure, before.Category);
 
-        // Back within half a second of the boss: on time. Nothing measures across the downtime.
+        // Back within a second of the boss: on time. Nothing measures across the downtime.
         var after = Assert.Single(sim.Tracker.Gaps, g => g.AfterDowntime);
         Assert.Equal(0, after.Delay, 6);
         Assert.Equal(new uint[] { 2 }, after.Actions.Select(a => a.Id));
@@ -493,20 +577,21 @@ public class GcdTrackerTests
     }
 
     [Fact]
-    public void SlowAfterDowntimeIsLateBeyondHalfASecond()
+    public void SlowAfterDowntimeIsLateBeyondASecond()
     {
         var sim = new TrackerSim();
         sim.Gcd(0, id: 1);
         sim.Downtime(1.0, 10.0);
-        sim.Gcd(11.2, id: 2);
+        sim.Gcd(11.7, id: 2);
 
-        // The GCD wasn't ready when the downtime started: no gap before it.
+        // The GCD wasn't ready when the downtime started: no gap before it. A second to target and start (the user's).
         var gap = Assert.Single(sim.Tracker.Gaps);
         Assert.True(gap.AfterDowntime);
         Assert.False(gap.BeforeDowntime);
         Assert.Equal(10.0, gap.Time, FrameTolerance);
-        Assert.Equal(GcdTracker.ReturnGrace, gap.Expected, FrameTolerance);
-        Assert.Equal(1.2, gap.Between, FrameTolerance);
+        Assert.Equal(1.0, gap.Expected, FrameTolerance);
+        Assert.Equal(1.0, gap.ReturnGrace, 9);
+        Assert.Equal(1.7, gap.Between, FrameTolerance);
         Assert.Equal(0.7, gap.Delay, FrameTolerance);
         Assert.Null(gap.Leading);
         Assert.True(gap.IsMiss(0.1));
@@ -543,9 +628,9 @@ public class GcdTrackerTests
         var gap = Assert.Single(sim.Tracker.Gaps);
         Assert.True(gap.AfterDowntime);
         Assert.Equal(2, gap.Weaves);
-        Assert.Equal(1.2, gap.WeaveTime, 6); // two locks, more than the half second
+        Assert.Equal(1.2, gap.WeaveTime, 6); // two locks, more than the second
         Assert.Equal(WeaveCategory.OverWeaving, gap.Category);
-        Assert.Equal(10.1 + 2 * 0.65 - 10.5, gap.Delay, FrameTolerance);
+        Assert.Equal(10.1 + 2 * 0.65 - 11.0, gap.Delay, FrameTolerance);
     }
 
     [Fact]

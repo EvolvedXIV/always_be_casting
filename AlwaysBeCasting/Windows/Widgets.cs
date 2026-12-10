@@ -25,6 +25,9 @@ internal static class Widgets
     /// <summary>Idle before downtime, or slow after it.</summary>
     public static readonly Vector4 IdleColor = ImGuiColors.DalamudViolet;
 
+    /// <summary>A late GCD that a look-away forgives (<see cref="GapRecord.LookAwayForgiven"/>).</summary>
+    public static readonly Vector4 LookAwayColor = ImGuiColors.ParsedGreen;
+
     /// <summary>The report's colour for a number this bad: none (white) when normal, yellow, red.</summary>
     public static Vector4? SeverityColor(Severity severity) => severity switch
     {

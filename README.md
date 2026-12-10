@@ -6,10 +6,12 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV th
 your GCDs in duties and against training dummies ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in the
-  fight, the total GCD delay (in blue when only lag made it late), your part of it (the player GCD delay: the total less
+  fight, the total GCD delay (in blue when only lag made it late, in green when an enemy's look-away forgives it), your
+  part of it (the player GCD delay: the total less
   the lag, yellow from 5 times your margin, red over 10 times) and the lag (coloured by the server's lag: the average
-  lag of the actions up to the GCD ready, yellow from 50 ms, red over 150 ms), flags for out of range, a cancelled cast,
-  an action the server refused, late only because of lag, over weaving, and idle before or slow after downtime, the
+  lag of the actions up to the GCD ready, yellow from 50 ms, red over 150 ms), flags for an enemy's look-away, out of
+  range, a cancelled cast, an action the server refused, late only because of lag, over weaving, and idle before or slow
+  after downtime, the
   total time between the two GCDs, the GCDs and the oGCDs woven between them (drawn small and raised), and the buffs
   that changed their cast or recast (Swiftcast, Lightspeed, Presence of Mind, Ley Lines...). Hover an action for how
   long the server took to answer it, then everything that happened to it, to the millisecond: when you pressed it (and
@@ -38,9 +40,13 @@ your GCDs in duties and against training dummies ("always be casting").
   counters show; move, lock, resize. Between fights in a duty it has a **Report** button to the last fight's report.
   When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last fight, with the same button.
 - **Downtime isn't measured**: time when no enemy can be targeted, you're dead or stunned, in a cutscene, or in a
-  limit break. Waiting before it (the GCD was ready, and none came before it) and after it (more than half a second to
+  limit break. Waiting before it (the GCD was ready, and none came before it) and after it (more than a second to
   target and start a GCD) is. Actions the game refused because the target was out of range or line of sight, and casts
   it cancelled for range, are flagged in the report.
+- **Look-aways are flagged**: when an enemy's look-away mechanic (a gaze, or Kefka's statue's look at it or look away)
+  goes off between two GCDs, the report flags the row, and its total GCD delay is green when it's no more than one GCD
+  plus your margin. Any enemy counts, targetable or not. It still counts in the time lost, and the overlay leaves it
+  out. Not every look-away is caught: those the game marks as gazes, and Kefka's statue's.
 - **A margin per role** (tank, healer, melee, physical ranged, magical ranged): a GCD counts as late when it's more than
   that late. Defaults: 50 ms, and 100 ms for healers and magical ranged.
 - **Practice on a training dummy**: outside a duty, a fight against a striking dummy is recorded too, from when you
@@ -69,8 +75,13 @@ plus the 0.1s caster tax, if longer). The GCD is **late** when the delay is over
 When you can't act (downtime), nothing is measured. A gap that downtime interrupts ends there: if the GCD had been ready
 long enough to cast one more and none came, that time is its delay (idle before downtime), with only the GCD before it
 in the row. The cast time of your last GCD is left out (a cast that couldn't finish before the downtime is no loss), so
-a cast the downtime cancels isn't idle time. When you can act again, the first GCD may take half a second (to target and
+a cast the downtime cancels isn't idle time. When you can act again, the first GCD may take a second (to target and
 start), or what's left of the recast if that's longer; beyond that it's late (slow after downtime).
+
+**Look-aways**: an enemy's action with the game's gaze cast effect (the eye over the caster while it casts; Mortal Gaze,
+Petrifaction, Demon Eye and some 230 others), or Kefka's statue's Ave Maria and Indolent Will, goes off when its effect
+comes, or when its cast ends if no effect is seen. The row it goes off in is flagged, and green when its delay is at most
+a GCD (the first GCD's recast) plus your margin. Its delay is unchanged.
 
 Each action locks you for a moment (its animation lock, 0.6s for most). A lock is no problem while it fits before the
 GCD is ready. The **lag** is how much longer than that the game kept you locked, waiting on the server's answer,

@@ -87,7 +87,9 @@ internal static class Guides
             "Your next GCD is ready when the last one's recast ends (or its cast, when that's longer). The GCD delay is " +
             "the time from then until you use it. When the delay is more than your margin (Settings, Late GCDs tab), " +
             "the GCD is late.");
-        TextPage.Paragraph("Time you couldn't act isn't counted: no enemy to attack, stunned, dead, or a cutscene.");
+        TextPage.Paragraph(
+            "Time you couldn't act isn't counted: no enemy to attack, stunned, dead, or a cutscene. When you can act " +
+            "again, you have a second to target and start your next GCD.");
     }
 
     private static void List()
@@ -140,14 +142,16 @@ internal static class Guides
     {
         TextPage.Paragraph("A row for each late GCD. Click a column's name to sort by it.");
         TextPage.Bullet(Name("Time"), ": when it was in the fight.");
-        TextPage.Bullet(Name("Total GCD Delay"), ": how late the GCD was. Blue when it was late only because of lag.");
+        TextPage.Bullet(Name("Total GCD Delay"),
+            ": how late the GCD was. Blue when it was late only because of lag. Green when an enemy's look-away went " +
+            "off, and the delay was no more than one GCD plus your margin.");
         TextPage.Bullet(Name("Player GCD Delay"),
             ": the delay without the lag. Yellow from 5 times your margin, red from 10 times.");
         TextPage.Bullet(Name("Lag"),
             ": how long your actions waited on the server, on average. Yellow from 50 ms, red over 150 ms.");
         TextPage.Bullet(Name("Info"),
-            ": icons for what happened, like out of range, a cancelled cast or over weaving. Hover one to see what it " +
-            "means.");
+            ": icons for what happened, like a look-away, out of range, a cancelled cast or over weaving. Hover one to " +
+            "see what it means.");
         TextPage.Bullet(Name("Total"), ": the time between the two GCDs.");
         TextPage.Bullet(Name("Actions"),
             ": the GCDs (large) and the oGCDs between them (small). Hover one for its timing.");
@@ -166,6 +170,9 @@ internal static class Guides
         TextPage.Question("Why is a delay blue?",
             "It was late only because of lag: without the lag, it would have been within your margin, and you used " +
             "every action in time.");
+        TextPage.Question("Why is a delay green?",
+            "An enemy's look-away went off between those two GCDs, and the delay was no more than one GCD plus your " +
+            "margin. It still counts in the time lost. Some look-aways may not be caught.");
         TextPage.Question("I had lag. Why isn't my delay blue?",
             "Somewhere before that GCD, you waited longer than your margin when you could have acted. Hover the delay " +
             "to see where.");

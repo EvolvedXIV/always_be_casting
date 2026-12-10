@@ -870,7 +870,8 @@ internal sealed class ReportWindow : Window
                 $"less time you couldn't act. A GCD is late when this is over the {Widgets.Milliseconds(margin)} margin; " +
                 $"blue when it's late only because of lag: within the margin without it, and you acted in time (within " +
                 $"{Widgets.Milliseconds(stepMargin)} of when you could, or early enough for your weaves to fit before the GCD " +
-                "was ready). Hover a value for why.",
+                "was ready); green when an enemy's look-away went off between the GCDs and it's within a GCD plus the margin. " +
+                "Hover a value for why.",
             $"Your part: the total GCD delay less the lag. White under 5 times the {Widgets.Milliseconds(margin)} margin " +
                 $"({Widgets.Milliseconds(5 * margin)}), yellow from 5 to 10 times ({Widgets.Milliseconds(10 * margin)}), red over.",
             "The part of the delay your actions spent waiting on the server's answers. Its colour is the server's lag: the " +

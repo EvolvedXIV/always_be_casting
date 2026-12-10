@@ -231,7 +231,7 @@ internal static class TimelineView
         {
             TimelineKind.NoTimeToCast => "Too late for a GCD",
             TimelineKind.Waiting when timeline.AfterDowntime && segment.End <= timeline.Ready + 1e-6
-                && gap.Expected <= GcdTracker.ReturnGrace + 1e-3 => "Time to target and start",
+                && gap.Expected <= gap.ReturnGrace + 1e-3 => "Time to target and start",
             _ => TimelinePalette.Name(TimelinePalette.InkOf(segment.Kind)),
         };
 
@@ -269,8 +269,8 @@ internal static class TimelineView
                 break;
             case TimelineKind.Waiting:
                 lines.Add(timeline.AfterDowntime && segment.End <= timeline.Ready + 1e-6
-                    ? gap.Expected <= GcdTracker.ReturnGrace + 1e-3
-                        ? $"After you could act again, {Widgets.Seconds(GcdTracker.ReturnGrace)} to target and start a GCD."
+                    ? gap.Expected <= gap.ReturnGrace + 1e-3
+                        ? $"After you could act again, {Widgets.Seconds(gap.ReturnGrace)} to target and start a GCD."
                         : "Free to act; the recast left from before the downtime was still running."
                     : "Free to act (time to weave); the GCD wasn't ready yet.");
                 if (segment.Start < timeline.Ready - 1e-6 && GapView.RestartText(gap) is { } restart) {
@@ -335,8 +335,8 @@ internal static class TimelineView
     {
         string why;
         if (gap.AfterDowntime) {
-            why = gap.Expected <= GcdTracker.ReturnGrace + 1e-3
-                ? $"{Widgets.Seconds(GcdTracker.ReturnGrace)} after you could act again: time to target and start."
+            why = gap.Expected <= gap.ReturnGrace + 1e-3
+                ? $"{Widgets.Seconds(gap.ReturnGrace)} after you could act again: time to target and start."
                 : "When the recast left from before the downtime ended.";
         }
         else if (gap.Leading is { } leading) {

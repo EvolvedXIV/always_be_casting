@@ -50,6 +50,10 @@ internal sealed class EventText(GameData data)
                     _ => "INTERRUPTED",
                 };
                 return string.Create(c, $"{what} by {Name(f.ActionType, f.ActionId)} (effect type {f.EffectType})");
+            case LookAwayEvent l:
+                var caster = Service.ObjectTable.SearchByEntityId(l.CasterId)?.Name.TextValue ?? "not seen";
+                return string.Create(c,
+                    $"LOOK AWAY went off: {Name(GameData.KindAction, l.ActionId)} (id {l.ActionId}, cast effect {GameData.CastEffect(l.ActionId)}) | {caster} ({l.CasterId:X})");
             case ServerMessageEvent m when m.Category == ActionHooks.ServerCooldown:
                 return string.Create(c,
                     $"SERVER COOLDOWN (ActorControl 0x11) group {m.Args[0]}, {Name(GameData.KindAction, m.Args[1])}, {m.Args[2] / 100.0:0.00}s | {SinceLastUse(m.Time)} | args {string.Join(",", m.Args)}");

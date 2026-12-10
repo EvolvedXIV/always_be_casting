@@ -25,9 +25,22 @@ internal sealed class GameData
     /// <summary>The Status row of Stun: its icon marks a cast the fight cancelled (knockback, stun, interrupt).</summary>
     public const uint StunStatus = 2;
 
+    /// <summary>
+    /// The cast effect (the Action sheet's VFX, an ActionCastVFX row) of gazes: the eye over the caster while it casts.
+    /// About 230 enemy actions have it and no player's (Mortal Gaze, Petrifaction, Demon Eye...); most enemy casts have 24.
+    /// </summary>
+    public const uint GazeCastEffect = 25;
+
+    /// <summary>
+    /// Look-at and look-away actions without the gaze cast effect: Kefka's statue's Ave Maria (look at it) and Indolent
+    /// Will (look away from it), in Sigmascape V4.0 (normal and savage) and the Kefka ultimate.
+    /// </summary>
+    public static readonly HashSet<uint> FacingActions = [10467, 10468, 10539, 10540, 47795, 47796];
+
     private readonly ConcurrentDictionary<(byte, uint), ActionInfo> actions = new();
     private readonly ConcurrentDictionary<uint, StatusInfo> statuses = new();
     private readonly ConcurrentDictionary<uint, string> messages = new();
+    private readonly ConcurrentDictionary<uint, bool> lookAways = new();
     private readonly HashSet<uint> lockingStatuses;
 
     public GameData()
@@ -40,6 +53,14 @@ internal sealed class GameData
     }
 
     public bool IsLockingStatus(uint statusId) => lockingStatuses.Contains(statusId);
+
+    /// <summary>An enemy's action that makes players look away from it, or at it: a gaze, or one of <see cref="FacingActions"/>.</summary>
+    public bool IsLookAway(uint actionId) => lookAways.GetOrAdd(actionId, static id =>
+        FacingActions.Contains(id) || CastEffect(id) == GazeCastEffect);
+
+    /// <summary>An action's cast effect (the Action sheet's VFX), 0 if none.</summary>
+    public static uint CastEffect(uint actionId) =>
+        Service.DataManager.GetExcelSheet<LuminaAction>().GetRowOrDefault(actionId)?.VFX.RowId ?? 0;
 
     public ActionInfo Action(byte kind, uint id) => actions.GetOrAdd((kind, id), static key => Load(key.Item1, key.Item2));
 

@@ -21,6 +21,14 @@ internal enum Downtime
     LimitBreak,
 }
 
+/// <summary>An enemy's cast in progress, as a scan saw it.</summary>
+/// <param name="EntityId">The caster.</param>
+/// <param name="Caster">The caster's name.</param>
+/// <param name="Start">When the cast started, on the plugin's clock.</param>
+/// <param name="Length">The cast's total time (seconds).</param>
+/// <param name="Targetable">The caster can be targeted (Kefka's statue can't).</param>
+internal readonly record struct EnemyCast(uint EntityId, string Caster, uint ActionId, double Start, float Length, bool Targetable);
+
 /// <summary>What the game reports in one framework update.</summary>
 internal readonly record struct GameSnapshot
 {
@@ -55,6 +63,15 @@ internal readonly record struct GameSnapshot
     /// The last scan (enemies, statuses) that saw the player able to act. Downtime the scans find started after it.
     /// </summary>
     public double UptimeScanAt { get; init; }
+
+    /// <summary>When the last scan ran.</summary>
+    public double ScanAt { get; init; }
+
+    /// <summary>
+    /// The enemies' casts the last scan saw, in combat (every battle NPC but allies, targetable or not); null before the
+    /// first.
+    /// </summary>
+    public IReadOnlyList<EnemyCast>? EnemyCasts { get; init; }
 
     public float AnimationLock { get; init; }
     public bool GcdActive { get; init; }
@@ -94,6 +111,7 @@ internal sealed unsafe class GameReader(GameData data)
     private double lastScan = double.NegativeInfinity;
     private double lastUptimeScan = double.NegativeInfinity;
     private EnemyScan enemies;
+    private List<EnemyCast> casts = [];
     private bool cantAct;
     private float lastCastElapsed;
     private double limitBreakSince = double.NaN;
@@ -111,7 +129,8 @@ internal sealed unsafe class GameReader(GameData data)
 
         if (time - lastScan >= ScanInterval) {
             lastScan = time;
-            enemies = inCombat ? ScanEnemies() : default;
+            casts = [];
+            enemies = inCombat ? ScanEnemies(time, casts) : default;
             cantAct = player is not null && player.StatusList.Any(s => s.StatusId != 0 && data.IsLockingStatus(s.StatusId));
             if ((enemies.Count > 0 || !inCombat) && !cantAct) {
                 lastUptimeScan = time;
@@ -139,6 +158,8 @@ internal sealed unsafe class GameReader(GameData data)
             MainEnemy = enemies.Main,
             MainEnemyMaxHp = enemies.MainMaxHp,
             UptimeScanAt = lastUptimeScan,
+            ScanAt = lastScan,
+            EnemyCasts = casts,
         };
 
         var manager = ActionManager.Instance();
@@ -188,16 +209,27 @@ internal sealed unsafe class GameReader(GameData data)
     /// <summary>
     /// Enemies that can be targeted and are fighting, and whether one is a training dummy. A dummy fights the player
     /// while it is on their enmity list (seen in game by the user: attacking one puts it there and the player in
-    /// combat, until it is reset from its menu), or has the in-combat flag.
+    /// combat, until it is reset from its menu), or has the in-combat flag. Also every enemy's cast into
+    /// <paramref name="casts"/>, targetable or not (the user: Kefka's look-aways come from a statue in the back).
     /// </summary>
-    private static EnemyScan ScanEnemies()
+    private static EnemyScan ScanEnemies(double time, List<EnemyCast> casts)
     {
         ReadEnmityList();
         var count = 0;
         var dummy = false;
         IBattleNpc? main = null;
         foreach (var obj in Service.ObjectTable) {
-            if (obj is not IBattleNpc npc || !npc.IsTargetable || npc.IsDead) {
+            if (obj is not IBattleNpc npc || npc.IsDead) {
+                continue;
+            }
+
+            if (npc.IsCasting && npc.CastActionType == GameData.KindAction
+                && npc.BattleNpcKind is not (BattleNpcSubKind.Pet or BattleNpcSubKind.Buddy or BattleNpcSubKind.NpcPartyMember)) {
+                casts.Add(new EnemyCast(npc.EntityId, npc.Name.TextValue, npc.CastActionId, time - npc.CurrentCastTime,
+                    npc.TotalCastTime, npc.IsTargetable));
+            }
+
+            if (!npc.IsTargetable) {
                 continue;
             }
 
