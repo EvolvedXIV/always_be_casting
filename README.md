@@ -125,9 +125,10 @@ refuses didn't happen: the game takes it back, and the report marks it.
    https://raw.githubusercontent.com/EvolvedXIV/releases/main/repo.json
    ```
 
-3. Until the first stable release, Always Be Casting is a testing build: in `/xlsettings` → **Experimental**, turn on
-   *Get plugin testing builds*.
-4. Open `/xlplugins`, search for **Always Be Casting** and install it.
+3. Open `/xlplugins`, search for **Always Be Casting** and install it.
+
+To get new versions before everyone else, turn on *Get plugin testing builds* in `/xlsettings` → **Experimental**, then
+opt Always Be Casting in to testing builds in `/xlplugins`.
 
 ## Building
 

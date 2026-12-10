@@ -14,6 +14,7 @@ name replaced by `MyPlugin`). Keep both in step when changing either.
 Releases update this plugin's entry in `repo.json` in [EvolvedXIV/releases](https://github.com/EvolvedXIV/releases).
 The Release workflow does that with the `RELEASES_TOKEN` secret; without it, run the workflow with *Update repo.json*
 off and update `repo.json` through a PR on that repository (see the skill's `reference/release.md`).
+0.1.4.2 was the first stable release (2026-12-10): the same commit as its testing release, built without `TESTING`.
 
 ## The plugin only reads the game
 
