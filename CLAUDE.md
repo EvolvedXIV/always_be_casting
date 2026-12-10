@@ -33,6 +33,9 @@ the game does.
 - Every text players see (windows, tooltips, chat) goes to the user for review before it goes to testing. Keep it
   short and plain, about what the player sees and does, not how the plugin works.
 - When the user asks whether something is possible, answer and ask what they want; don't build it yet.
+- The manifest's `Description` (shown in Dalamud's plugin installer when the plugin is opened) stays to the point:
+  50 words at most, the main functionality, not every feature (the user found the old feature list "a wall of text").
+  Don't add a line to it for each new feature.
 
 ## How it works
 
