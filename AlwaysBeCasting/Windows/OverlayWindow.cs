@@ -145,15 +145,16 @@ internal sealed class OverlayWindow : Window
 
     private void DrawLastMiss(IReadOnlyList<GapRecord> gaps, double margin, OverlaySettings settings)
     {
-        // With lag left out of the counts, a GCD late only because of lag isn't shown here either.
+        // With lag left out of the counts, a GCD late only because of lag isn't shown here either; one a look-away
+        // forgives lost no time, and the overlay shows no look-aways (the user's choice).
         var last = gaps.LastOrDefault(g => g.RangeFlags.Count > 0
-            || (g.IsMiss(margin) && !(settings.IgnoreLagInCounts && g.LateOnlyFromLag(margin))));
+            || (g.IsMiss(margin) && !g.LookAwayForgiven(margin) && !(settings.IgnoreLagInCounts && g.LateOnlyFromLag(margin))));
         if (last is null) {
             ImGui.TextDisabled("No late GCDs yet.");
             return;
         }
 
-        var color = !last.IsMiss(margin) ? ImGuiColors.DalamudGrey
+        var color = !last.IsMiss(margin) || last.LookAwayForgiven(margin) ? ImGuiColors.DalamudGrey
             : last.LateOnlyFromLag(margin) ? Widgets.LagColor
             : Widgets.LateColor;
         using (ImRaii.Group()) {

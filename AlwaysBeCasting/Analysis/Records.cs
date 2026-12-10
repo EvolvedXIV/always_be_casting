@@ -59,11 +59,17 @@ public enum GapFlags
 
     /// <summary>The server restarted the GCD timer (flagged only with the debug window's option).</summary>
     TimerRestart = 1 << 5,
+
+    /// <summary>An enemy's look-away (or look-at) mechanic went off in the gap (<see cref="GapRecord.LookAways"/>).</summary>
+    LookAway = 1 << 6,
 }
 
 /// <summary>One icon of the report's Info column, in the order the column draws them (and sorts by them). Not saved.</summary>
 public enum InfoFlag
 {
+    /// <summary>An enemy's look-away went off in the gap (not on the overlay).</summary>
+    LookAway,
+
     OutOfRange,
 
     /// <summary>Every cast cancelled in the gap was the fight's (a yellow X).</summary>
@@ -427,6 +433,19 @@ public sealed class ActionRecord
 /// <param name="ActionCount">How many actions that is, it included; 0 before the trailing GCD or the downtime.</param>
 public readonly record struct SlowStep(int Action, double Wait, double PastReady = 0, int ActionCount = 0);
 
+/// <summary>
+/// An enemy's mechanic that made the player look away from it, or look at it (a gaze), going off during a gap: the player
+/// may have held a GCD for it.
+/// </summary>
+public sealed class LookAwayFlag
+{
+    /// <summary>When it went off (its cast ended, or its effect came), in seconds from the fight's start.</summary>
+    public double Time { get; set; }
+
+    /// <summary>The enemy's action (Action row).</summary>
+    public uint ActionId { get; set; }
+}
+
 /// <summary>A message the game showed when it refused an action for range or line of sight.</summary>
 public sealed class RangeFlag
 {
@@ -500,6 +519,13 @@ public sealed class GapRecord
     public List<RangeFlag> RangeFlags { get; set; } = [];
 
     /// <summary>
+    /// Enemies' look-away (or look-at) mechanics that went off during the gap, in time order (reports from 0.1.4.0 on):
+    /// the player may have held a GCD to look away. A late GCD within a GCD and the margin is forgiven: no time lost
+    /// (<see cref="LookAwayForgiven"/>).
+    /// </summary>
+    public List<LookAwayFlag> LookAways { get; set; } = [];
+
+    /// <summary>
     /// The gap ends where the player couldn't act any more (no target, stunned...) with no GCD to close it: its delay
     /// is how long the GCD had been ready by then.
     /// </summary>
@@ -507,9 +533,16 @@ public sealed class GapRecord
 
     /// <summary>
     /// The gap starts where the player could act again, with no GCD to open it: its delay is how much later than
-    /// <see cref="GcdTracker.ReturnGrace"/> (or the GCD's recast, if longer) the first GCD came.
+    /// <see cref="ReturnGrace"/> (or the GCD's recast, if longer) the first GCD came.
     /// </summary>
     public bool AfterDowntime { get; set; }
+
+    /// <summary>
+    /// After downtime: the time the first GCD had, to target and start (seconds; <see cref="GcdTracker.ReturnGrace"/> when
+    /// the report was made, half a second before 0.1.4.0). 0 for other gaps.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double ReturnGrace { get; set; }
 
     /// <summary>
     /// For a gap cut by downtime: the cast a GCD needed to finish before it (the last GCD's; 0 if instant). Only the
@@ -520,6 +553,22 @@ public sealed class GapRecord
     /// <summary>The GCD that opened the gap, if one did.</summary>
     [JsonIgnore]
     public ActionRecord? Leading => AfterDowntime || Actions.Count == 0 ? null : Actions[0];
+
+    /// <summary>
+    /// A GCD's recast for the gap (seconds): the leading GCD's, or after downtime the trailing one's; null when the gap has
+    /// neither (between two downtimes).
+    /// </summary>
+    [JsonIgnore]
+    public double? GcdRecast => (Leading ?? (BeforeDowntime || Actions.Count == 0 ? null : Actions[^1]))?.Recast;
+
+    /// <summary>
+    /// A late GCD that a look-away forgives (the report's green Total GCD Delay; the user's rule): an enemy's look-away went
+    /// off in the gap, and the delay is at most a GCD (<see cref="GcdRecast"/>, or <see cref="GcdTracker.DefaultRecast"/>
+    /// when it has none) plus <paramref name="margin"/>. It lost no time: the report lists it, but no total counts it
+    /// (<see cref="CategoryTotals"/>).
+    /// </summary>
+    public bool LookAwayForgiven(double margin) =>
+        LookAways.Count > 0 && IsMiss(margin) && Delay <= (GcdRecast ?? GcdTracker.DefaultRecast) + margin + 1e-9;
 
     /// <summary>Where the actions between the GCDs start and end (exclusive) in <see cref="Actions"/>.</summary>
     private (int Start, int End) Middle
@@ -780,9 +829,14 @@ public sealed class GapRecord
     /// <summary>The icons of the report's Info column at <paramref name="margin"/>, in its order.</summary>
     /// <param name="timerRestart">A GCD timer the server restarted is flagged too (the debug window's option).</param>
     /// <param name="stepMargin">The margin from the settings, for <see cref="LateOnlyFromLag"/>.</param>
-    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false, double? stepMargin = null)
+    /// <param name="lookAway">A look-away is flagged (not on the overlay: the user's choice).</param>
+    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false, double? stepMargin = null, bool lookAway = true)
     {
         var flags = new List<InfoFlag>();
+        if (lookAway && LookAways.Count > 0) {
+            flags.Add(InfoFlag.LookAway);
+        }
+
         if (RangeFlags.Count > 0) {
             flags.Add(InfoFlag.OutOfRange);
         }
@@ -860,6 +914,10 @@ public sealed class GapRecord
             flags |= GapFlags.TimerRestart;
         }
 
+        if (LookAways.Count > 0) {
+            flags |= GapFlags.LookAway;
+        }
+
         return flags;
     }
 
@@ -871,13 +929,16 @@ public sealed class GapRecord
         var copy = (GapRecord)MemberwiseClone();
         copy.Actions = Actions.Select(a => a.Clone()).ToList();
         copy.RangeFlags = RangeFlags.Select(f => new RangeFlag { Time = f.Time, MessageId = f.MessageId }).ToList();
+        copy.LookAways = LookAways.Select(f => new LookAwayFlag { Time = f.Time, ActionId = f.ActionId }).ToList();
         return copy;
     }
 }
 
 /// <summary>
 /// Late GCDs per weave category: how many, and the time they lost, with the player's part and the lag's (each late GCD's
-/// <see cref="GapRecord.PlayerDelay"/> and <see cref="GapRecord.Lag"/>: they add up to its delay).
+/// <see cref="GapRecord.PlayerDelay"/> and <see cref="GapRecord.Lag"/>: they add up to its delay). A late GCD a look-away
+/// forgives (<see cref="GapRecord.LookAwayForgiven"/>) lost no time (the user's rule): it is only in
+/// <see cref="LookAwayCount"/> and <see cref="LookAwayTime"/>.
 /// </summary>
 public sealed class CategoryTotals
 {
@@ -916,6 +977,12 @@ public sealed class CategoryTotals
     /// <summary>The player's part of their time lost: their delays less the lag.</summary>
     public double OutOfRangePlayerTime { get; private set; }
 
+    /// <summary>Late GCDs a look-away forgives: not in the counts or the times.</summary>
+    public int LookAwayCount { get; private set; }
+
+    /// <summary>Their delays, added up: not time lost.</summary>
+    public double LookAwayTime { get; private set; }
+
     /// <summary>Totals of the gaps that are late at <paramref name="margin"/>.</summary>
     /// <param name="skipLagOnlyCounts">A GCD late only because of lag isn't counted.</param>
     /// <param name="takeOutLag">
@@ -928,6 +995,12 @@ public sealed class CategoryTotals
         var totals = new CategoryTotals();
         foreach (var gap in gaps) {
             if (!gap.IsMiss(margin)) {
+                continue;
+            }
+
+            if (gap.LookAwayForgiven(margin)) {
+                totals.LookAwayCount++;
+                totals.LookAwayTime += gap.Delay;
                 continue;
             }
 
@@ -971,6 +1044,8 @@ public sealed class CategoryTotals
             sum.LagOnlyCount += part.LagOnlyCount;
             sum.OutOfRangeCount += part.OutOfRangeCount;
             sum.OutOfRangePlayerTime += part.OutOfRangePlayerTime;
+            sum.LookAwayCount += part.LookAwayCount;
+            sum.LookAwayTime += part.LookAwayTime;
         }
 
         return sum;
@@ -1032,11 +1107,12 @@ public sealed record GapFilter(
 public sealed class FightReport
 {
     /// <summary>
+    /// 4 (0.1.4.0): a second to target and start after downtime (<see cref="GapRecord.ReturnGrace"/>), and look-aways.
     /// 3 (0.1.3.3): a GCD timer the server restarted is in <see cref="GapRecord.Expected"/>, not the delay.
     /// 2 (0.1.1.0): gaps stop at downtime (<see cref="GapRecord.BeforeDowntime"/>, <see cref="GapRecord.AfterDowntime"/>);
     /// level, GCD recast and downtime. 1 (0.1.0.0): gaps went across downtime.
     /// </summary>
-    public const int CurrentFormat = 3;
+    public const int CurrentFormat = 4;
 
     public int Format { get; set; } = CurrentFormat;
 
@@ -1108,7 +1184,8 @@ public sealed class FightReport
     /// <summary>
     /// Brings a report read from disk up to this version. Gaps across downtime (format 1) aren't measured any more:
     /// they are dropped. A GCD timer the server restarted (format 2, 0.1.3.2: in the delay, as lag) moves the GCD ready
-    /// later instead; it restarted when it took that much longer, as the leading GCD's recast was the game's.
+    /// later instead; it restarted when it took that much longer, as the leading GCD's recast was the game's. Before
+    /// format 4 (0.1.4.0), the first GCD after downtime had half a second (<see cref="GapRecord.ReturnGrace"/>).
     /// </summary>
     public void Upgrade()
     {
@@ -1122,6 +1199,12 @@ public sealed class FightReport
                 gap.Delay = Math.Max(0, gap.Delay - gap.RecastLag);
                 gap.Clipping = Math.Min(gap.Clipping, gap.Delay);
                 gap.RecastRestart ??= gap.RecastLag;
+            }
+        }
+
+        if (Format < 4) {
+            foreach (var gap in Gaps.Where(g => g.AfterDowntime && g.ReturnGrace <= 0)) {
+                gap.ReturnGrace = 0.5;
             }
         }
 

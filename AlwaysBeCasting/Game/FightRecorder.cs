@@ -74,6 +74,18 @@ internal sealed class FightRecorder : IDisposable
     /// </summary>
     public const double DummyIdleSeconds = 10;
 
+    /// <summary>The same caster's same action seen with a start this close is the same cast (seconds).</summary>
+    private const double SameCast = 0.5;
+
+    /// <summary>A look-away cast gone from a scan this long or more before its end was cancelled (seconds).</summary>
+    private const double CastEndSlack = 0.3;
+
+    /// <summary>
+    /// How long after a look-away cast's end its effect may still come; if it hasn't by then, the cast's end is when it
+    /// went off (seconds).
+    /// </summary>
+    private const double EffectWait = 1.0;
+
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly GameData data;
     private readonly GameReader reader;
@@ -106,6 +118,14 @@ internal sealed class FightRecorder : IDisposable
 
     private readonly DutyRuns runs = new();
 
+    /// <summary>The fight's enemy casts seen, by caster and action: when the last one started.</summary>
+    private readonly Dictionary<(uint Entity, uint Action), double> castsSeen = [];
+
+    /// <summary>Look-away casts seen, until their effect comes or they end.</summary>
+    private readonly List<EnemyCast> lookAwayCasts = [];
+
+    private double lastScanSeen = double.NegativeInfinity;
+
     private bool dutyEnded;
     private bool dutyEndsPending;
     private bool completionPending;
@@ -115,7 +135,7 @@ internal sealed class FightRecorder : IDisposable
     {
         this.data = data;
         reader = new GameReader(data);
-        hooks = new ActionHooks(clock);
+        hooks = new ActionHooks(clock, data.IsLookAway);
 #if TESTING
         eventText = new EventText(data);
 #endif
@@ -218,6 +238,7 @@ internal sealed class FightRecorder : IDisposable
                 Note(now, $"GCD RECAST STARTED AGAIN ({snapshot.GcdElapsed:0.000}/{snapshot.GcdTotal:0.000}s): the GCD is ready {later * 1000:0} ms later (waiting for it, not delay)");
             }
 
+            WatchEnemyCasts(tracker, snapshot, now);
             tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead, DowntimeSince(previous, snapshot));
             NoteGaps(tracker, now);
         }
@@ -307,6 +328,8 @@ internal sealed class FightRecorder : IDisposable
             Level = snapshot.Level,
         };
         tracker = new GcdTracker(snapshot.Time);
+        castsSeen.Clear();
+        lookAwayCasts.Clear();
         dutyEnded = false;
         dutyEndedUtc = null;
         enemyMaxHp = 0;
@@ -404,6 +427,51 @@ internal sealed class FightRecorder : IDisposable
                     _ => CancelCause.Interrupt,
                 });
                 break;
+
+            case LookAwayEvent look:
+                target.LookAway(look.Time, look.ActionId);
+                lookAwayCasts.RemoveAll(c => c.ActionId == look.ActionId && look.Time >= c.Start + c.Length - EffectWait);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The enemies' casts the scans saw (every enemy, targetable or not). A look-away cast goes off when its effect comes
+    /// (<see cref="LookAwayEvent"/>), or else at its cast's end, unless it stopped before. Testing builds note each cast.
+    /// </summary>
+    private void WatchEnemyCasts(GcdTracker current, GameSnapshot snapshot, double now)
+    {
+        if (snapshot.ScanAt != lastScanSeen && snapshot.EnemyCasts is { } casts) {
+            lastScanSeen = snapshot.ScanAt;
+            foreach (var cast in casts) {
+                var key = (cast.EntityId, cast.ActionId);
+                if (castsSeen.TryGetValue(key, out var start) && Math.Abs(start - cast.Start) < SameCast) {
+                    continue;
+                }
+
+                castsSeen[key] = cast.Start;
+                var lookAway = data.IsLookAway(cast.ActionId);
+                if (lookAway) {
+                    lookAwayCasts.Add(cast);
+                }
+
+                NoteCast(cast, lookAway, now);
+            }
+
+            // Gone from the scan well before its end: the cast stopped.
+            foreach (var stopped in lookAwayCasts.Where(c => snapshot.ScanAt < c.Start + c.Length - CastEndSlack
+                && !casts.Any(s => s.EntityId == c.EntityId && s.ActionId == c.ActionId)).ToList()) {
+                lookAwayCasts.Remove(stopped);
+                Note(now, $"LOOK AWAY CAST STOPPED: {data.Action(GameData.KindAction, stopped.ActionId).Name} ({stopped.Caster})");
+            }
+        }
+
+        // No effect seen: it went off at the cast's end.
+        foreach (var ended in lookAwayCasts.Where(c => now >= c.Start + c.Length + EffectWait).ToList()) {
+            lookAwayCasts.Remove(ended);
+            current.LookAway(ended.Start + ended.Length, ended.ActionId);
+            Note(now, $"LOOK AWAY at its cast's end ({Windows.Widgets.Seconds(now - ended.Start - ended.Length)} ago; no effect seen): " +
+                $"{data.Action(GameData.KindAction, ended.ActionId).Name} ({ended.Caster})");
         }
     }
 
@@ -435,6 +503,19 @@ internal sealed class FightRecorder : IDisposable
 #if TESTING
         Log.Add(time, text);
         fightLog?.Add(time, text);
+#endif
+    }
+
+    /// <summary>An enemy's cast in the logs (testing builds only).</summary>
+    [Conditional("TESTING")]
+    private void NoteCast(EnemyCast cast, bool lookAway, double time)
+    {
+#if TESTING
+        var name = data.Action(GameData.KindAction, cast.ActionId).Name;
+        Note(time, string.Create(CultureInfo.InvariantCulture,
+            $"ENEMY CAST {name} (id {cast.ActionId}, cast effect {GameData.CastEffect(cast.ActionId)}), {cast.Length:0.00}s, " +
+            $"started {Windows.Widgets.Milliseconds(time - cast.Start)} ago | {cast.Caster} ({cast.EntityId:X}" +
+            $"{(cast.Targetable ? "" : ", untargetable")}){(lookAway ? " | LOOK AWAY" : "")}"));
 #endif
     }
 

@@ -43,7 +43,9 @@ the game does.
     (`src/parser/core/modules/AlwaysBeCasting/`);
   - downtime is never measured (the user's rule): it cuts the open gap (`BeforeDowntime`: no trailing GCD; its delay
     is the time the GCD had been ready, or 0, then not recorded), and when it ends a gap starts with no leading GCD
-    (`AfterDowntime`), whose GCD may come `ReturnGrace` (0.5 s) after, or when the recast ends if later. Downtime seen
+    (`AfterDowntime`), whose GCD may come `ReturnGrace` (1 s, the user's choice from 0.1.4.0; 0.5 s before, kept per gap
+    in `GapRecord.ReturnGrace`, which format-3 reports get on load) after, or when the recast ends if later; a GCD used up
+    to 0.5 s before the end of downtime was seen keeps its gap (`ResumeSeenLate`). Downtime seen
     by the 10 Hz scans (no target, stun) is back-dated to the last scan that saw uptime. The cut gap's delay leaves
     out the cast of the last GCD used (`CastNeeded`; the user's rule: a GCD that couldn't finish before the downtime
     isn't lost), so a cast the downtime cancels isn't idle time; if the game's cancel comes up to 0.5 s after the
@@ -94,6 +96,24 @@ the game does.
     let them act, then Uncoiled Fury 97 ms after Death Rattle's; 279 ms late, 121 ms of it lag, so within 200 ms without
     the lag, but the player's. The Total GCD Delay's tooltip, and the timeline's Waiting CD and delay, say where the
     player could have acted sooner;
+  - look-aways (the user's design, 0.1.4.0): an enemy's look-away or look-at mechanic (`GameData.IsLookAway`: the Action
+    sheet's cast effect, `VFX`, is 25, the gaze eye, on about 230 enemy actions and no player's; or Kefka's statue's Ave
+    Maria and Indolent Will, `GameData.FacingActions`, whose effect is 0) goes off when its effect comes
+    (`ActionHooks`' effect hook, any caster: `LookAwayEvent`), or when its cast ends if no effect came within 1 s
+    (`FightRecorder.WatchEnemyCasts`, from `GameReader`'s scans of every battle NPC but allies, targetable or not: the
+    user said Kefka's look-aways come from a statue in the back; a cast gone from a scan 0.3 s or more before its end
+    stopped). `GcdTracker.LookAway` keeps it once (the same action within 2 s is one) and flags the gap it falls in
+    (`GapRecord.LookAways`, from the leading GCD up to the next), even a gap already closed. The report shows an Info
+    flag (eye, `GapFlags.LookAway`, filterable) and the Total GCD Delay in green when the delay is at most a GCD
+    (`GapRecord.GcdRecast`: the leading GCD's recast, after downtime the trailing one's, else 2.5 s) plus the margin
+    (`LookAwayForgiven`). Such a GCD lost no time (the user: "it should not be considered Time Lost, but show in the
+    Report"): `CategoryTotals.Of` leaves it out of every count and time (only `LookAwayCount`/`LookAwayTime`, which the
+    header's (?) mentions), so the report's header and Summary, the duty list and overview, the chat summary and the
+    overlay's counters skip it; its Player GCD Delay is grey, its tooltip names no slow steps, and green comes before blue.
+    The overlay shows no look-aways (the user's choice): no flag, no green, and a forgiven GCD is never its last late
+    one. Testing builds log every enemy cast
+    (name, id, cast effect, caster, untargetable) and every look-away, to find the ones missed (the user: failing to flag
+    some is fine);
   - weave category by oGCD count (3+ is Multi), or Over weaving when the leading GCD's cast plus its own and every
     oGCD's animation lock (`ActionRecord.Lock`, from the server's answer; 0.6 s, 0.1 s after a cast, until it answers)
     is longer than its recast (`GapRecord.WeaveTime` > `Expected`);
@@ -140,7 +160,8 @@ the game does.
   GCD those that changed it (`TimingBuffs.Of`: haste always, a cast buff when the cast was cut to 70% or less of the
   Action sheet's).
   `GameReader` reads the lock, GCD recast and cast each frame, and downtime: dead, statuses with
-  `LockActions`/`LockControl`, cutscene, between areas, limit break, no targetable hostile enemy in combat.
+  `LockActions`/`LockControl`, cutscene, between areas, limit break, no targetable hostile enemy in combat; its 10 Hz scan
+  also lists every enemy's cast (`EnemyCast`).
   `IChatGui.LogMessage` gives the range messages (`RangeMessages`, tested). One about a press is flagged only when it
   came during a `UseAction` call or within 0.25 s after a press the game refused (`UseAction` returned false with
   nothing queued or being placed; `ActionHooks.PressBehindMessage`); a cast cancelled for range (543–545) always is;
@@ -168,8 +189,8 @@ the game does.
   `IChatGui.AddChatLinkHandler` with one command id per report (ids start at the load time in Unix seconds, so links
   from before a reload never open another report; the last 50 work).
 - **Debug logs** (testing builds only): `EventText` writes each event as a line with names (USE, ANSWER, CAST STARTED,
-  REFUSED, KNOCKED BACK...); `FightRecorder` adds its own notes (fight start and end, downtime, cast stopped, gaps
-  closed or withdrawn) through `[Conditional("TESTING")]` helpers, so release builds have no call. The debug window
+  REFUSED, KNOCKED BACK, LOOK AWAY...); `FightRecorder` adds its own notes (fight start and end, downtime, cast stopped,
+  gaps closed or withdrawn, every enemy cast) through `[Conditional("TESTING")]` helpers, so release builds have no call. The debug window
   shows the last 300 (`DebugLog`), and each fight keeps all of its own (`FightLog`, times from the fight's start),
   saved in its report (`FightReport.DebugLog`; null in releases). The report's "Debug log" button opens them in
   `ReportLogWindow` (a filter, copy to clipboard; the live fight's so far). The user found the old window's raw ids
@@ -185,12 +206,14 @@ the game does.
   run with several fights opening to them (number, enemy, time lost) and to its overview (`DrawRun`: the fights'
   totals added up, `CategoryTotals.Sum`, each at its role's margin, and a table of the fights). Save works on the
   whole run ("Save duty"); Delete on a fight or a run. The report's table, in the user's order: Time | Total GCD Delay
-  (the whole delay: white when late, blue when late only because of lag) | Player GCD Delay (`GapRecord.PlayerDelay`,
+  (the whole delay: white when late, green when a look-away forgives it, blue when late only because of lag) | Player
+  GCD Delay (`GapRecord.PlayerDelay`, grey when not counted,
   the delay less the lag; the user found a 0.58s delay in orange misleading when 0.31s of it was lag: white under 5
   times the margin, yellow from 5 to 10 times, red over, `Severities.OfPlayerDelay`, tested) | Lag (coloured by the
   server's lag, not the lag in the delay, the user's thresholds: `GapRecord.AverageLag`, the average `LagEffect` of
   the actions used before the GCD was ready, white under 50 ms, yellow from 50 to 150 ms, red over,
-  `Severities.OfLag`, tested) | Info (flag icons only: out of range, cancelled cast, late only because of lag, over
+  `Severities.OfLag`, tested) | Info (flag icons only: a look-away, out of range, cancelled cast, late only because of
+  lag, over
   weaving, idle before or slow after downtime) | Total (time between the GCDs) | Actions | Buffs (status icons of what
   changed the row's GCDs: casts made instant or shorter, haste; the user's examples: Lightspeed, Swiftcast, Presence
   of Mind); no column for the weave category (the user wants only over weaving flagged; the others are filters). Every
@@ -270,6 +293,8 @@ seen in 0.1.3.2's trace), the refused and cancelled actions in the report; from 
 the filters hide its row, and late only because of lag needing the player in time at every step (blue and the Wifi flag
 gone from rows like the user's Death Rattle one, the tooltips saying where they could have acted sooner); from 0.1.3.8:
 the welcome window (opening by itself once, its links) and the guides' ? title bar buttons; from 0.1.3.9: their
-spacing. Seen in game (0.1.3.8, the user): the welcome and the guides, their text too tight to read.
+spacing; from 0.1.4.0: look-aways (whether an enemy's look-away effect reaches the effect hook, the cast's end against
+its effect, the scans seeing an untargetable statue's casts, which action ids Kefka's statue uses in the ultimate, and
+look-at mechanics other than Ave Maria), and the second after downtime. Seen in game (0.1.3.8, the user): the welcome and the guides, their text too tight to read.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

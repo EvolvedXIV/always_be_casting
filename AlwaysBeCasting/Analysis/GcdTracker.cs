@@ -18,6 +18,8 @@ namespace AlwaysBeCasting.Analysis;
 /// GCD was ready before it started, that time is a delay (<see cref="GapRecord.BeforeDowntime"/>). When the player
 /// can act again, a gap starts that the first GCD closes; it is late after <see cref="ReturnGrace"/>, or the GCD's
 /// recast if that runs longer (<see cref="GapRecord.AfterDowntime"/>).
+///
+/// Enemies' look-aways (<see cref="LookAway"/>) flag the gap they go off in (<see cref="GapRecord.LookAways"/>).
 /// </summary>
 public sealed class GcdTracker
 {
@@ -27,8 +29,23 @@ public sealed class GcdTracker
     /// <summary>The recast to assume if the game reported none.</summary>
     public const double DefaultRecast = 2.5;
 
-    /// <summary>After downtime, the time to target again and start a GCD before it is late (the user's choice).</summary>
-    public const double ReturnGrace = 0.5;
+    /// <summary>
+    /// After downtime, the time to target again and start a GCD before it is late (the user's choice: a second from
+    /// 0.1.4.0, half a second before).
+    /// </summary>
+    public const double ReturnGrace = 1.0;
+
+    /// <summary>
+    /// A GCD used this long before the end of downtime was seen was used as it ended (the scans see it a little late):
+    /// its gap goes on.
+    /// </summary>
+    private const double ResumeSeenLate = 0.5;
+
+    /// <summary>
+    /// Two look-aways of the same action this close together are one (seen from its cast and from its effect, or cast by
+    /// several enemies at once).
+    /// </summary>
+    private const double SameLookAway = 2.0;
 
     /// <summary>
     /// A cast still going when downtime starts may be cancelled by it (the target went away): the game's cancel comes
@@ -67,6 +84,9 @@ public sealed class GcdTracker
 
     /// <summary>GCDs per recast, in hundredths of a second.</summary>
     private readonly Dictionary<int, int> recasts = [];
+
+    /// <summary>The fight's look-aways, in the order they came; times from the fight's start.</summary>
+    private readonly List<LookAwayFlag> lookAways = [];
 
     private Chain? open;
     private Chain? pending;
@@ -397,6 +417,33 @@ public sealed class GcdTracker
         return null;
     }
 
+    /// <summary>
+    /// An enemy's look-away (or look-at) mechanic went off (its cast ended, or its effect came): the gap it falls in is
+    /// flagged, even one already closed (the time may be a little in the past); the open gap takes it when it closes.
+    /// The same action again within <see cref="SameLookAway"/> is the same mechanic.
+    /// </summary>
+    public void LookAway(double time, uint actionId)
+    {
+        var at = Math.Round(time - origin, 3);
+        if (lookAways.Exists(l => l.ActionId == actionId && Math.Abs(l.Time - at) < SameLookAway)) {
+            return;
+        }
+
+        var flag = new LookAwayFlag { Time = at, ActionId = actionId };
+        lookAways.Add(flag);
+        foreach (var gap in gaps) {
+            if (at >= gap.Time - 1e-9 && at < gap.Time + gap.Between) {
+                gap.LookAways.Add(flag);
+                gap.LookAways.Sort((a, b) => a.Time.CompareTo(b.Time));
+                Version++;
+            }
+        }
+    }
+
+    /// <summary>The look-aways from <paramref name="start"/> up to <paramref name="end"/> (fight times), in time order.</summary>
+    private List<LookAwayFlag> LookAwaysIn(double start, double end) =>
+        lookAways.Where(l => l.Time >= start - 1e-9 && l.Time < end).OrderBy(l => l.Time).ToList();
+
     /// <summary>The game refused an action, or cancelled a cast, for range or line of sight.</summary>
     public void RangeRefused(double time, uint messageId)
     {
@@ -638,7 +685,7 @@ public sealed class GcdTracker
         interrupted = null;
 
         // A GCD used as the downtime ended (before that was seen): its gap goes on as usual.
-        if (open is { Leading: not null } recent && recent.LeadingTime >= time - ReturnGrace) {
+        if (open is { Leading: not null } recent && recent.LeadingTime >= time - ResumeSeenLate) {
             return;
         }
 
@@ -692,6 +739,8 @@ public sealed class GcdTracker
             CastNeeded = Math.Round(castNeeded, 3),
             RecastLag = Math.Round(chain.RecastLag, 3),
             RecastRestart = chain.RecastRestart is { } restart ? Math.Round(restart, 3) : null,
+            ReturnGrace = chain.AfterDowntime ? ReturnGrace : 0,
+            LookAways = LookAwaysIn(chain.LeadingTime - origin, end - origin),
         };
     }
 

@@ -95,7 +95,7 @@ public sealed class Timeline
 
     /// <summary>
     /// When the GCD could be used: the leading GCD's recast (or cast and caster tax), later when the server restarted the
-    /// GCD timer; or after downtime the time to target and start (<see cref="GcdTracker.ReturnGrace"/>, or what was left
+    /// GCD timer; or after downtime the time to target and start (<see cref="GapRecord.ReturnGrace"/>, or what was left
     /// of the recast).
     /// </summary>
     public double Ready { get; }

@@ -144,7 +144,7 @@ internal sealed class ConfigWindow : Window
         ImGui.TextUnformatted(
             "A GCD is late when it comes after the previous one's recast (or its cast and the 0.1s caster tax) by " +
             "more than the margin for your role. Time you couldn't act isn't measured: a gap stops there (late if the " +
-            "GCD had been ready), and after it you have half a second to target and start a GCD. Your lag is measured from the " +
+            "GCD had been ready), and after it you have a second to target and start a GCD. Your lag is measured from the " +
             "server's answers: a GCD that would be within the margin without its lag is marked as late only because " +
             "of lag, and the overlay can leave those out (Overlay tab).");
         ImGui.PopTextWrapPos();

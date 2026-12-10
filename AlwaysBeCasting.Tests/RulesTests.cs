@@ -178,6 +178,40 @@ public class RulesTests
     }
 
     [Fact]
+    public void ALateGcdALookAwayForgivesLosesNoTime()
+    {
+        // 1.5 s late after a gaze, within a 2.5 s GCD and 100 ms: listed, but in no total. 2.7 s late: it counts.
+        var forgiven = Lagged(1.5, 0.07);
+        forgiven.Actions[0].Recast = 2.5;
+        forgiven.LookAways.Add(new LookAwayFlag { Time = 2.0, ActionId = 500 });
+        forgiven.RangeFlags.Add(new RangeFlag { Time = 1, MessageId = 565 });
+        var tooLate = Gap(delay: 2.7, weaves: 1);
+        tooLate.Actions[0].Recast = 2.5;
+        tooLate.LookAways.Add(new LookAwayFlag { Time = 3.0, ActionId = 500 });
+        var late = Gap(delay: 0.3, weaves: 0);
+
+        var totals = CategoryTotals.Of([forgiven, tooLate, late], 0.1);
+        Assert.Equal(2, totals.TotalCount);
+        Assert.Equal(3.0, totals.TotalTime, 9);
+        Assert.Equal(3.0, totals.TotalPlayerTime, 9);
+        Assert.Equal(0, totals.Lag, 9);
+        Assert.Equal(0, totals.OutOfRangeCount);
+        Assert.Equal(1, totals.LookAwayCount);
+        Assert.Equal(1.5, totals.LookAwayTime, 9);
+
+        // The report still lists it, and the overlay's options don't bring it back.
+        Assert.True(new GapFilter(0.1).IsListed(forgiven));
+        Assert.Equal(2, CategoryTotals.Of([forgiven, tooLate, late], 0.1, skipLagOnlyCounts: true, takeOutLag: true).TotalCount);
+
+        var duty = CategoryTotals.Sum([totals, totals]);
+        Assert.Equal(2, duty.LookAwayCount);
+        Assert.Equal(3.0, duty.LookAwayTime, 9);
+
+        // At a 1 s margin the gaze's row is forgiven up to 3.5 s: the 2.7 s one too.
+        Assert.Equal(2, CategoryTotals.Of([forgiven, tooLate, late], 1.0).LookAwayCount);
+    }
+
+    [Fact]
     public void ADutysTotalsAreItsFightsAddedUp()
     {
         // A healer's fight at 100 ms and a tank's at 50 ms: each at its own margin.
@@ -312,13 +346,78 @@ public class RulesTests
     [Fact]
     public void AfterDowntimeTheFirstGcdIsCheckedToo()
     {
-        // 0.5 s to target and start, and the GCD 0.1 s after that.
-        var gap = new GapRecord { Time = 10, Expected = 0.5, Between = 0.6, Delay = 0.1, AfterDowntime = true };
-        gap.Actions.Add(new ActionRecord { Id = 1, Gcd = true, Time = 10.6 });
+        // A second to target and start, and the GCD 0.1 s after that.
+        var gap = new GapRecord { Time = 10, Expected = 1.0, Between = 1.1, Delay = 0.1, AfterDowntime = true, ReturnGrace = 1.0 };
+        gap.Actions.Add(new ActionRecord { Id = 1, Gcd = true, Time = 11.1 });
         var step = Assert.Single(gap.SlowSteps(0.05));
         Assert.Equal(0, step.Action);
         Assert.Equal(0.1, step.Wait, 9);
         Assert.True(gap.ActedInTime(0.1));
+    }
+
+    [Fact]
+    public void ALookAwayIsFlaggedFirstButNotOnTheOverlay()
+    {
+        var gazed = Lagged(0.12, 0.07); // late only because of lag at 100 ms
+        gazed.LookAways.Add(new LookAwayFlag { Time = 1.5, ActionId = 500 });
+        Assert.Equal([InfoFlag.LookAway, InfoFlag.LagOnly], gazed.InfoFlags(0.1));
+        Assert.Equal([InfoFlag.LagOnly], gazed.InfoFlags(0.1, lookAway: false));
+        Assert.Equal(GapFlags.LookAway | GapFlags.LagOnly, gazed.FlagsAt(0.1));
+
+        Assert.True(new GapFilter(0.1).Shows(gazed));
+        Assert.False(new GapFilter(0.1, Hidden: GapFlags.LookAway).Shows(gazed));
+
+        var copy = gazed.Clone();
+        copy.LookAways[0].Time = 9;
+        Assert.Equal(1.5, gazed.LookAways[0].Time);
+    }
+
+    [Fact]
+    public void ALookAwayForgivesUpToAGcdPlusTheMargin()
+    {
+        var gap = Gap(delay: 2.6, weaves: 0);
+        gap.Actions[0].Recast = 2.5;
+        Assert.False(gap.LookAwayForgiven(0.1)); // no look-away
+
+        gap.LookAways.Add(new LookAwayFlag { Time = 2.0, ActionId = 500 });
+        Assert.True(gap.LookAwayForgiven(0.1)); // a 2.5 s GCD and the 100 ms margin
+        gap.Delay = 2.61;
+        Assert.False(gap.LookAwayForgiven(0.1));
+        gap.Delay = 0.05;
+        Assert.False(gap.LookAwayForgiven(0.1)); // not late
+    }
+
+    [Fact]
+    public void AGapsGcdIsItsLeadingOneOrAfterDowntimeItsTrailingOne()
+    {
+        var gap = Gap(delay: 2.55, weaves: 0);
+        gap.Actions[0].Recast = 2.4;
+        gap.Actions[1].Recast = 2.1;
+        gap.LookAways.Add(new LookAwayFlag { Time = 2.0, ActionId = 500 });
+        Assert.Equal(2.4, gap.GcdRecast);
+        Assert.False(gap.LookAwayForgiven(0.1)); // over 2.4 s and 100 ms
+
+        gap.AfterDowntime = true;
+        Assert.Equal(2.1, gap.GcdRecast);
+
+        gap.BeforeDowntime = true; // between two downtimes: no GCD, so the usual 2.5 s
+        Assert.Null(gap.GcdRecast);
+        Assert.True(gap.LookAwayForgiven(0.1));
+    }
+
+    [Fact]
+    public void OlderReportsHadHalfASecondAfterDowntime()
+    {
+        var report = new FightReport { Format = 3 };
+        var after = Gap(delay: 0.2, weaves: 0, expected: 0.5);
+        after.AfterDowntime = true;
+        report.Gaps.Add(after);
+        report.Gaps.Add(Gap(delay: 0.2, weaves: 0));
+        report.Upgrade();
+
+        Assert.Equal(FightReport.CurrentFormat, report.Format);
+        Assert.Equal(0.5, report.Gaps[0].ReturnGrace);
+        Assert.Equal(0, report.Gaps[1].ReturnGrace);
     }
 
     [Fact]

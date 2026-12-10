@@ -136,7 +136,13 @@ public sealed class ReportStoreTests : IDisposable
         cut.BeforeDowntime = true;
         cut.Actions[0].Lock = 0.6;
         cut.Actions[0].Recast = 2.41;
+        cut.LookAways.Add(new LookAwayFlag { Time = 1.25, ActionId = 49434 });
         report.Gaps.Add(cut);
+        var after = RulesTests.Gap(delay: 0.3, weaves: 0, time: 30, expected: 1.0);
+        after.Actions.RemoveAt(0);
+        after.AfterDowntime = true;
+        after.ReturnGrace = 1.0;
+        report.Gaps.Add(after);
         store.Add(report);
 
         // A report from 0.1.0.0: a gap across 18s of downtime.
@@ -154,10 +160,14 @@ public sealed class ReportStoreTests : IDisposable
         Assert.Equal(100, mine.Level);
         Assert.Equal(2.41, mine.GcdRecast, 9);
         Assert.Equal(12.5, mine.Downtime, 9);
-        var gap = Assert.Single(mine.Gaps);
+        Assert.Equal(2, mine.Gaps.Count);
+        var gap = mine.Gaps[0];
         Assert.True(gap.BeforeDowntime);
         Assert.Equal(0.6, gap.Actions[0].Lock!.Value, 9);
         Assert.Equal(2.41, gap.Actions[0].Recast!.Value, 9);
+        Assert.Equal((1.25, 49434u), (Assert.Single(gap.LookAways).Time, gap.LookAways[0].ActionId));
+        Assert.Equal(0, gap.ReturnGrace);
+        Assert.Equal(1.0, mine.Gaps[1].ReturnGrace, 9);
 
         var upgraded = reloaded.Recent.Single(r => r.Report.Id == old.Id).Report;
         Assert.Equal(FightReport.CurrentFormat, upgraded.Format);
