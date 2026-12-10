@@ -9,8 +9,9 @@ namespace AlwaysBeCasting.Analysis;
 public enum DutyKind
 {
     /// <summary>
-    /// Any other duty: guildhests, deep dungeons, variant and criterion dungeons, field operations (Eureka, Bozja,
-    /// Occult Crescent), treasure dungeons, quest battles, the Masked Carnivale, or a place with no Duty Finder entry.
+    /// Any other duty: guildhests, deep dungeons, variant and criterion dungeons (not savage), field operations (Eureka,
+    /// Bozja and Delubrum Reginae, Occult Crescent and the Forked Tower), treasure dungeons, quest battles, the Masked
+    /// Carnivale, or a place with no Duty Finder entry.
     /// </summary>
     Other,
     Dungeon,
@@ -38,6 +39,10 @@ public enum DutyKind
 
     /// <summary>High-end.</summary>
     Ultimate,
+
+    /// <summary>High-end, any other: the savage criterion dungeons (the user's choice; not Delubrum Reginae (Savage) or the
+    /// Forked Tower, which stay regular).</summary>
+    HighEndOther,
 }
 
 public static class DutyKinds
@@ -48,6 +53,9 @@ public static class DutyKinds
     public const uint Raids = 5;
     public const uint UltimateRaids = 28;
     public const uint ChaoticAllianceRaids = 37;
+
+    /// <summary>The V&amp;C Dungeon Finder's: variant and criterion dungeons.</summary>
+    public const uint VariantAndCriterion = 30;
 
     /// <summary>
     /// A duty's kind from its Duty Finder entry (checked against every row of the sheets: 64 savage raids, all named
@@ -61,7 +69,9 @@ public static class DutyKinds
     /// tier, the unreal trial, the chaotic alliance raid and the ultimates.</param>
     /// <param name="group">The Duty Finder's group (ContentUICategory) in English, "" if unknown: every savage raid is in
     /// a "Savage Raids (expansion)" group, every extreme and unreal trial in a "High-end Trials (expansion)" one.</param>
-    public static DutyKind Of(uint contentType, int parties, bool highEnd, string group) => contentType switch
+    /// <param name="name">The duty's name in English, "" if unknown: of the variant and criterion dungeons, only the
+    /// savage criterion ones have "(Savage)" (three; they alone need a full party of four with set roles).</param>
+    public static DutyKind Of(uint contentType, int parties, bool highEnd, string group, string name) => contentType switch
     {
         Dungeons => DutyKind.Dungeon,
         Trials => highEnd || group.StartsWith("High-end", StringComparison.Ordinal) ? DutyKind.HighEndTrial : DutyKind.Trial,
@@ -69,6 +79,7 @@ public static class DutyKinds
         Raids => highEnd || group.Contains("Savage", StringComparison.Ordinal) ? DutyKind.SavageRaid : DutyKind.Raid,
         UltimateRaids => DutyKind.Ultimate,
         ChaoticAllianceRaids => DutyKind.ChaoticAllianceRaid,
+        VariantAndCriterion when name.Contains("(Savage)", StringComparison.Ordinal) => DutyKind.HighEndOther,
         _ => DutyKind.Other,
     };
 }

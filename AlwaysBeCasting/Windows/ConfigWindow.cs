@@ -215,8 +215,8 @@ internal sealed class ConfigWindow : Window
         changed |= ImGui.Checkbox("Alliance raids", ref d.AllianceRaids);
         changed |= ImGui.Checkbox("Other duties", ref d.OtherDuties);
         Widgets.HelpMarker(
-            "Everything else, like guildhests, deep dungeons, variant and criterion dungeons, Eureka, Bozja, Occult " +
-            "Crescent, treasure dungeons, quest battles and the Masked Carnivale.");
+            "Everything else, like guildhests, deep dungeons, variant and criterion dungeons (not savage), Eureka, " +
+            "Bozja, Occult Crescent, treasure dungeons, quest battles and the Masked Carnivale.");
 
         Widgets.SectionHeader("High-end Duty");
         changed |= ImGui.Checkbox("Savage raids", ref d.SavageRaids);
@@ -225,6 +225,8 @@ internal sealed class ConfigWindow : Window
         Widgets.HelpMarker("Extreme and unreal.");
         changed |= ImGui.Checkbox("Chaotic alliance raids", ref d.ChaoticAllianceRaids);
         changed |= ImGui.Checkbox("Ultimate raids", ref d.UltimateRaids);
+        changed |= ImGui.Checkbox("Other duties##highEnd", ref d.HighEndOtherDuties);
+        Widgets.HelpMarker("Savage criterion dungeons.");
 
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);

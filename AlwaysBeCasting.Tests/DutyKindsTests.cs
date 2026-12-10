@@ -9,8 +9,8 @@ namespace AlwaysBeCasting.Tests;
 public sealed class DutyKindsTests
 {
     [Theory]
-    // Rows of the Duty Finder's sheet: ContentType, its ContentMemberType's parties, the HighEndDuty mark, and the
-    // English ContentUICategory.
+    // Rows of the Duty Finder's sheet: ContentType, its ContentMemberType's parties, the HighEndDuty mark, the English
+    // ContentUICategory and the English name (only read for variant and criterion dungeons here).
     [InlineData(2u, 1, false, "Dungeons (Dawntrail)", DutyKind.Dungeon)]                    // Worqor Zormor
     [InlineData(4u, 1, false, "Trials (A Realm Reborn)", DutyKind.Trial)]                   // the Navel (Hard)
     [InlineData(4u, 1, false, "High-end Trials (Heavensward)", DutyKind.HighEndTrial)]      // Thok ast Thok (Extreme)
@@ -27,18 +27,43 @@ public sealed class DutyKindsTests
     [InlineData(3u, 1, false, "", DutyKind.Other)]                                          // guildhests
     [InlineData(21u, 1, false, "", DutyKind.Other)]                                         // deep dungeons
     [InlineData(29u, 1, false, "", DutyKind.Other)]                                         // Delubrum Reginae (Savage)
-    [InlineData(30u, 1, false, "", DutyKind.Other)]                                         // Another Aloalo Island (Savage)
+    [InlineData(30u, 1, false, "", DutyKind.Other)]                                         // no name
     [InlineData(38u, 1, false, "", DutyKind.Other)]                                         // Occult Crescent
     [InlineData(0u, 1, false, "", DutyKind.Other)]                                          // no Duty Finder entry
     public void ADutysKindComesFromItsDutyFinderEntry(uint contentType, int parties, bool highEnd, string group, DutyKind kind) =>
-        Assert.Equal(kind, DutyKinds.Of(contentType, parties, highEnd, group));
+        Assert.Equal(kind, DutyKinds.Of(contentType, parties, highEnd, group, ""));
+
+    [Theory]
+    // The V&C Dungeon Finder's every row: only the savage criterion dungeons are high-end (the user's choice).
+    [InlineData("the Sil'dihn Subterrane", DutyKind.Other)]
+    [InlineData("Another Sil'dihn Subterrane", DutyKind.Other)]
+    [InlineData("Another Sil'dihn Subterrane (Savage)", DutyKind.HighEndOther)]
+    [InlineData("Mount Rokkon", DutyKind.Other)]
+    [InlineData("Another Mount Rokkon", DutyKind.Other)]
+    [InlineData("Another Mount Rokkon (Savage)", DutyKind.HighEndOther)]
+    [InlineData("Aloalo Island", DutyKind.Other)]
+    [InlineData("Another Aloalo Island", DutyKind.Other)]
+    [InlineData("Another Aloalo Island (Savage)", DutyKind.HighEndOther)]
+    [InlineData("*The Merchant's Tale*", DutyKind.Other)]
+    [InlineData("Another Merchant's Tale", DutyKind.Other)]
+    [InlineData("*The Merchant's Tale* (Advanced)", DutyKind.Other)]
+    public void OnlySavageCriterionDungeonsAreHighEnd(string name, DutyKind kind) =>
+        Assert.Equal(kind, DutyKinds.Of(DutyKinds.VariantAndCriterion, 1, false, "", name));
+
+    [Theory]
+    // Savage in name only elsewhere: Delubrum Reginae (Save the Queen) and the Forked Tower (Occult Crescent) stay
+    // regular, the user's choice.
+    [InlineData(29u, "Delubrum Reginae (Savage)")]
+    [InlineData(38u, "the Occult Crescent: North Horn - The Forked Tower: Magic (Extreme)")]
+    public void FieldOperationsStayRegular(uint contentType, string name) =>
+        Assert.Equal(DutyKind.Other, DutyKinds.Of(contentType, 1, false, "", name));
 
     [Fact]
     public void WithoutTheEnglishGroupsTheHighEndMarkStillFindsTheCurrentOnes()
     {
-        Assert.Equal(DutyKind.SavageRaid, DutyKinds.Of(DutyKinds.Raids, 1, true, ""));
-        Assert.Equal(DutyKind.HighEndTrial, DutyKinds.Of(DutyKinds.Trials, 1, true, ""));
-        Assert.Equal(DutyKind.Raid, DutyKinds.Of(DutyKinds.Raids, 1, false, ""));
+        Assert.Equal(DutyKind.SavageRaid, DutyKinds.Of(DutyKinds.Raids, 1, true, "", ""));
+        Assert.Equal(DutyKind.HighEndTrial, DutyKinds.Of(DutyKinds.Trials, 1, true, "", ""));
+        Assert.Equal(DutyKind.Raid, DutyKinds.Of(DutyKinds.Raids, 1, false, "", ""));
     }
 
     [Fact]
@@ -59,6 +84,7 @@ public sealed class DutyKindsTests
     [InlineData(DutyKind.HighEndTrial)]
     [InlineData(DutyKind.ChaoticAllianceRaid)]
     [InlineData(DutyKind.Ultimate)]
+    [InlineData(DutyKind.HighEndOther)]
     public void EachToggleTurnsOffItsKindOnly(DutyKind off)
     {
         var duties = new DutySettings();
@@ -73,6 +99,7 @@ public sealed class DutyKindsTests
             case DutyKind.HighEndTrial: duties.HighEndTrials = false; break;
             case DutyKind.ChaoticAllianceRaid: duties.ChaoticAllianceRaids = false; break;
             case DutyKind.Ultimate: duties.UltimateRaids = false; break;
+            case DutyKind.HighEndOther: duties.HighEndOtherDuties = false; break;
         }
 
         Assert.False(duties.Tracks(off));

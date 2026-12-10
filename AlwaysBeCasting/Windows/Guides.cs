@@ -90,11 +90,11 @@ internal static class Guides
         TextPage.Bullet(Name("Training dummies"), ": striking dummies outside duties.");
         TextPage.Bullet(Name("Regular Duty"),
             ": dungeons, normal and hard trials, normal raids, alliance raids, and ", Name("Other duties"),
-            ": everything else, like guildhests, deep dungeons, variant and criterion dungeons, Eureka, Bozja, Occult " +
-            "Crescent, treasure dungeons, quest battles and the Masked Carnivale.");
+            ": everything else, like guildhests, deep dungeons, variant and criterion dungeons (not savage), Eureka, " +
+            "Bozja, Occult Crescent, treasure dungeons, quest battles and the Masked Carnivale.");
         TextPage.Bullet(Name("High-end Duty"),
-            ": every savage raid (the older ones too), extreme and unreal trials, chaotic alliance raids and ultimate " +
-            "raids.");
+            ": every savage raid (the older ones too), extreme and unreal trials, chaotic alliance raids, ultimate " +
+            "raids, and ", Name("Other duties"), ": savage criterion dungeons.");
         TextPage.Paragraph("PvP is never tracked.");
     }
 

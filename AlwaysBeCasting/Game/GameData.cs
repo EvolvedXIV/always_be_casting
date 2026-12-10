@@ -90,23 +90,32 @@ internal sealed class GameData
     /// dungeon's, trial's, raid's and ultimate's place points back to it). Other when it has none.
     /// </summary>
     public DutyKind DutyKindOf(uint territoryId) => dutyKinds.GetOrAdd(territoryId, static id =>
-        Service.DataManager.GetExcelSheet<TerritoryType>().GetRowOrDefault(id)?.ContentFinderCondition.ValueNullable is { } duty
-            ? DutyKinds.Of(duty.ContentType.RowId, duty.ContentMemberType.ValueNullable?.PartyCount ?? 1, duty.HighEndDuty,
-                DutyGroup(duty.ContentUICategory.RowId))
-            : DutyKind.Other);
+    {
+        if (Service.DataManager.GetExcelSheet<TerritoryType>().GetRowOrDefault(id)?.ContentFinderCondition.ValueNullable is not { } duty) {
+            return DutyKind.Other;
+        }
+
+        var (group, name) = EnglishNames(duty.ContentUICategory.RowId, duty.RowId);
+        return DutyKinds.Of(duty.ContentType.RowId, duty.ContentMemberType.ValueNullable?.PartyCount ?? 1, duty.HighEndDuty,
+            group, name);
+    });
 
     /// <summary>
-    /// A duty's group in the Duty Finder (ContentUICategory: "Savage Raids (Heavensward)") in English, whatever the
-    /// game's language, for <see cref="DutyKinds.Of"/>; "" if the English sheet can't be read.
+    /// A duty's English names for <see cref="DutyKinds.Of"/>, whatever the game's language: its group in the Duty Finder
+    /// (ContentUICategory: "Savage Raids (Heavensward)") and its own ("Another Aloalo Island (Savage)"); "" where the
+    /// English sheets can't be read.
     /// </summary>
-    private static string DutyGroup(uint id)
+    private static (string Group, string Name) EnglishNames(uint groupId, uint dutyId)
     {
         try {
-            return Service.DataManager.GetExcelSheet<ContentUICategory>(ClientLanguage.English).GetRowOrDefault(id)?.Name.ExtractText() ?? "";
+            var data = Service.DataManager;
+            return (
+                data.GetExcelSheet<ContentUICategory>(ClientLanguage.English).GetRowOrDefault(groupId)?.Name.ExtractText() ?? "",
+                data.GetExcelSheet<ContentFinderCondition>(ClientLanguage.English).GetRowOrDefault(dutyId)?.Name.ExtractText() ?? "");
         }
         catch (Exception e) {
-            Service.Log.Warning(e, "Could not read the Duty Finder's groups in English");
-            return "";
+            Service.Log.Warning(e, "Could not read the duties' English names");
+            return ("", "");
         }
     }
 

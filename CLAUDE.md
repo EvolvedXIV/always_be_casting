@@ -172,15 +172,18 @@ the game does.
   settings' Duties tab tracks it (the user's request and layout, 0.1.4.1: the second tab; `DutySettings`, all on by
   default): training dummies first, then Regular Duty (dungeons, trials, raids, alliance raids, other duties) and
   High-end Duty (savage raids, every one: the user didn't want only the Duty Finder's current tier; extreme and unreal
-  trials; chaotic alliance raids; ultimate raids), split like the Duty Finder. A place's kind (`GameData.DutyKindOf`,
-  on the snapshot) comes from its Duty Finder entry (`TerritoryType.ContentFinderCondition`, as the duty's name;
+  trials; chaotic alliance raids; ultimate raids; other duties: the savage criterion dungeons, the user's choice, while
+  Delubrum Reginae (Savage) and the Forked Tower stay regular), split like the Duty Finder. A place's kind
+  (`GameData.DutyKindOf`, on the snapshot) comes from its Duty Finder entry (`TerritoryType.ContentFinderCondition`, as
+  the duty's name;
   checked in the sheets: every dungeon's, trial's, raid's and ultimate's place points back to it) by `DutyKinds.Of`
   (tested): ContentType 2, 4, 5 (three parties in its ContentMemberType: an alliance raid), 28, 37 (chaotic); a
   trial or one-party raid is high-end when the sheet's `HighEndDuty` mark is on (the Duty Finder's High-end Duty list:
   only the current savage tier, the unreal trial, the chaotic alliance raid and the ultimates) or its Duty Finder group
   (`ContentUICategory`, read in English whatever the game's language) is "Savage Raids (expansion)" or "High-end Trials
   (expansion)" (checked against every row: 64 savage raids, all named "(Savage)"; 47 extreme, unreal and Minstrel's
-  Ballad trials, none left among the trials); anything else is Other (criterion and Bozja savage, the Forked Tower too).
+  Ballad trials, none left among the trials); a variant or criterion dungeon (ContentType 30) whose English name has
+  "(Savage)" is High-end Other (three: they alone need a full party of four with set roles); anything else is Other.
   It is checked when a fight would start, so turning a kind off lets the fight in progress end as usual; between
   fights in a duty whose kind is off the overlay shows nothing. Dummy fights
   (the user wants to test on them): a battle NPC named BNpcName 541 "striking dummy" or 13078 "timeworn striking

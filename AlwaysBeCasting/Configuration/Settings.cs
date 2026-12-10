@@ -140,6 +140,7 @@ public sealed class DutySettings
     public bool HighEndTrials = true;
     public bool ChaoticAllianceRaids = true;
     public bool UltimateRaids = true;
+    public bool HighEndOtherDuties = true;
 
     public bool Tracks(DutyKind kind) => kind switch
     {
@@ -152,6 +153,7 @@ public sealed class DutySettings
         DutyKind.HighEndTrial => HighEndTrials,
         DutyKind.ChaoticAllianceRaid => ChaoticAllianceRaids,
         DutyKind.Ultimate => UltimateRaids,
+        DutyKind.HighEndOther => HighEndOtherDuties,
         _ => OtherDuties,
     };
 }
