@@ -21,8 +21,8 @@ your GCDs in duties and against training dummies ("always be casting").
   has the duty, the fight, your job, level and GCD recast, the date, and the time lost: in total, yours (the lag left
   out), and the lag. Open the **Summary** for a table per weave category (total delay, your part, the lag, and how many)
   and the time you couldn't act or were out of range; open the **Filters** to try another margin, show only rows with at
-  least some player delay or lag (− and + change them by 50 ms), or hide delay types and flags, without touching the
-  settings. Click a column's header to sort by it (Info and Buffs put the rows with the same flags or buffs together).
+  least some player delay or lag (− and + change them by 50 ms), or hide delay types and flags (or the rows with no
+  flag), without touching the settings. Click a column's header to sort by it (Info and Buffs put the rows with the same flags or buffs together).
   **Click a row for its timeline**, opened under it: each action's icon over its stretch, then a bar with its cast,
   animation lock and lag in order, the wait for the GCD's cooldown, the moment the GCD was ready and the delay after it,
   with the times in milliseconds. Hover any part to see how long it took.

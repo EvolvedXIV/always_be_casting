@@ -152,7 +152,8 @@ internal static class Guides
             "The time lost at the top follows it. It goes back to your margin when you close the window.");
         TextPage.Bullet(Name("Player GCD delay equal or above"), " and ", Name("Lag equal or above"),
             ": show only the rows with at least this much. The time lost stays the same.");
-        TextPage.Bullet(Name("GCD delay type"), " and ", Name("Info flags"), ": untick one to hide its rows.");
+        TextPage.Bullet(Name("GCD delay type"), " and ", Name("Info flags"), ": untick one to hide its rows. Untick ",
+            Name("None"), " to see only the rows with a flag.");
         TextPage.Bullet(Name("Reset filters"), ": back to your margin, with every row shown.");
     }
 

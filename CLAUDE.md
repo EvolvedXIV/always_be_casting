@@ -253,7 +253,9 @@ the game does.
   flagged so). Filters (`GapFilter`, tested): total GCD delay equal or above (the margin, for that look only: the only
   filter that changes what counts as late and the time lost), player GCD delay and lag equal or above (−/+ in 50 ms
   steps; the three reset when the window closes), the delay types, and the Info flags (`GapFlags`, with their icons,
-  `GapView.FlagKinds`; over weaving is a category) that hide rows. The duty overview has the same header lines and
+  `GapView.FlagKinds`; over weaving is a category) that hide rows, then None (the user's request, 0.1.4.2:
+  `GapFilter.ShowUnflagged`, unticked hides the rows with nothing in the Info column, `GapFilter.HasInfo`, tested
+  against `GapRecord.InfoFlags`). The duty overview has the same header lines and
   Summary.
 - **The report's timeline** (the user's design: icons over brackets, the bar, times under it, hover for durations): each
   row is a `Selectable` across the columns (`SpanAllColumns | AllowItemOverlap`, drawn under the cells; the arrow and

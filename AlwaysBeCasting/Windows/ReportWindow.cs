@@ -53,6 +53,9 @@ internal sealed class ReportWindow : Window
     /// <summary>Rows with these Info flags are hidden.</summary>
     private GapFlags hiddenFlags;
 
+    /// <summary>Rows with nothing in their Info column are hidden (the Info flags' None unticked).</summary>
+    private bool hideUnflagged;
+
     /// <summary>The margin filter; null follows the settings for the report's role. Until the window closes.</summary>
     private int? marginFilterMs;
 
@@ -493,7 +496,8 @@ internal sealed class ReportWindow : Window
         // Late only because of lag needs the player in time at every step, by the configured margin (the user's rule),
         // whatever margin the filter sets.
         var stepMargin = settingsMarginMs / 1000.0;
-        var view = new GapFilter(margin, playerFilterMs, lagFilterMs, filter, hiddenFlags, plugin.ShowTimerRestarts, stepMargin);
+        var view = new GapFilter(margin, playerFilterMs, lagFilterMs, filter, hiddenFlags, plugin.ShowTimerRestarts, stepMargin,
+            ShowUnflagged: !hideUnflagged);
         var totals = view.Totals(report.Gaps);
 
         // The duty, the fight, the job, level and GCD, then the buttons (the user's order); when on the next line.
@@ -737,7 +741,8 @@ internal sealed class ReportWindow : Window
     private int ActiveFilters(int marginMs, int settingsMarginMs) =>
         (marginMs != settingsMarginMs ? 1 : 0) + (playerFilterMs > 0 ? 1 : 0) + (lagFilterMs > 0 ? 1 : 0)
         + Categories.All.Count(c => !filter.Contains(c))
-        + GapView.FlagKinds.Count(k => (hiddenFlags & k.Flag) != 0 && (k.Flag != GapFlags.TimerRestart || plugin.ShowTimerRestarts));
+        + GapView.FlagKinds.Count(k => (hiddenFlags & k.Flag) != 0 && (k.Flag != GapFlags.TimerRestart || plugin.ShowTimerRestarts))
+        + (hideUnflagged ? 1 : 0);
 
     /// <summary>
     /// The filters, the user's layout: the three minimums (total GCD delay, which is the margin; the player's part; the
@@ -804,6 +809,13 @@ internal sealed class ReportWindow : Window
             Widgets.Tooltip($"{flag.Description}\nUntick to hide the rows with this flag.");
         }
 
+        var unflagged = !hideUnflagged;
+        if (flags.Checkbox("None", "unflagged", ref unflagged)) {
+            hideUnflagged = !unflagged;
+        }
+
+        Widgets.Tooltip("Rows with nothing in the Info column.\nUntick to hide them, and see only the rows with a flag.");
+
         if (active > 0) {
             ImGui.Spacing();
             if (ImGui.SmallButton("Reset filters")) {
@@ -812,6 +824,7 @@ internal sealed class ReportWindow : Window
                 lagFilterMs = 0;
                 filter = CategorySet.All;
                 hiddenFlags = GapFlags.None;
+                hideUnflagged = false;
             }
 
             Widgets.Tooltip($"Back to the configured margin ({settingsMarginMs} ms), no minimums, and every type and flag shown.");

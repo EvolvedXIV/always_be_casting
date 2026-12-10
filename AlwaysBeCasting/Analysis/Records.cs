@@ -1072,6 +1072,9 @@ public sealed class CategoryTotals
 /// The margin from the settings, for late only because of lag (<see cref="GapRecord.LateOnlyFromLag"/>): the player must
 /// have acted in time by it at every step, whatever <paramref name="Margin"/> the filter sets. Null: the margin.
 /// </param>
+/// <param name="ShowUnflagged">
+/// Rows with nothing in their Info column are shown (the Info flags' None; the user wanted to hide them, 0.1.4.2).
+/// </param>
 public sealed record GapFilter(
     double Margin,
     int MinPlayerMs = 0,
@@ -1079,7 +1082,8 @@ public sealed record GapFilter(
     CategorySet Shown = CategorySet.All,
     GapFlags Hidden = GapFlags.None,
     bool ListTimerRestarts = false,
-    double? StepMargin = null)
+    double? StepMargin = null,
+    bool ShowUnflagged = true)
 {
     public bool IsLate(GapRecord gap) => gap.IsMiss(Margin);
 
@@ -1094,9 +1098,17 @@ public sealed record GapFilter(
         return ListTimerRestarts ? flags : flags & ~GapFlags.TimerRestart;
     }
 
-    /// <summary>A row shown: listed, in a shown category, with none of the hidden flags, and enough player delay and lag.</summary>
+    /// <summary>
+    /// The row has something in its Info column (<see cref="GapRecord.InfoFlags"/> isn't empty): a flag, or over weaving.
+    /// </summary>
+    public bool HasInfo(GapRecord gap) => FlagsOf(gap) != GapFlags.None || gap.IsOverWoven;
+
+    /// <summary>
+    /// A row shown: listed, in a shown category, with none of the hidden flags (and a flag at all, unless
+    /// <see cref="ShowUnflagged"/>), and enough player delay and lag.
+    /// </summary>
     public bool Shows(GapRecord gap) =>
-        IsListed(gap) && Shown.Contains(gap.Category) && (FlagsOf(gap) & Hidden) == 0
+        IsListed(gap) && Shown.Contains(gap.Category) && (FlagsOf(gap) & Hidden) == 0 && (ShowUnflagged || HasInfo(gap))
         && Math.Round(gap.PlayerDelay * 1000) >= MinPlayerMs && Math.Round(gap.Lag * 1000) >= MinLagMs;
 
     /// <summary>The totals of the late GCDs (whatever the other filters).</summary>
