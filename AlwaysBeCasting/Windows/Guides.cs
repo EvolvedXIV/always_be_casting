@@ -1,3 +1,4 @@
+using AlwaysBeCasting.Analysis;
 using AlwaysBeCasting.Configuration;
 using AlwaysBeCasting.Reports;
 
@@ -69,6 +70,11 @@ internal static class Guides
         TextPage.Paragraph(
             "A GCD is late only because of lag when it would have been on time without the lag, and you used every " +
             "action in time. The Report shows these in blue.");
+        TextPage.Bullet(Name("Show your lag in the server info bar"),
+            $": your average lag over the last {LagMeter.WindowSeconds:0} s, in the bar at the top right of the screen. " +
+            "Umbra can show it on its toolbar. Left click it for the Report, right click for the Settings.");
+        TextPage.Bullet(Name("Ignore the Duties tab"),
+            ": measures your lag everywhere you use actions, not only in the fights you track.");
     }
 
     private static void Reports()

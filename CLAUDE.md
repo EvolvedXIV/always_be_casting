@@ -277,6 +277,18 @@ the game does.
   `SummarySeconds` (30) with the last fight's numbers and a Report button, clickable even when locked. The button is
   also there between fights in the duty once one made a report (the user: to open it quickly between pulls;
   `OverlayWindow.ShowsReportButton`), not during a pull, so a locked overlay still lets clicks through then.
+- **Lag in the server info bar** (the user's design, 0.1.5.0, for Umbra's toolbar): `ServerInfoEntry` adds the entry
+  "Always Be Casting" to Dalamud's server info bar (`IDtrBar`; Umbra shows it with its *Single Server Info Bar Entry*
+  widget, or with the others in its *Server Info Bar* widget). It reads "Lag 87 ms": the average lag of the last 15 s
+  (`LagMeter`, tested; the user changed 10 s to 15 s), each action's lag as the report's (`ActionRecord.LagEffect`, the
+  same rules as `GcdTracker`; `FightRecorder` feeds it every action and frame, in a fight or not). Coloured like the
+  report's Lag column (`Severities.OfLag`) with UIColor rows 25 (yellow) and 17 (red), the closest to Dalamud's; grey
+  (row 3) with the last value when nothing was measured in the last window, "Lag -- ms" before the first; no count of
+  actions (the user: just the value). It counts actions in the fights the Duties tab tracks, or everywhere with *Ignore
+  the Duties tab* (`OverlaySettings.ServerInfoLagEverywhere`: open world, PvP, duty types turned off); an action counts
+  when used, or its lag became known, while measuring (so the pull's). Off at first (`ServerInfoLag`). Left click opens
+  the report, right click the settings. The user chose this over a native Umbra plugin, which players must opt in to
+  and which Umbra refuses after each of its minor updates until rebuilt.
 - **Welcome and guides** (0.1.3.8, the user's design): `WelcomeWindow`, in the user's words (grammar fixed), opens by
   itself once, in game and out of combat (`Plugin.ShowWelcomeOnce`), until it is closed
   (`PluginConfiguration.WelcomeShown`, set in `OnClose`, so players updating see it once too); `/abc welcome` opens it
@@ -319,6 +331,8 @@ the welcome window (opening by itself once, its links) and the guides' ? title b
 spacing; from 0.1.4.0: look-aways (whether an enemy's look-away effect reaches the effect hook, the cast's end against
 its effect, the scans seeing an untargetable statue's casts, which action ids Kefka's statue uses in the ultimate, and
 look-at mechanics other than Ave Maria), and the second after downtime; from 0.1.4.1: each duty's kind (the debug
-window's first line) and the Duties tab's toggles. Seen in game (0.1.3.8, the user): the welcome and the guides, their text too tight to read.
+window's first line) and the Duties tab's toggles; from 0.1.5.0: the server info bar entry (its colours in the game's
+bar and in Umbra, clicks through Umbra's widget, the tooltip) and its lag against the report's Lag column.
+Seen in game (0.1.3.8, the user): the welcome and the guides, their text too tight to read.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

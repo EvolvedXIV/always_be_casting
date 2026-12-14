@@ -33,6 +33,12 @@ internal sealed class TrackerSim
 
     public GcdTracker Tracker { get; }
 
+    /// <summary>A lag meter fed the same actions, answers and frames, if set.</summary>
+    public LagMeter? Meter { get; set; }
+
+    /// <summary>Whether the meter is measuring (a tracked fight, or everywhere).</summary>
+    public bool Measuring { get; set; } = true;
+
     public double Rtt { get; set; }
 
     public double ServerLock { get; set; }
@@ -79,6 +85,7 @@ internal sealed class TrackerSim
         Advance(time);
         var seq = ++sequence;
         var record = Tracker.ActionUsed(time, 1, id, gcd, seq, recast, cast);
+        Meter?.ActionUsed(time, id, seq, cast, Measuring);
         if (cast > 0) {
             lockEnd = time;
             if (answer) {
@@ -110,11 +117,13 @@ internal sealed class TrackerSim
                 var answer = answers.First(a => a.Time == nextAnswer);
                 answers.Remove(answer);
                 Tracker.Answered(answer.Time, answer.Sequence, answer.Lock);
+                Meter?.Answered(answer.Time, answer.Sequence, answer.Lock);
                 lockEnd = Compensated ? Math.Max(answer.Time, answer.LockFrom + answer.Lock) : answer.Time + answer.Lock;
             }
             else {
                 frame = nextFrame;
                 Tracker.Frame(frame, Math.Max(0, lockEnd - frame), In(downtime, frame), In(dead, frame));
+                Meter?.Frame(frame, Math.Max(0, lockEnd - frame), Measuring);
             }
         }
     }

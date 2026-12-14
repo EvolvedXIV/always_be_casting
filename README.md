@@ -39,6 +39,10 @@ your GCDs in duties and against training dummies ("always be casting").
 - **A live overlay** with your last late GCD and counters (time lost and how many) per weave category. Choose which
   counters show; move, lock, resize. Between fights in a duty it has a **Report** button to the last fight's report.
   When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last fight, with the same button.
+- **Your lag in the server info bar** (off at first; the settings' Overlay tab): "Lag 87 ms", your average lag over
+  the last 15 seconds, coloured like the report's Lag column (yellow from 50 ms, red over 150 ms), grey when nothing was
+  measured since. It's measured in the fights you track, or everywhere you use actions if you choose. Umbra can show it
+  on its toolbar (its *Single Server Info Bar Entry* widget). Left click opens the report, right click the settings.
 - **Downtime isn't measured**: time when no enemy can be targeted, you're dead or stunned, in a cutscene, or in a
   limit break. Waiting before it (the GCD was ready, and none came before it) and after it (more than a second to
   target and start a GCD) is. Actions the game refused because the target was out of range or line of sight, and casts
