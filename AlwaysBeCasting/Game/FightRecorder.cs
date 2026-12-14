@@ -91,6 +91,9 @@ internal sealed class FightRecorder : IDisposable
 
     /// <summary>The settings: whether fights in a kind of duty (or at a training dummy) are tracked.</summary>
     private readonly Func<DutyKind, bool> tracks;
+
+    /// <summary>The settings: whether the server info bar's lag is measured everywhere, not only in tracked fights.</summary>
+    private readonly Func<bool> lagEverywhere;
     private readonly GameReader reader;
     private readonly ActionHooks hooks;
     private readonly Queue<(GameEvent Event, string? Text)> recent = new();
@@ -140,10 +143,11 @@ internal sealed class FightRecorder : IDisposable
     private bool completionPending;
     private volatile bool dutyCompleted;
 
-    public FightRecorder(GameData data, Func<DutyKind, bool> tracks)
+    public FightRecorder(GameData data, Func<DutyKind, bool> tracks, Func<bool> lagEverywhere)
     {
         this.data = data;
         this.tracks = tracks;
+        this.lagEverywhere = lagEverywhere;
         reader = new GameReader(data);
         hooks = new ActionHooks(clock, data.IsLookAway);
 #if TESTING
@@ -160,10 +164,20 @@ internal sealed class FightRecorder : IDisposable
 
     public GameSnapshot Snapshot => reader.Current;
 
+    /// <summary>
+    /// The player's lag for the server info bar: fed every action and frame, in a fight or not, counting those in a
+    /// tracked fight, or everywhere when the settings say so.
+    /// </summary>
+    public LagMeter Lag { get; } = new();
+
+    /// <summary>The lag meter counts the actions now: in a tracked fight, or everywhere.</summary>
+    public bool MeasuringLag { get; private set; }
+
 #if TESTING
     private readonly EventText eventText;
     private readonly HashSet<GapRecord> loggedGaps = [];
     private int loggedVersion = -1;
+    private int loggedLagVersion;
     private FightLog? fightLog;
 
     /// <summary>The last events, for the debug window.</summary>
@@ -215,6 +229,8 @@ internal sealed class FightRecorder : IDisposable
             enemyMaxHp = snapshot.MainEnemyMaxHp;
         }
 
+        var measuring = MeasuringLag = tracker is not null || lagEverywhere();
+
         // Events happened between the last update and this one: before this frame.
         while (hooks.Events.TryDequeue(out var e)) {
             if (e is ActionUsedEvent) {
@@ -222,6 +238,7 @@ internal sealed class FightRecorder : IDisposable
                 dummyIdle = false;
             }
 
+            ApplyToLag(e, measuring);
             var text = Remember(e);
             if (tracker is not null) {
                 Apply(tracker, e);
@@ -235,13 +252,21 @@ internal sealed class FightRecorder : IDisposable
 
         TraceFrame(snapshot, tracker?.Origin, now);
 
+        var castCancelled = CastCancelled(previous, snapshot);
+        if (castCancelled) {
+            Lag.CastCancelled(now);
+        }
+
+        Lag.Frame(now, snapshot.AnimationLock, measuring);
+        NoteLag(now);
+
         if (tracker is not null) {
             // A stun (sleep...) starting: a cast it cancels wasn't the player's doing.
             if (snapshot.Downtime == Downtime.CantAct && previous.Downtime != Downtime.CantAct) {
                 tracker.Forced(now, CancelCause.Stun);
             }
 
-            if (CastCancelled(previous, snapshot)) {
+            if (castCancelled) {
                 Note(now, "CAST STOPPED (the cast or the GCD recast stopped early)");
                 tracker.CastCancelled(now);
             }
@@ -407,6 +432,25 @@ internal sealed class FightRecorder : IDisposable
         }
     }
 
+    /// <summary>The events the lag meter follows: every action the player uses, in a fight or not.</summary>
+    private void ApplyToLag(GameEvent e, bool measuring)
+    {
+        switch (e) {
+            case ActionUsedEvent used when used.Kind is GameData.KindAction or GameData.KindItem or GameData.KindGeneral:
+                Lag.ActionUsed(used.Time, used.Id, used.Sequence, used.CastTime, measuring);
+                break;
+            case AnswerEvent answer:
+                Lag.Answered(answer.Time, answer.Sequence, answer.AnimationLock, answer.ActionId);
+                break;
+            case RejectedEvent rejected:
+                Lag.Rejected(rejected.Time, rejected.Sequence, rejected.ActionId);
+                break;
+            case CastCancelledByServerEvent cancelled:
+                Lag.ServerCancelledCast(cancelled.Time, cancelled.ActionId);
+                break;
+        }
+    }
+
     private void Apply(GcdTracker target, GameEvent e)
     {
         switch (e) {
@@ -563,6 +607,23 @@ internal sealed class FightRecorder : IDisposable
                 $"{snapshot.GcdElapsed:0.000}/{snapshot.GcdTotal:0.000} ({data.Action(GameData.KindAction, snapshot.GcdActionId).Name}), started {(origin is { } o ? Windows.Widgets.ClockMs(time - snapshot.GcdElapsed - o) : (time - snapshot.GcdElapsed).ToString("0.000", CultureInfo.InvariantCulture))}")
             : "ended";
         Note(time, string.Create(CultureInfo.InvariantCulture, $"FRAME GCD recast {recast} | lock {snapshot.AnimationLock:0.000}"));
+#endif
+    }
+
+    /// <summary>A line each time the lag meter's window ends: what the server info bar shows (testing builds only).</summary>
+    [Conditional("TESTING")]
+    private void NoteLag(double time)
+    {
+#if TESTING
+        if (Lag.Version == loggedLagVersion) {
+            return;
+        }
+
+        loggedLagVersion = Lag.Version;
+        var shown = Lag.Lag is { } lag ? string.Create(CultureInfo.InvariantCulture, $"{lag * 1000:0} ms") : "-- ms";
+        Note(time, Lag.Current
+            ? $"LAG {shown}: the average of {Lag.WindowCount} actions over {LagMeter.WindowSeconds:0} s"
+            : $"LAG {shown} (grey): no action measured in {LagMeter.WindowSeconds:0} s{(MeasuringLag ? "" : " (not measuring here)")}");
 #endif
     }
 

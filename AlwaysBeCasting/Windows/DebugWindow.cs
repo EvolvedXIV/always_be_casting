@@ -72,6 +72,7 @@ internal sealed class DebugWindow : Window
     {
         var s = plugin.Recorder.Snapshot;
         var live = plugin.Recorder.Live;
+        var lag = plugin.Recorder.Lag;
         return string.Create(CultureInfo.InvariantCulture,
             $"""
             Time {s.Time:0.000}  territory {s.TerritoryId} ({s.DutyKind}, {(plugin.Configuration.Duties.Tracks(s.DutyKind) ? "tracked" : "not tracked")})  job {s.ClassJobId}  entity {s.EntityId:X}
@@ -79,6 +80,7 @@ internal sealed class DebugWindow : Window
             Duty ended {(live.DutyEndedUtc is { } ended ? $"{(DateTime.UtcNow - ended).TotalSeconds:0}s ago" : "no")}  last report {live.ReportId ?? "-"}
             Downtime: {s.Downtime} (dead {s.Dead}, can't act {s.CantAct}, cutscene {s.Cutscene}, between areas {s.BetweenAreas}, limit break {s.LimitBreak}, enemies in combat {s.EnemiesInCombat})
             Animation lock {s.AnimationLock:0.000}
+            Lag meter {(lag.Lag is { } l ? $"{l * 1000:0} ms" : "--")} ({(lag.Current ? $"from {lag.WindowCount} actions" : "old")}), {lag.Counting} counted so far, {(plugin.Recorder.MeasuringLag ? "measuring" : "not measuring here")}{(plugin.Configuration.Overlay.ServerInfoLag ? "" : ", not shown (off)")}
             GCD recast {(s.GcdActive ? "active" : "idle")}  action {s.GcdActionId}  {s.GcdElapsed:0.000}/{s.GcdTotal:0.000}
             Cast {(s.Casting ? "casting" : "-")}  action {s.CastActionId}  {s.CastElapsed:0.000}/{s.CastTotal:0.000}  (character casting {s.PlayerCasting})
             """);

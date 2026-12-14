@@ -23,7 +23,7 @@ internal sealed class ConfigWindow : Window
     {
         this.plugin = plugin;
         config = plugin.Configuration;
-        Size = new Vector2(520, 520);
+        Size = new Vector2(520, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
         TitleBarButtons = [plugin.SettingsGuide.OpenButton("Settings guide")];
         SizeConstraints = new WindowSizeConstraints
@@ -141,6 +141,19 @@ internal sealed class ConfigWindow : Window
             changed |= ImGui.Checkbox("Lock in place (clicks go through it)", ref o.Locked);
             changed |= Widgets.Slider("Size", ref o.Scale, 0.5f, 3f, "%.2fx");
             changed |= Widgets.Slider("Background", ref o.BackgroundAlpha, 0f, 1f, "%.2f");
+        }
+
+        Widgets.SectionHeader("Server info bar");
+        changed |= ImGui.Checkbox("Show your lag in the server info bar", ref o.ServerInfoLag);
+        Widgets.HelpMarker(
+            $"Your average lag over the last {LagMeter.WindowSeconds:0} s, in the bar at the top right of the screen: " +
+            "yellow from 50 ms, red over 150 ms, grey when nothing was measured. Umbra can show it on its toolbar: add " +
+            "its Single Server Info Bar Entry widget and pick Always Be Casting.");
+        using (ImRaii.Disabled(!o.ServerInfoLag)) {
+            changed |= ImGui.Checkbox("Ignore the Duties tab (measure everywhere)", ref o.ServerInfoLagEverywhere);
+            Widgets.HelpMarker(
+                "Measures your lag everywhere you use actions: in the open world, in PvP, and in duty types turned off " +
+                "in the Duties tab. Otherwise, only in the fights you track.");
         }
 
         return changed;

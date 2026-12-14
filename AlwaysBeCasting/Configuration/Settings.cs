@@ -49,6 +49,18 @@ public sealed class OverlaySettings
 
     public float BackgroundAlpha = 0.6f;
 
+    /// <summary>
+    /// The lag in Dalamud's server info bar, which Umbra's toolbar can show too (the user's request, 0.1.5.0). Off at
+    /// first, so the bar doesn't change for players who update.
+    /// </summary>
+    public bool ServerInfoLag;
+
+    /// <summary>
+    /// Measure that lag everywhere the player uses actions, not only in the fights the Duties tab tracks (the user's
+    /// "ignore the Duties filter").
+    /// </summary>
+    public bool ServerInfoLagEverywhere;
+
     public void Sanitize()
     {
         Counters &= CategorySet.All;

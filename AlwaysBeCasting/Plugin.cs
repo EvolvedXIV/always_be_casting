@@ -40,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ReportWindow reportWindow;
     private readonly OverlayWindow overlayWindow;
     private readonly WelcomeWindow welcomeWindow;
+    private readonly ServerInfoEntry serverInfo;
 #if TESTING
     private readonly DebugWindow debugWindow;
     private readonly ReportLogWindow reportLogWindow = new();
@@ -52,6 +53,7 @@ public sealed class Plugin : IDalamudPlugin
     private uint nextLinkId = (uint)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
     private bool loggedUpdateError;
+    private bool loggedServerInfoError;
 
     /// <summary>The welcome was opened by itself this session, or needn't be.</summary>
     private bool welcomeChecked;
@@ -63,7 +65,8 @@ public sealed class Plugin : IDalamudPlugin
         Configuration = PluginConfiguration.Load();
         Data = new GameData();
         Reports = new ReportService(pluginInterface.GetPluginConfigDirectory());
-        Recorder = new FightRecorder(Data, kind => Configuration.Duties.Tracks(kind));
+        Recorder = new FightRecorder(
+            Data, kind => Configuration.Duties.Tracks(kind), () => Configuration.Overlay.ServerInfoLagEverywhere);
         Recorder.FightEnded += OnFightEnded;
 
         // The guides first: the settings and the report windows put a ? in their title bars that opens them.
@@ -73,6 +76,7 @@ public sealed class Plugin : IDalamudPlugin
         reportWindow = new ReportWindow(this);
         overlayWindow = new OverlayWindow(this);
         welcomeWindow = new WelcomeWindow(this);
+        serverInfo = new ServerInfoEntry(this);
         windowSystem.AddWindow(overlayWindow);
         windowSystem.AddWindow(reportWindow);
         windowSystem.AddWindow(configWindow);
@@ -151,6 +155,7 @@ public sealed class Plugin : IDalamudPlugin
         windowSystem.RemoveAllWindows();
 
         configWindow.SaveIfNeeded(force: true);
+        serverInfo.Dispose();
         Recorder.FightEnded -= OnFightEnded;
         Recorder.Dispose();
         Reports.Flush(TimeSpan.FromSeconds(2));
@@ -176,6 +181,16 @@ public sealed class Plugin : IDalamudPlugin
             if (!loggedUpdateError) {
                 Service.Log.Error(e, "Always Be Casting could not read the game");
                 loggedUpdateError = true;
+            }
+        }
+
+        try {
+            serverInfo.Update();
+        }
+        catch (Exception e) {
+            if (!loggedServerInfoError) {
+                Service.Log.Error(e, "Could not update the lag in the server info bar");
+                loggedServerInfoError = true;
             }
         }
 
