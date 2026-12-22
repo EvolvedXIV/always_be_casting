@@ -361,9 +361,12 @@ internal sealed unsafe class ActionHooks : IDisposable
             return (call.Time, PressKind.Direct);
         }
 
+        // The queue holds one action, so the press that put it there is this one's, by whatever id: the queue may have the
+        // button's own (Malefic) and the game use what it stands for (Malefic IV). In the user's logs from 0.1.5.0, which
+        // compared the ids, no queued press of such an action was found.
         var queued = queuedPress;
         queuedPress = null;
-        return queued is { } held && held.Type == call.Type && held.Id == call.Id && now - held.Time <= StalePress
+        return queued is { } held && now - held.Time <= StalePress
             ? (held.Time, PressKind.Queued)
             : (null, PressKind.None);
     }

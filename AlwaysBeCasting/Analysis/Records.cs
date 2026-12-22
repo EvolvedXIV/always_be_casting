@@ -1248,7 +1248,7 @@ public sealed class FightReport
     public List<GapRecord> Gaps { get; set; } = [];
 
     /// <summary>
-    /// The phases of a fight the plugin knows, as they started (<see cref="GapRecord.Phase"/>); empty in any other, with
+    /// The phases of a fight the plugin knows, as they started (<see cref="GapRecord.Phase"/>); null in any other, with
     /// Fight Aware off for it, and in reports from before 0.1.6.0.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

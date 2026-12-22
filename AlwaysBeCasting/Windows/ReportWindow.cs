@@ -73,7 +73,9 @@ internal sealed class ReportWindow : Window
     public ReportWindow(Plugin plugin) : base((Plugin.IsTestingBuild ? "Always Be Casting (testing build)" : "Always Be Casting") + "###ABCReports")
     {
         this.plugin = plugin;
-        Size = new Vector2(980, 640);
+
+        // Wide enough for the Actions column, which gets what the others leave, to show a triple weave.
+        Size = new Vector2(1140, 640);
         SizeCondition = ImGuiCond.FirstUseEver;
         TitleBarButtons = [plugin.ReportGuide.OpenButton("Report guide")];
         SizeConstraints = new WindowSizeConstraints
@@ -268,7 +270,12 @@ internal sealed class ReportWindow : Window
         var pos = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
         var height = lineHeight * 2 + 2 * scale;
-        if (ImGui.Selectable("##run", selected, ImGuiSelectableFlags.None, new Vector2(0, height))) {
+        bool clicked;
+        using (Widgets.RowHighlight()) {
+            clicked = ImGui.Selectable("##run", selected, ImGuiSelectableFlags.None, new Vector2(0, height));
+        }
+
+        if (clicked) {
             if (!several) {
                 Select(run.First.Id);
                 expandedRun = null;
@@ -331,7 +338,12 @@ internal sealed class ReportWindow : Window
         var width = ImGui.GetContentRegionAvail().X;
         var lineHeight = ImGui.GetTextLineHeight();
         ImGui.SetCursorScreenPos(pos + new Vector2(indent, 0));
-        if (ImGui.Selectable("##fight", selectedId == report.Id, ImGuiSelectableFlags.None, new Vector2(width - indent, lineHeight))) {
+        bool clicked;
+        using (Widgets.RowHighlight()) {
+            clicked = ImGui.Selectable("##fight", selectedId == report.Id, ImGuiSelectableFlags.None, new Vector2(width - indent, lineHeight));
+        }
+
+        if (clicked) {
             Select(report.Id);
         }
 
@@ -461,7 +473,12 @@ internal sealed class ReportWindow : Window
             using var id = ImRaii.PushId(fight.Id);
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            if (ImGui.Selectable($"{i + 1}", false, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap)) {
+            bool clicked;
+            using (Widgets.RowHighlight()) {
+                clicked = ImGui.Selectable($"{i + 1}", false, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap);
+            }
+
+            if (clicked) {
                 Select(fight.Id);
                 expandedRun = run.Key;
             }
@@ -1129,8 +1146,11 @@ internal sealed class ReportWindow : Window
     private static bool RowToggle(GapRecord gap, bool open, float height, float phaseWidth)
     {
         var pos = ImGui.GetCursorScreenPos();
-        var clicked = ImGui.Selectable("##row", false,
-            ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, height));
+        bool clicked;
+        using (Widgets.RowHighlight()) {
+            clicked = ImGui.Selectable("##row", false,
+                ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, height));
+        }
 
         var drawList = ImGui.GetWindowDrawList();
         var lineHeight = ImGui.GetTextLineHeight();

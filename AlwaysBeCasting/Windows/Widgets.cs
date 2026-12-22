@@ -36,6 +36,13 @@ internal static class Widgets
         _ => null,
     };
 
+    /// <summary>
+    /// A fainter highlight under the mouse, for rows with grey or coloured text: Dalamud's own is the grey of disabled
+    /// text, which vanishes on it.
+    /// </summary>
+    public static IDisposable RowHighlight() =>
+        ImRaii.PushColor(ImGuiCol.HeaderHovered, ImGui.GetColorU32(ImGuiCol.HeaderHovered, 0.4f));
+
     /// <summary>Text in a colour, or the usual one.</summary>
     public static void Text(string text, Vector4? color)
     {
