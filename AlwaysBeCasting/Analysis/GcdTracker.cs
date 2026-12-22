@@ -448,23 +448,21 @@ public sealed class GcdTracker
 
     /// <summary>
     /// A debuff a cleanse takes off landed on someone in the party. The GCD held for it may be the open gap's, or one just
-    /// closed: the party's debuffs are looked at a few times a second (<see cref="Cleansing.SeenLate"/>).
+    /// closed: the cleanse can start before them, its cast ending as they land, and the party's debuffs are looked at a few
+    /// times a second (<see cref="Cleansing.SeenLate"/>).
     /// </summary>
     public void DebuffLanded(double time, uint statusId)
     {
-        var at = Math.Round(time - origin, 3);
-        debuffs.Add(new CleanseFlag { Time = at, StatusId = statusId });
-        foreach (var gap in gaps) {
-            if (gap.Cleanse is null && gap.Time + gap.Between >= at - Cleansing.SeenLate - 1e-9) {
-                FlagCleanse(gap);
-            }
+        debuffs.Add(new CleanseFlag { Time = Math.Round(time - origin, 3), StatusId = statusId });
+        foreach (var gap in gaps.Where(g => g.Cleanse is null)) {
+            FlagCleanse(gap);
         }
     }
 
     /// <summary>
     /// Flags a gap whose next GCD was a cleanse, when the debuffs it was held for landed after the GCD was ready
     /// (<see cref="GapRecord.CleanseForgiven"/> says whether that forgives it). The debuffs are the ones that landed
-    /// shortly before the cleanse: an older one was no reason to wait.
+    /// shortly before the cleanse, or during its cast: an older one was no reason to wait.
     /// </summary>
     private void FlagCleanse(GapRecord gap)
     {

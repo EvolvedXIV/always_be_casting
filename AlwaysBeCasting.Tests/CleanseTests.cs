@@ -95,6 +95,28 @@ public sealed class CleanseTests
     }
 
     [Fact]
+    public void ACleanseStartedJustBeforeTheDebuffsLandCounts()
+    {
+        // Esuna's cast ends as they land, so nothing is lost waiting for them: the GCD ready at 2.5, the cast from 3.3, the
+        // debuffs at 4.1.
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0);
+        sim.Gcd(3.3, cast: 1.0, id: Esuna);
+        sim.Advance(4.1);
+        sim.Tracker.DebuffLanded(4.1, Throttle);
+        var gap = sim.Tracker.Gaps[0];
+        Assert.Equal(4.1, gap.Cleanse!.Time, 3);
+        Assert.True(gap.CleanseForgiven(Margin));
+
+        // One that lands after the cast is over isn't what it was for.
+        sim.Gcd(5.8, id: 3600);
+        sim.Gcd(9.0, cast: 1.0, id: Esuna);
+        sim.Advance(10.5);
+        sim.Tracker.DebuffLanded(10.5, Throttle);
+        Assert.Null(sim.Tracker.Gaps[^1].Cleanse);
+    }
+
+    [Fact]
     public void ACopyKeepsItsOwnCleanse()
     {
         var gap = Held(landed: 4.1, next: 4.65);

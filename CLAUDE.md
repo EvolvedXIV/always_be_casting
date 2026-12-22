@@ -216,8 +216,8 @@ the game does.
       since the last that hurt it, until one hurts it again;
     - a GCD held for a cleanse (`Cleansing`, `GcdTracker.FlagCleanse`, `GapRecord.CleanseForgiven`, tested; the user,
       a healer, waits so that the first Esuna goes off as the debuffs land): the next GCD is a cleanse, and starts at
-      most 1 s after the first debuff it could take off (the Status sheet's `CanDispel`) was seen on the party, which
-      was after the GCD was ready. It is forgiven like a look-away (`GapRecord.Forgiven`: green, no total counts it)
+      most 1 s after the first debuff it could take off (the Status sheet's `CanDispel`) was seen on the party, or before
+      it with the cast still going as it lands; the debuff came after the GCD was ready. It is forgiven like a look-away (`GapRecord.Forgiven`: green, no total counts it)
       when the debuff came less than a GCD after that, so another one wouldn't have fit; else only flagged, and it
       counts. The overlay shows no flag, as for look-aways;
     - Pyretic (`StatusRules.PunishesActing`) is downtime.
