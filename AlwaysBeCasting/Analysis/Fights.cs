@@ -203,7 +203,8 @@ public static class Fights
                 new(4, "Lahabrea and the Ultima Weapon",
                     Cue.GoesOff(Freefire), Cue.Appears(MagitekBit), Cue.Appears(Lahabrea), Cue.Appears(UltimaWeapon)),
             ],
-            About = "The report shows the phase of each GCD, P1 to P4 (everything after Titan).",
+            About = "The report shows the phase of each GCD, P1 to P4.\n" +
+                "P4 is everything after Titan: Lahabrea and the Ultima Weapon.",
         }.Ready();
     }
 
