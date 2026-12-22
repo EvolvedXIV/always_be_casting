@@ -55,6 +55,9 @@ internal sealed class LiveView
     /// <summary>Copies: safe to read from any thread.</summary>
     public IReadOnlyList<GapRecord> Gaps { get; init; } = [];
 
+    /// <summary>The phases reached so far, in a fight the plugin knows (<see cref="FightReport.Phases"/>).</summary>
+    public IReadOnlyList<ReachedPhase>? Phases { get; init; }
+
     public bool HasFight => StartedUtc != default;
 }
 
@@ -86,6 +89,8 @@ internal sealed class FightRecorder : IDisposable
     /// </summary>
     private const double EffectWait = 1.0;
 
+    private static readonly IReadOnlySet<uint> NoActions = new HashSet<uint>();
+
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly GameData data;
 
@@ -94,12 +99,18 @@ internal sealed class FightRecorder : IDisposable
 
     /// <summary>The settings: whether the server info bar's lag is measured everywhere, not only in tracked fights.</summary>
     private readonly Func<bool> lagEverywhere;
+
+    /// <summary>The settings: whether Fight Aware is on for the fight in a place (TerritoryType row).</summary>
+    private readonly Func<uint, bool> fightAware;
     private readonly GameReader reader;
     private readonly ActionHooks hooks;
     private readonly Queue<(GameEvent Event, string? Text)> recent = new();
 
     private GcdTracker? tracker;
     private FightReport? fight;
+
+    /// <summary>Where the fight in progress is, when the plugin knows it and the settings let it (Fight Aware).</summary>
+    private FightState? fightState;
     private int publishedVersion = -1;
     private bool lastInDuty;
     private GameSnapshot previous;
@@ -131,6 +142,7 @@ internal sealed class FightRecorder : IDisposable
     private readonly List<EnemyCast> lookAwayCasts = [];
 
     private double lastScanSeen = double.NegativeInfinity;
+    private double lastFightScan = double.NegativeInfinity;
 
     /// <summary>A combat that isn't tracked was noted in the debug log (once, until it ends).</summary>
     private bool untrackedNoted;
@@ -143,11 +155,13 @@ internal sealed class FightRecorder : IDisposable
     private bool completionPending;
     private volatile bool dutyCompleted;
 
-    public FightRecorder(GameData data, Func<DutyKind, bool> tracks, Func<bool> lagEverywhere)
+    public FightRecorder(
+        GameData data, Func<DutyKind, bool> tracks, Func<bool> lagEverywhere, Func<uint, bool> fightAware)
     {
         this.data = data;
         this.tracks = tracks;
         this.lagEverywhere = lagEverywhere;
+        this.fightAware = fightAware;
         reader = new GameReader(data);
         hooks = new ActionHooks(clock, data.IsLookAway);
 #if TESTING
@@ -162,7 +176,11 @@ internal sealed class FightRecorder : IDisposable
     /// <summary>The latest view; replaced, never changed.</summary>
     public LiveView Live { get; private set; } = LiveView.Empty;
 
-    public GameSnapshot Snapshot => reader.Current;
+    /// <summary>What the game reported in the last update, and what the fight adds to it.</summary>
+    public GameSnapshot Snapshot { get; private set; }
+
+    /// <summary>The fight in progress and its phase, when the plugin knows it (Fight Aware).</summary>
+    public FightState? Known => fightState;
 
     /// <summary>
     /// The player's lag for the server info bar: fed every action and frame, in a fight or not, counting those in a
@@ -178,6 +196,7 @@ internal sealed class FightRecorder : IDisposable
     private readonly HashSet<GapRecord> loggedGaps = [];
     private int loggedVersion = -1;
     private int loggedLagVersion;
+    private readonly Dictionary<uint, EnemySeen> loggedEnemies = [];
     private FightLog? fightLog;
 
     /// <summary>The last events, for the debug window.</summary>
@@ -224,6 +243,9 @@ internal sealed class FightRecorder : IDisposable
             }
         }
 
+        snapshot = FollowFight(snapshot, now);
+        Snapshot = snapshot;
+
         if (fight is not null && snapshot.MainEnemyMaxHp > enemyMaxHp && !string.IsNullOrEmpty(snapshot.MainEnemy)) {
             fight.Enemy = snapshot.MainEnemy;
             enemyMaxHp = snapshot.MainEnemyMaxHp;
@@ -233,6 +255,14 @@ internal sealed class FightRecorder : IDisposable
 
         // Events happened between the last update and this one: before this frame.
         while (hooks.Events.TryDequeue(out var e)) {
+            if (e is HitEvent hit) {
+                if (tracker is not null) {
+                    reader.Immunity.Hit(hit.Time, hit.EnemyId, hit.Hurt);
+                }
+
+                continue;
+            }
+
             if (e is ActionUsedEvent) {
                 lastActionAt = e.Time;
                 dummyIdle = false;
@@ -247,7 +277,7 @@ internal sealed class FightRecorder : IDisposable
         }
 
         if (snapshot.Downtime != previous.Downtime) {
-            Note(now, $"DOWNTIME {snapshot.Downtime}");
+            Note(now, $"DOWNTIME {snapshot.Downtime}{(snapshot.MustStop ? $" ({fightState?.MustStop(now)?.Name})" : "")}");
         }
 
         TraceFrame(snapshot, tracker?.Origin, now);
@@ -322,7 +352,7 @@ internal sealed class FightRecorder : IDisposable
     /// so it began after the last scan that saw the player able to act. Other downtime is seen on its frame.
     /// </summary>
     private static double? DowntimeSince(GameSnapshot before, GameSnapshot now) =>
-        before.Downtime == Downtime.None && now.Downtime is Downtime.NoTarget or Downtime.CantAct
+        before.Downtime == Downtime.None && (now.Downtime is Downtime.NoTarget or Downtime.CantAct || now.Punished)
             ? Math.Max(now.UptimeScanAt, before.Time - 0.2)
             : null;
 
@@ -380,6 +410,12 @@ internal sealed class FightRecorder : IDisposable
             Level = snapshot.Level,
         };
         tracker = new GcdTracker(snapshot.Time);
+        fightState = Fights.In(snapshot.TerritoryId) is { Supported: true } known && fightAware(known.TerritoryId)
+            ? new FightState(known)
+            : null;
+        reader.Fight = fightState;
+        reader.Immunity.Clear();
+        hooks.WatchedActions = fightState?.Fight.WatchedActions ?? NoActions;
         castsSeen.Clear();
         lookAwayCasts.Clear();
         dutyEnded = false;
@@ -401,6 +437,57 @@ internal sealed class FightRecorder : IDisposable
 
         Note(snapshot.Time, $"FIGHT STARTED: {fight.Duty}, {fight.Job} ({role}) level {fight.Level}" +
             (dummyFight ? ", a training dummy outside a duty" : ""));
+
+        // The first phase holds the actions from before the pull too.
+        if (fightState is not null) {
+            StartPhase(snapshot.Time, fightState.Phase, snapshot.Time - 2 * PrePullSeconds);
+        }
+    }
+
+    /// <summary>
+    /// A fight the plugin knows: its phases and mechanics, from what the scans saw its enemies do. Returns the snapshot with
+    /// what the fight adds to it: a mechanic during which the player must not act.
+    /// </summary>
+    private GameSnapshot FollowFight(GameSnapshot snapshot, double now)
+    {
+        if (snapshot.ScanAt != lastFightScan) {
+            lastFightScan = snapshot.ScanAt;
+            NoteEnemies(snapshot);
+            foreach (var status in snapshot.DebuffsLanded ?? []) {
+                tracker?.DebuffLanded(snapshot.ScanAt, status);
+            }
+
+            if (fightState is not null && snapshot is { EnemyCasts: { } casts, Enemies: { } enemies }) {
+                Started(fightState.Scanned(
+                    snapshot.ScanAt,
+                    [.. casts.Select(c => new SeenCast(c.EntityId, c.ActionId, c.Start, c.Start + c.Length))],
+                    [.. enemies.Select(e => e.BaseId)]));
+            }
+        }
+
+        return fightState?.MustStop(now) is null ? snapshot : snapshot with { MustStop = true };
+    }
+
+    private void Started((double Time, FightPhase Phase)? phase)
+    {
+        if (phase is { } started) {
+            StartPhase(started.Time, started.Phase, started.Time);
+        }
+    }
+
+    /// <param name="from">The gaps from then on are in it.</param>
+    private void StartPhase(double time, FightPhase phase, double from)
+    {
+        if (tracker is null || fight is null) {
+            return;
+        }
+
+        tracker.PhaseStarted(from, phase.Number);
+        (fight.Phases ??= []).Add(new ReachedPhase
+        {
+            Number = phase.Number, Name = phase.Name, Time = Math.Round(Math.Max(0, time - tracker.Origin), 3),
+        });
+        Note(time, $"PHASE {phase.Number}: {phase.Name}");
     }
 
     /// <param name="endedAt">When the fight ended, if before now (a dummy fight: the last action).</param>
@@ -410,6 +497,9 @@ internal sealed class FightRecorder : IDisposable
         var done = tracker!;
         tracker = null;
         fight = null;
+        fightState = null;
+        reader.Fight = null;
+        hooks.WatchedActions = NoActions;
 
         report.Duration = Math.Max(0, (endedAt ?? now) - done.Origin);
         report.GcdCount = done.GcdCount;
@@ -491,12 +581,11 @@ internal sealed class FightRecorder : IDisposable
                 break;
 
             case ForcedEvent forced:
-                target.Forced(forced.Time, forced.EffectType switch
-                {
-                    ActionHooks.KnockbackEffect => CancelCause.Knockback,
-                    ActionHooks.DrawInEffect => CancelCause.DrawIn,
-                    _ => CancelCause.Interrupt,
-                });
+                target.Forced(forced.Time, forced.Cause);
+                break;
+
+            case EnemyActionEvent action:
+                Started(fightState?.WentOff(action.Time, action.ActionId));
                 break;
 
             case LookAwayEvent look:
@@ -607,6 +696,47 @@ internal sealed class FightRecorder : IDisposable
                 $"{snapshot.GcdElapsed:0.000}/{snapshot.GcdTotal:0.000} ({data.Action(GameData.KindAction, snapshot.GcdActionId).Name}), started {(origin is { } o ? Windows.Widgets.ClockMs(time - snapshot.GcdElapsed - o) : (time - snapshot.GcdElapsed).ToString("0.000", CultureInfo.InvariantCulture))}")
             : "ended";
         Note(time, string.Create(CultureInfo.InvariantCulture, $"FRAME GCD recast {recast} | lock {snapshot.AnimationLock:0.000}"));
+#endif
+    }
+
+    /// <summary>
+    /// The enemies there to fight as they come, go and change, and the debuffs that land on the party, in a tracked fight
+    /// (testing builds only): what a fight's data is made from.
+    /// </summary>
+    [Conditional("TESTING")]
+    private void NoteEnemies(GameSnapshot snapshot)
+    {
+#if TESTING
+        if (tracker is null) {
+            loggedEnemies.Clear();
+            return;
+        }
+
+        var enemies = snapshot.Enemies ?? [];
+        foreach (var enemy in enemies) {
+            if (loggedEnemies.TryGetValue(enemy.EntityId, out var known) && known.State == enemy.State) {
+                continue;
+            }
+
+            var name = Service.ObjectTable.SearchByEntityId(enemy.EntityId)?.Name.TextValue ?? "";
+            var what = enemy.State switch
+            {
+                EnemyState.Immune => "immune: doesn't count",
+                EnemyState.Pointless => "takes no damage in this fight: doesn't count",
+                _ => "counts",
+            };
+            Note(snapshot.ScanAt, $"ENEMY {(known == default ? "THERE" : "NOW")} {name} ({enemy.EntityId:X}, base {enemy.BaseId}, name {enemy.NameId}) | {what}");
+            loggedEnemies[enemy.EntityId] = enemy;
+        }
+
+        foreach (var gone in loggedEnemies.Values.Where(k => !enemies.Any(e => e.EntityId == k.EntityId)).ToList()) {
+            loggedEnemies.Remove(gone.EntityId);
+            Note(snapshot.ScanAt, $"ENEMY GONE ({gone.EntityId:X}, base {gone.BaseId}, name {gone.NameId})");
+        }
+
+        foreach (var debuff in (snapshot.DebuffsLanded ?? []).GroupBy(s => s)) {
+            Note(snapshot.ScanAt, $"DEBUFF {data.Status(debuff.Key).Name} (id {debuff.Key}) landed on {debuff.Count()} of the party");
+        }
 #endif
     }
 
@@ -738,6 +868,7 @@ internal sealed class FightRecorder : IDisposable
                 GcdRecast = tracker.TypicalRecast,
                 GcdCount = tracker.GcdCount,
                 Gaps = tracker.Gaps.Select(g => g.Clone()).ToList(),
+                Phases = fight.Phases?.ToList(),
             };
         }
         else if (enteredDuty || !Live.HasFight || untracked) {
@@ -762,6 +893,7 @@ internal sealed class FightRecorder : IDisposable
                 GcdRecast = Live.GcdRecast,
                 GcdCount = Live.GcdCount,
                 Gaps = Live.Gaps,
+                Phases = Live.Phases,
             };
         }
     }

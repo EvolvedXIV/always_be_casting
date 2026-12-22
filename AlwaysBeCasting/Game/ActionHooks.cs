@@ -47,8 +47,19 @@ internal sealed record CastCancelledByServerEvent(double Time, uint ActionId, ui
 /// interrupted them. A cast cancelled then wasn't the player's doing.
 /// </summary>
 /// <param name="ActionType">The forcing action's type and id (an enemy's, usually).</param>
-/// <param name="EffectType">The effect: 32 knockback, 33 draw-in, 75 interrupt (<see cref="ActionHooks.ForcingEffects"/>).</param>
-internal sealed record ForcedEvent(double Time, byte ActionType, uint ActionId, byte EffectType) : GameEvent(Time);
+/// <param name="EffectType">The effect's number, for the logs (<see cref="EffectTypes.Forcing"/>).</param>
+/// <param name="Cause">What it did: a knockback, a draw-in or an interrupt.</param>
+internal sealed record ForcedEvent(double Time, byte ActionType, uint ActionId, byte EffectType, CancelCause Cause)
+    : GameEvent(Time);
+
+/// <summary>
+/// An enemy's action went off that the fight in progress waits for (<see cref="Fight.WatchedActions"/>): a phase starting,
+/// or a mechanic resolved.
+/// </summary>
+internal sealed record EnemyActionEvent(double Time, uint ActionId, uint CasterId) : GameEvent(Time);
+
+/// <summary>A player's attack landed on an enemy: it hurt it, or did nothing (<see cref="EnemyImmunity"/>).</summary>
+internal sealed record HitEvent(double Time, uint EnemyId, bool Hurt) : GameEvent(Time);
 
 /// <summary>
 /// An enemy's look-away (or look-at) mechanic went off: its action's effect came (<see cref="GameData.IsLookAway"/>),
@@ -99,15 +110,10 @@ internal sealed unsafe class ActionHooks : IDisposable
     /// </summary>
     public const uint ServerCooldown = 0x11;
 
-    /// <summary>
-    /// Action effects on the player that force them, from DeathRecap's ActionEffectType: 32 knockback, 75 interrupt;
-    /// 33 is the draw-in next to the knockback (not yet seen).
-    /// </summary>
-    public const byte KnockbackEffect = 32;
+    /// <summary>An entity id's first digit says what it is: a player, or one of the game's own (enemies, pets).</summary>
+    private const uint PlayerIds = 1;
 
-    public const byte DrawInEffect = 33;
-
-    public const byte InterruptEffect = 75;
+    private const uint NpcIds = 4;
 
     /// <summary>A press kept longer than this without its action being used is forgotten.</summary>
     private const double StalePress = 5;
@@ -201,6 +207,14 @@ internal sealed unsafe class ActionHooks : IDisposable
     public ConcurrentQueue<GameEvent> Events { get; } = new();
 
     private volatile uint localEntityId;
+    private volatile IReadOnlySet<uint> watchedActions = new HashSet<uint>();
+
+    /// <summary>The enemies' actions that make an <see cref="EnemyActionEvent"/>: the fight in progress's.</summary>
+    public IReadOnlySet<uint> WatchedActions
+    {
+        get => watchedActions;
+        set => watchedActions = value;
+    }
 
     /// <summary>The player's entity id, set on the framework thread; answers to anyone else are ignored.</summary>
     public uint LocalEntityId
@@ -479,8 +493,8 @@ internal sealed unsafe class ActionHooks : IDisposable
 
     /// <summary>
     /// Called by the game for every action effect it receives, anyone's: the player's own are answers to their
-    /// requests, and anyone else's may knock the player back, draw them in or interrupt them, or be an enemy's
-    /// look-away going off.
+    /// requests, and anyone else's may knock the player back, draw them in or interrupt them, be an enemy's look-away
+    /// going off, or an action the fight waits for. Every player's attacks show whether the enemies take damage.
     /// </summary>
     private void ReceiveDetour(
         uint casterEntityId, Character* casterPtr, Vector3* targetPos, ActionEffectHandler.Header* header,
@@ -494,6 +508,11 @@ internal sealed unsafe class ActionHooks : IDisposable
             }
 
             var time = clock.Elapsed.TotalSeconds;
+            var targeted = effects != null && targetEntityIds != null;
+            if (targeted && casterEntityId >> 28 == PlayerIds) {
+                NoteHits(time, header->NumTargets, effects, targetEntityIds);
+            }
+
             if (casterEntityId == local) {
                 var manager = ActionManager.Instance();
                 Events.Enqueue(new AnswerEvent(
@@ -501,12 +520,16 @@ internal sealed unsafe class ActionHooks : IDisposable
                     header->AnimationLock, manager != null ? manager->AnimationLock : -1));
             }
             else {
-                if (effects != null && targetEntityIds != null && Forcing(header->NumTargets, effects, targetEntityIds, local) is { } effect) {
-                    Events.Enqueue(new ForcedEvent(time, header->ActionType, header->ActionId, effect));
+                if (targeted && Forcing(header->NumTargets, effects, targetEntityIds, local) is { } forced) {
+                    Events.Enqueue(new ForcedEvent(time, header->ActionType, header->ActionId, forced.Type, forced.Cause));
                 }
 
                 if (header->ActionType == GameData.KindAction && isLookAway(header->ActionId)) {
                     Events.Enqueue(new LookAwayEvent(time, header->ActionId, casterEntityId));
+                }
+
+                if (header->ActionType == GameData.KindAction && watchedActions.Contains(header->ActionId)) {
+                    Events.Enqueue(new EnemyActionEvent(time, header->ActionId, casterEntityId));
                 }
             }
         }
@@ -518,8 +541,31 @@ internal sealed unsafe class ActionHooks : IDisposable
         }
     }
 
+    /// <summary>For each enemy among the action's targets: whether it took damage, where the action is an attack.</summary>
+    private void NoteHits(
+        double time, byte targets, ActionEffectHandler.TargetEffects* effects, GameObjectId* targetEntityIds)
+    {
+        for (var i = 0; i < targets; i++) {
+            var target = targetEntityIds[i].ObjectId;
+            if (target >> 28 != NpcIds) {
+                continue;
+            }
+
+            bool? hurt = null;
+            foreach (var effect in effects[i].Effects) {
+                if (EffectTypes.Hurt(effect.Type, effect.Value, effect.Param3, effect.Param4) is { } did) {
+                    hurt = did || hurt == true;
+                }
+            }
+
+            if (hurt is { } known) {
+                Events.Enqueue(new HitEvent(time, target, known));
+            }
+        }
+    }
+
     /// <summary>A knockback, draw-in or interrupt among the effects on the player, if there is one.</summary>
-    private static byte? Forcing(
+    private static (byte Type, CancelCause Cause)? Forcing(
         byte targets, ActionEffectHandler.TargetEffects* effects, GameObjectId* targetEntityIds, uint player)
     {
         for (var i = 0; i < targets; i++) {
@@ -528,8 +574,8 @@ internal sealed unsafe class ActionHooks : IDisposable
             }
 
             foreach (var effect in effects[i].Effects) {
-                if (effect.Type is KnockbackEffect or DrawInEffect or InterruptEffect) {
-                    return effect.Type;
+                if (EffectTypes.Forcing(effect.Type) is { } cause) {
+                    return (effect.Type, cause);
                 }
             }
         }

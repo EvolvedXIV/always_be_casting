@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
 namespace AlwaysBeCasting.Game;
@@ -20,7 +21,27 @@ internal enum Downtime
     BetweenAreas,
     NoTarget,
     LimitBreak,
+
+    /// <summary>Any action would be a mistake: Pyretic, or a mechanic of a fight the plugin knows (<see cref="StopMechanic"/>).</summary>
+    MustStop,
 }
+
+/// <summary>Whether an enemy there to fight counts as something to attack.</summary>
+internal enum EnemyState
+{
+    Counts,
+
+    /// <summary>Nothing hurts it now (<see cref="EnemyImmunity"/>).</summary>
+    Immune,
+
+    /// <summary>The fight's data says attacking it does nothing (<see cref="Fight.Pointless"/>).</summary>
+    Pointless,
+}
+
+/// <summary>An enemy a scan found there to fight: targetable, hostile and in combat.</summary>
+/// <param name="BaseId">What it is (BNpcBase row).</param>
+/// <param name="NameId">Its name (BNpcName row).</param>
+internal readonly record struct EnemySeen(uint EntityId, uint BaseId, uint NameId, EnemyState State);
 
 /// <summary>An enemy's cast in progress, as a scan saw it.</summary>
 /// <param name="EntityId">The caster.</param>
@@ -77,6 +98,18 @@ internal readonly record struct GameSnapshot
     /// </summary>
     public IReadOnlyList<EnemyCast>? EnemyCasts { get; init; }
 
+    /// <summary>The enemies the last scan found there to fight, whether or not they count as something to attack.</summary>
+    public IReadOnlyList<EnemySeen>? Enemies { get; init; }
+
+    /// <summary>The debuffs a cleanse takes off that the last scan found new on the party (Status rows), for a job with one.</summary>
+    public IReadOnlyList<uint>? DebuffsLanded { get; init; }
+
+    /// <summary>Every action hurts the player (Pyretic).</summary>
+    public bool Punished { get; init; }
+
+    /// <summary>The fight punishes any action now (<see cref="FightState.MustStop"/>).</summary>
+    public bool MustStop { get; init; }
+
     public float AnimationLock { get; init; }
     public bool GcdActive { get; init; }
     public uint GcdActionId { get; init; }
@@ -99,6 +132,7 @@ internal readonly record struct GameSnapshot
         : Cutscene ? Downtime.Cutscene
         : CantAct ? Downtime.CantAct
         : LimitBreak ? Downtime.LimitBreak
+        : Punished || MustStop ? Downtime.MustStop
         : InCombat && EnemiesInCombat == 0 ? Downtime.NoTarget
         : Downtime.None;
 }
@@ -116,13 +150,26 @@ internal sealed unsafe class GameReader(GameData data)
     private double lastUptimeScan = double.NegativeInfinity;
     private EnemyScan enemies;
     private List<EnemyCast> casts = [];
+    private List<EnemySeen> seen = [];
+    private List<uint> debuffsLanded = [];
+
+    /// <summary>The cleansable debuffs on the party at the last scan; null when it wasn't looked at.</summary>
+    private HashSet<(uint Entity, uint Status)>? partyDebuffs;
+
     private bool cantAct;
+    private bool punished;
     private float lastCastElapsed;
     private double limitBreakSince = double.NaN;
     private uint kindTerritory = uint.MaxValue;
     private DutyKind dutyKind;
 
     public GameSnapshot Current { get; private set; }
+
+    /// <summary>Which enemies nothing can hurt, from their statuses and the hits they take.</summary>
+    public EnemyImmunity Immunity { get; } = new();
+
+    /// <summary>The fight in progress, when the plugin knows it: some of its enemies don't count.</summary>
+    public FightState? Fight { get; set; }
 
     /// <summary>A limit break was used: its cast and lock count as downtime until the player can act again.</summary>
     public void LimitBreakUsed(double time) => limitBreakSince = time;
@@ -136,9 +183,19 @@ internal sealed unsafe class GameReader(GameData data)
         if (time - lastScan >= ScanInterval) {
             lastScan = time;
             casts = [];
-            enemies = inCombat ? ScanEnemies(time, casts) : default;
-            cantAct = player is not null && player.StatusList.Any(s => s.StatusId != 0 && data.IsLockingStatus(s.StatusId));
-            if ((enemies.Count > 0 || !inCombat) && !cantAct) {
+            seen = [];
+            debuffsLanded = [];
+            enemies = inCombat ? ScanEnemies(time) : default;
+            if (inCombat && player is not null && Cleansing.CanCleanse(player.ClassJob.RowId)) {
+                ScanPartyDebuffs(player.EntityId);
+            }
+            else {
+                partyDebuffs = null;
+            }
+
+            cantAct = player is not null && HasStatus(player, data.IsLockingStatus);
+            punished = player is not null && HasStatus(player, data.PunishesActing);
+            if ((enemies.Count > 0 || !inCombat) && !cantAct && !punished) {
                 lastUptimeScan = time;
             }
         }
@@ -173,6 +230,9 @@ internal sealed unsafe class GameReader(GameData data)
             UptimeScanAt = lastUptimeScan,
             ScanAt = lastScan,
             EnemyCasts = casts,
+            Enemies = seen,
+            DebuffsLanded = debuffsLanded,
+            Punished = punished,
         };
 
         var manager = ActionManager.Instance();
@@ -220,12 +280,13 @@ internal sealed unsafe class GameReader(GameData data)
     private static readonly HashSet<uint> Haters = [];
 
     /// <summary>
-    /// Enemies that can be targeted and are fighting, and whether one is a training dummy. A dummy fights the player
-    /// while it is on their enmity list (seen in game by the user: attacking one puts it there and the player in
-    /// combat, until it is reset from its menu), or has the in-combat flag. Also every enemy's cast into
-    /// <paramref name="casts"/>, targetable or not (the user: Kefka's look-aways come from a statue in the back).
+    /// Enemies there to attack: they can be targeted, are fighting, and take damage. And whether one is a training dummy: a
+    /// dummy fights the player while it is on their enmity list (seen in game by the user: attacking one puts it there and
+    /// the player in combat, until it is reset from its menu), or has the in-combat flag. Also every enemy there to fight,
+    /// counted or not, into <see cref="seen"/>, and every enemy's cast into <see cref="casts"/>, targetable or not (the user:
+    /// Kefka's look-aways come from a statue in the back).
     /// </summary>
-    private static EnemyScan ScanEnemies(double time, List<EnemyCast> casts)
+    private EnemyScan ScanEnemies(double time)
     {
         ReadEnmityList();
         var count = 0;
@@ -255,6 +316,13 @@ internal sealed unsafe class GameReader(GameData data)
             else {
                 counts = npc.BattleNpcKind is BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart
                     && fighting && (npc.StatusFlags & StatusFlags.Hostile) != 0;
+                if (counts) {
+                    var state = Fight is { } fight && fight.IsPointless(npc.BaseId) ? EnemyState.Pointless
+                        : Immunity.IsImmune(npc.EntityId, HasStatus(npc, data.IsImmunity)) ? EnemyState.Immune
+                        : EnemyState.Counts;
+                    seen.Add(new EnemySeen(npc.EntityId, npc.BaseId, npc.NameId, state));
+                    counts = state == EnemyState.Counts;
+                }
             }
 
             if (counts) {
@@ -266,6 +334,57 @@ internal sealed unsafe class GameReader(GameData data)
         }
 
         return new EnemyScan(count, dummy, main?.Name.TextValue, main?.MaxHp ?? 0);
+    }
+
+    /// <summary>
+    /// The debuffs a cleanse takes off that are new on the party since the last scan, into <see cref="debuffsLanded"/>. The
+    /// first look at a party finds nothing new: when its debuffs landed isn't known.
+    /// </summary>
+    private void ScanPartyDebuffs(uint playerId)
+    {
+        var found = new HashSet<(uint Entity, uint Status)>();
+        foreach (var obj in Service.ObjectTable) {
+            if (obj is not IBattleChara member || member.IsDead || !(member.EntityId == playerId
+                || (member.StatusFlags & StatusFlags.PartyMember) != 0
+                || member is IBattleNpc { BattleNpcKind: BattleNpcSubKind.NpcPartyMember })) {
+                continue;
+            }
+
+            foreach (ref readonly var status in Statuses(member)) {
+                if (status.StatusId != 0 && data.IsCleansable(status.StatusId)
+                    && found.Add((member.EntityId, status.StatusId))
+                    && partyDebuffs is not null && !partyDebuffs.Contains((member.EntityId, status.StatusId))) {
+                    debuffsLanded.Add(status.StatusId);
+                }
+            }
+        }
+
+        partyDebuffs = found;
+    }
+
+    private static bool HasStatus(IBattleChara chara, Func<uint, bool> rule)
+    {
+        foreach (ref readonly var status in Statuses(chara)) {
+            if (status.StatusId != 0 && rule(status.StatusId)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// A character's statuses, read where the game keeps them (Dalamud's list makes an object for each), up to the slots
+    /// it has, as Dalamud's list does.
+    /// </summary>
+    private static ReadOnlySpan<Status> Statuses(IBattleChara chara)
+    {
+        if (chara.Address == nint.Zero) {
+            return [];
+        }
+
+        ref var manager = ref ((BattleChara*)chara.Address)->StatusManager;
+        return manager.Status[..Math.Min(manager.NumValidStatuses, manager.Status.Length)];
     }
 
     /// <summary>What a scan of the enemies found.</summary>

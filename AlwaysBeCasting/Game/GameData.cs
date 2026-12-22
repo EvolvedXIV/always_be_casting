@@ -45,17 +45,48 @@ internal sealed class GameData
     private readonly ConcurrentDictionary<uint, bool> lookAways = new();
     private readonly ConcurrentDictionary<uint, DutyKind> dutyKinds = new();
     private readonly HashSet<uint> lockingStatuses;
+    private readonly HashSet<uint> cleansableStatuses;
+    private readonly HashSet<uint> immuneStatuses;
+    private readonly HashSet<uint> punishingStatuses;
 
     public GameData()
     {
+        var sheet = Service.DataManager.GetExcelSheet<Status>();
+
         // Statuses that stop the player acting: stun, sleep, petrification and the like.
-        lockingStatuses = Service.DataManager.GetExcelSheet<Status>()
-            .Where(s => s.LockActions || s.LockControl)
-            .Select(s => s.RowId)
-            .ToHashSet();
+        lockingStatuses = sheet.Where(s => s.LockActions || s.LockControl).Select(s => s.RowId).ToHashSet();
+        cleansableStatuses = sheet.Where(s => s.CanDispel).Select(s => s.RowId).ToHashSet();
+
+        // What these do is only in their descriptions: read in English, whatever the game's language.
+        immuneStatuses = DescribedStatuses(StatusRules.MakesImmune);
+        punishingStatuses = DescribedStatuses(StatusRules.PunishesActing);
     }
 
     public bool IsLockingStatus(uint statusId) => lockingStatuses.Contains(statusId);
+
+    /// <summary>A debuff a cleanse takes off (Esuna).</summary>
+    public bool IsCleansable(uint statusId) => cleansableStatuses.Contains(statusId);
+
+    /// <summary>Nothing hurts whoever has it (<see cref="StatusRules.MakesImmune"/>).</summary>
+    public bool IsImmunity(uint statusId) => immuneStatuses.Contains(statusId);
+
+    /// <summary>Every action hurts whoever has it (<see cref="StatusRules.PunishesActing"/>).</summary>
+    public bool PunishesActing(uint statusId) => punishingStatuses.Contains(statusId);
+
+    /// <summary>The statuses whose English description passes a rule; none where the English sheet can't be read.</summary>
+    private static HashSet<uint> DescribedStatuses(Func<string, bool> rule)
+    {
+        try {
+            return Service.DataManager.GetExcelSheet<Status>(ClientLanguage.English)
+                .Where(s => rule(s.Description.ExtractText()))
+                .Select(s => s.RowId)
+                .ToHashSet();
+        }
+        catch (Exception e) {
+            Service.Log.Warning(e, "Could not read the statuses' English descriptions");
+            return [];
+        }
+    }
 
     /// <summary>An enemy's action that makes players look away from it, or at it: a gaze, or one of <see cref="FacingActions"/>.</summary>
     public bool IsLookAway(uint actionId) => lookAways.GetOrAdd(actionId, static id =>

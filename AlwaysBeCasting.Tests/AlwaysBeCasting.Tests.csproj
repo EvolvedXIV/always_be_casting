@@ -22,6 +22,12 @@
         <Compile Include="../AlwaysBeCasting/Analysis/RangeMessages.cs" Link="Plugin/RangeMessages.cs" />
         <Compile Include="../AlwaysBeCasting/Analysis/DutyKinds.cs" Link="Plugin/DutyKinds.cs" />
         <Compile Include="../AlwaysBeCasting/Analysis/LagMeter.cs" Link="Plugin/LagMeter.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/EffectTypes.cs" Link="Plugin/EffectTypes.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/EnemyImmunity.cs" Link="Plugin/EnemyImmunity.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/StatusRules.cs" Link="Plugin/StatusRules.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/Cleansing.cs" Link="Plugin/Cleansing.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/Fights.cs" Link="Plugin/Fights.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/FightState.cs" Link="Plugin/FightState.cs" />
         <Compile Include="../AlwaysBeCasting/Configuration/Settings.cs" Link="Plugin/Settings.cs" />
         <Compile Include="../AlwaysBeCasting/Reports/ReportStore.cs" Link="Plugin/ReportStore.cs" />
     </ItemGroup>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using AlwaysBeCasting.Analysis;
 
 namespace AlwaysBeCasting.Configuration;
@@ -168,4 +169,31 @@ public sealed class DutySettings
         DutyKind.HighEndOther => HighEndOtherDuties,
         _ => OtherDuties,
     };
+}
+
+/// <summary>
+/// Fight Aware (its own tab, the user's design, 0.1.6.0): what the plugin knows about a fight's phases and mechanics is
+/// taken into account (<see cref="Fights"/>).
+/// </summary>
+[Serializable]
+public sealed class FightAwareSettings
+{
+    /// <summary>On for every fight the plugin knows, but the ones in <see cref="Off"/>.</summary>
+    public bool Enabled = true;
+
+    /// <summary>
+    /// The fights turned off (TerritoryType rows). Only those are kept, so a fight the plugin learns later is on by itself.
+    /// </summary>
+    public List<uint> Off = [];
+
+    public bool IsOn(uint territoryId) => Enabled && !Off.Contains(territoryId);
+
+    /// <summary>Turns one fight on or off.</summary>
+    public void Set(uint territoryId, bool on)
+    {
+        Off.RemoveAll(t => t == territoryId);
+        if (!on) {
+            Off.Add(territoryId);
+        }
+    }
 }

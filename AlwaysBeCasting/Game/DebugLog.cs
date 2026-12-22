@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using AlwaysBeCasting.Analysis;
 using AlwaysBeCasting.Windows;
 
 namespace AlwaysBeCasting.Game;
@@ -43,10 +44,10 @@ internal sealed class EventText(GameData data)
                 return string.Create(c,
                     $"CAST CANCELLED (server) {Name(GameData.KindAction, x.ActionId)} | {SinceLastUse(x.Time)} | args {string.Join(",", x.Args)}");
             case ForcedEvent f:
-                var what = f.EffectType switch
+                var what = f.Cause switch
                 {
-                    ActionHooks.KnockbackEffect => "KNOCKED BACK",
-                    ActionHooks.DrawInEffect => "DRAWN IN",
+                    CancelCause.Knockback => "KNOCKED BACK",
+                    CancelCause.DrawIn => "DRAWN IN",
                     _ => "INTERRUPTED",
                 };
                 return string.Create(c, $"{what} by {Name(f.ActionType, f.ActionId)} (effect type {f.EffectType})");
@@ -54,6 +55,8 @@ internal sealed class EventText(GameData data)
                 var caster = Service.ObjectTable.SearchByEntityId(l.CasterId)?.Name.TextValue ?? "not seen";
                 return string.Create(c,
                     $"LOOK AWAY went off: {Name(GameData.KindAction, l.ActionId)} (id {l.ActionId}, cast effect {GameData.CastEffect(l.ActionId)}) | {caster} ({l.CasterId:X})");
+            case EnemyActionEvent x:
+                return $"ENEMY ACTION {Name(GameData.KindAction, x.ActionId)} (id {x.ActionId}) | {x.CasterId:X}";
             case ServerMessageEvent m when m.Category == ActionHooks.ServerCooldown:
                 return string.Create(c,
                     $"SERVER COOLDOWN (ActorControl 0x11) group {m.Args[0]}, {Name(GameData.KindAction, m.Args[1])}, {m.Args[2] / 100.0:0.00}s | {SinceLastUse(m.Time)} | args {string.Join(",", m.Args)}");
