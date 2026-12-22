@@ -107,8 +107,10 @@ the game does.
     the lag, but the player's. The Total GCD Delay's tooltip, and the timeline's Waiting CD and delay, say where the
     player could have acted sooner;
   - look-aways (the user's design, 0.1.4.0): an enemy's look-away or look-at mechanic (`GameData.IsLookAway`: the Action
-    sheet's cast effect, `VFX`, is 25, the gaze eye, on about 230 enemy actions and no player's; or Kefka's statue's Ave
-    Maria and Indolent Will, `GameData.FacingActions`, whose effect is 0) goes off when its effect comes
+    sheet's cast effect, `VFX`, is 25, the gaze eye, on about 230 enemy actions and no player's; or, from 0.1.7.0, its
+    `AnimationEnd` is 2903, a petrifying shriek's, on 24, all look-aways that go off with no cast; or it is one of
+    `GameData.FacingActions`, which neither tells: Kefka's statue's Ave Maria and Indolent Will, Shining Armor and
+    others, found by comparing with the gazes BossMod knows) goes off when its effect comes
     (`ActionHooks`' effect hook, any caster: `LookAwayEvent`), or when its cast ends if no effect came within 1 s
     (`FightRecorder.WatchEnemyCasts`, from `GameReader`'s scans of every battle NPC but allies, targetable or not: the
     user said Kefka's look-aways come from a statue in the back; a cast gone from a scan 0.3 s or more before its end
@@ -215,32 +217,56 @@ the game does.
   - *In every fight*, always on (the user: whatever can be generic, works on any fight):
     - an enemy nothing can hurt isn't one to attack (`EnemyImmunity`, tested): it has a status whose English
       description says so (`StatusRules.MakesImmune`), or every player's hits have done nothing to it for a second
-      since the last that hurt it, until one hurts it again;
+      since the last that hurt it, until one hurts it again. Nor is one only others can hurt (0.1.7.0): its status names
+      the one a player needs (`StatusRules.HurtOnlyBy`: a duel's Epic Villain and Epic Hero), or the player's last two
+      hits or more did nothing while others' hurt it, until one of theirs hurts it;
     - a GCD held for a cleanse (`Cleansing`, `GcdTracker.FlagCleanse`, `GapRecord.CleanseForgiven`, tested; the user,
       a healer, waits so that the first Esuna goes off as the debuffs land): the next GCD is a cleanse, and starts at
       most 1 s after the first debuff it could take off (the Status sheet's `CanDispel`) was seen on the party, or before
-      it with the cast still going as it lands; the debuff came after the GCD was ready. It is forgiven like a look-away (`GapRecord.Forgiven`: green, no total counts it)
-      when the debuff came less than a GCD after that, so another one wouldn't have fit; else only flagged, and it
-      counts. The overlay shows no flag, as for look-aways;
-    - Pyretic (`StatusRules.PunishesActing`) is downtime.
+      it with the cast still going as it lands; the debuff came after the GCD was ready. It is forgiven like a look-away
+      (`GapRecord.Forgiven`: green, no total counts it) when the debuff came less than a GCD after that, so another one
+      wouldn't have fit; else only flagged, and it counts. The overlay shows no flag, as for look-aways;
+    - Pyretic (`StatusRules.PunishesActing`) is downtime. So is the end of a debuff that punishes acting as it runs out
+      (0.1.7.0, `StatusRules.PunishesActingAtEnd`: Acceleration Bomb, Extreme Caution, Boiling, which turns into Pyretic),
+      from 1 s before, as for a fight's stops, until it is gone;
+    - a status that stops the player acting is downtime where the sheet has no mark for it but its text says so
+      (0.1.7.0, `StatusRules.StopsActing`: a toad, a chicken, some stuns and sleeps; not Paralysis, which only does now
+      and then).
+
+    These rules read the Status sheet's English texts, and were run over every row of it (a scratch app): they match these
+    and nothing else (20 rows that stop, 14 that punish as they end, 6 Pyretic, 30 immunities, 5 duels').
   - *In the fights it knows* (`Fights`, tested), if the Fight Aware tab has them on (`FightAwareSettings`: on by
     default, only what is turned off is saved, so a fight supported later starts on; asked when a fight starts). The
     tab lists the seven ultimates and the Arcadion's twelve savage raids, the ones not known yet greyed out (the
     user's design). `FightState` (tested) follows a fight from what its enemies do (a cast starting, an action going
     off, a boss there to fight), never from a clock: the user pointed out that phases come sooner when the boss dies
-    faster. A phase only gives way to a later one. Each gap has the phase its first GCD was in (`GapRecord.Phase`),
-    and the report the names (`FightReport.Phases`). A fight can also name enemies that attacking does nothing to
-    (`Pointless`), and mechanics during which any action is a mistake (`StopMechanic`: downtime from 1 s before the
-    cast ends, the user's choice, until its result goes off, or 1 s after the cast).
+    faster. A phase only gives way to a later one, but for a fight that sends the group back (`FightPhase.Again`). A
+    later phase seen within 5 s of the pull is the one the pull started in (a checkpoint): the report has no earlier one.
+    Each gap has the phase its first GCD was in (`GapRecord.Phase`), and the report the names (`FightReport.Phases`). A
+    fight can also name enemies that shouldn't be attacked, or that attacking does nothing to (`Pointless`), and
+    mechanics during which any action is a mistake (`StopMechanic`: downtime from 1 s before the cast ends, the user's
+    choice, until its result goes off, or 1 s after the cast).
   - *The Epic of Alexander*: P1 the pull, P2 Limit Cut's first Hawk Blaster, P3 Temporal Stasis, P4 Perfect Alexander
     (or either boss of P2, Alexander Prime or The Final Word seen first). The True Heart, targetable for about 26 s of
     Inception Formation while Alexander isn't, takes no damage; Ordained Stillness is a stop. The healers' Throttle
     needs nothing of its own.
+  - *The other ultimates* (0.1.7.0, the user: "do the same for all other Ultimates"), from public timelines and
+    BossMod's enemy lists, none played with it yet. The Unending Coil P1 to P5, the Weapon's Refrain P1 to P4 (P4 is
+    everything after Titan; some guides call Lahabrea P4 and the Ultima Weapon P5), Dragonsong's Reprise P1 to P7 (after
+    P1 a wipe restarts from P2; failing to save Haurchefant in P4 sends the group back to P2), the Omega Protocol P1 to
+    P6, Futures Rewritten P1 to P5, Dancing Mad P1 to P5. Only Futures Rewritten has anything more: the Fragment of
+    Fate, which the group must keep alive while both bosses are gone. A boss who comes back in a later phase (Twintania,
+    Ser Adelphel...) can't be a cue for either.
+  - Dancing Mad's names of actions and some statuses are hidden in the sheets (`_rsv_...` placeholders) until the
+    server sends them to a player in the duty, so a look-away's name is kept in the report (`LookAwayFlag.Name`), and
+    `GameData` doesn't keep a hidden name it looked up. The rules don't need any of the hidden statuses.
   - *Another fight*: fill in its `Phases`, `Pointless`, `Stops` and `About` (the tab's (?)) in `Fights.cs`. Testing
     builds log what that takes: every enemy cast with its ids, every enemy there with its base id and whether it
-    counts, the debuffs landing, the phases and stops. Checked on 14 of the user's pulls (0.1.5.0's logs fed back
-    through `GcdTracker` in a scratch app, the True Heart and Throttle's landing worked out from the casts): each
-    matches its report to 0.6 s with the rules off, and 905 s lost became 796 s with them on.
+    counts, the debuffs landing, the phases and stops, and every stretch of 4 s or more in which no player hurt an
+    enemy (the whole group stopping may have a reason the plugin doesn't know). Checked on 14 of the user's pulls
+    (0.1.5.0's logs fed back through `GcdTracker` in a scratch app, the True Heart and Throttle's landing worked out from
+    the casts): each matches its report to 0.6 s with the rules off, and 905 s lost became 796 s with them on (0.1.6.0
+    and 0.1.7.0 alike).
 - **Reports** (`Reports/`), grouped by duty run (the user: a dungeon or an alliance raid made so many reports that they
   pushed the others out, and were hard to follow). A run (`FightReport.RunId`, given by `DutyRuns`, tested) is every
   fight from entering a duty to leaving it (wipes included; between areas, as on a duty's floors, doesn't end it), or
@@ -369,7 +395,9 @@ gaps cut by downtime and casts the downtime cancels.
 
 Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): all of 0.1.6.0's Fight
 Aware (the phases' cues, the True Heart's base id and that it doesn't count, enemies immune by a status or by their
-hits, when debuffs are seen to land, Ordained Stillness and Pyretic), the effects' numbers since patch 7.1 (a
+hits, when debuffs are seen to land, Ordained Stillness and Pyretic), all of 0.1.7.0's (the six other ultimates, the
+debuffs that punish acting as they end, enemies only others can hurt, the shrieks, whether the Fragment of Fate is hostile
+at all), the effects' numbers since patch 7.1 (a
 knockback, draw-in or interrupt cancelling a cast), and the queued presses of actions the game replaces; from 0.1.3.0,
 fights against a training dummy (the enmity list read, the dummy's `NameId`, the end after 10 s without an action),
 whether the duty flags hold across a duty's areas, a stun cancelling a cast, and the Stun icon in the corner; from

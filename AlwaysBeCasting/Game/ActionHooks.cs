@@ -59,7 +59,8 @@ internal sealed record ForcedEvent(double Time, byte ActionType, uint ActionId, 
 internal sealed record EnemyActionEvent(double Time, uint ActionId, uint CasterId) : GameEvent(Time);
 
 /// <summary>A player's attack landed on an enemy: it hurt it, or did nothing (<see cref="EnemyImmunity"/>).</summary>
-internal sealed record HitEvent(double Time, uint EnemyId, bool Hurt) : GameEvent(Time);
+/// <param name="Own">The attack was the player's own, not someone else's.</param>
+internal sealed record HitEvent(double Time, uint EnemyId, bool Hurt, bool Own) : GameEvent(Time);
 
 /// <summary>
 /// An enemy's look-away (or look-at) mechanic went off: its action's effect came (<see cref="GameData.IsLookAway"/>),
@@ -513,7 +514,7 @@ internal sealed unsafe class ActionHooks : IDisposable
             var time = clock.Elapsed.TotalSeconds;
             var targeted = effects != null && targetEntityIds != null;
             if (targeted && casterEntityId >> 28 == PlayerIds) {
-                NoteHits(time, header->NumTargets, effects, targetEntityIds);
+                NoteHits(time, header->NumTargets, effects, targetEntityIds, casterEntityId == local);
             }
 
             if (casterEntityId == local) {
@@ -546,7 +547,7 @@ internal sealed unsafe class ActionHooks : IDisposable
 
     /// <summary>For each enemy among the action's targets: whether it took damage, where the action is an attack.</summary>
     private void NoteHits(
-        double time, byte targets, ActionEffectHandler.TargetEffects* effects, GameObjectId* targetEntityIds)
+        double time, byte targets, ActionEffectHandler.TargetEffects* effects, GameObjectId* targetEntityIds, bool own)
     {
         for (var i = 0; i < targets; i++) {
             var target = targetEntityIds[i].ObjectId;
@@ -562,7 +563,7 @@ internal sealed unsafe class ActionHooks : IDisposable
             }
 
             if (hurt is { } known) {
-                Events.Enqueue(new HitEvent(time, target, known));
+                Events.Enqueue(new HitEvent(time, target, known, own));
             }
         }
     }

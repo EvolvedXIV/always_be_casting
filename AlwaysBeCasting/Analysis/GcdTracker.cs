@@ -428,14 +428,15 @@ public sealed class GcdTracker
     /// flagged, even one already closed (the time may be a little in the past); the open gap takes it when it closes.
     /// The same action again within <see cref="SameLookAway"/> is the same mechanic.
     /// </summary>
-    public void LookAway(double time, uint actionId)
+    /// <param name="name">The action's name, to keep (<see cref="LookAwayFlag.Name"/>).</param>
+    public void LookAway(double time, uint actionId, string? name = null)
     {
         var at = Math.Round(time - origin, 3);
         if (lookAways.Exists(l => l.ActionId == actionId && Math.Abs(l.Time - at) < SameLookAway)) {
             return;
         }
 
-        var flag = new LookAwayFlag { Time = at, ActionId = actionId };
+        var flag = new LookAwayFlag { Time = at, ActionId = actionId, Name = name };
         lookAways.Add(flag);
         foreach (var gap in gaps) {
             if (at >= gap.Time - 1e-9 && at < gap.Time + gap.Between) {

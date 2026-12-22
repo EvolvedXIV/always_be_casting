@@ -34,10 +34,44 @@ internal sealed class GameData
     public const uint GazeCastEffect = 25;
 
     /// <summary>
-    /// Look-at and look-away actions without the gaze cast effect: Kefka's statue's Ave Maria (look at it) and Indolent
-    /// Will (look away from it), in Sigmascape V4.0 (normal and savage) and the Kefka ultimate.
+    /// The animation (the Action sheet's AnimationEnd, an ActionTimeline row) of a petrifying shriek, which a look-away that
+    /// goes off with no cast of its own has instead of the gaze cast effect: Death Shriek, Shadoweye, Petrifying Shriek. All 24
+    /// actions with it are look-aways (checked in the sheet).
     /// </summary>
-    public static readonly HashSet<uint> FacingActions = [10467, 10468, 10539, 10540, 47795, 47796];
+    public const uint ShriekAnimation = 2903;
+
+    /// <summary>
+    /// Look-aways, and mechanics to look at or face the right way for, with neither the gaze cast effect nor the shriek's
+    /// animation: only their ids tell them. Those of the duties; hunts aren't measured.
+    /// </summary>
+    public static readonly HashSet<uint> FacingActions =
+    [
+        // Kefka's statue: Ave Maria (look at it) and Indolent Will (look away), in Sigmascape V4.0 (normal and savage) and
+        // Dancing Mad.
+        10467, 10468, 10539, 10540, 47795, 47796,
+        47891, // Vacuum Wave, for those with a headwind or a tailwind (Dancing Mad)
+        25553, 25554, // The Dragon's Gaze and the Dragon's Glory (Dragonsong's Reprise)
+        19921, 19953, 40185, // Shining Armor (Eden's Verse: Refulgence, normal and savage; Futures Rewritten)
+        26403, 26404, // Petrifaction (Abyssos: The Eighth Circle, normal and savage)
+        50023, // Demon Eye (Enuo, extreme)
+        3499, // Mortal Gaze (the World of Darkness)
+        7197, // Hollow Night (Dun Scaith)
+        41082, // Tachi: Gekko (Jeuno: The First Walk)
+        45569, // Eyes on Me (Dzemael Darkhold)
+        29821, 29828, // Death Foreseen (the Fell Court of Troia)
+        36297, // Eye of the Fierce (Worqor Zormor)
+        33693, 33694, // Art of the Fluff (Mount Rokkon)
+        35758, // Arcane Intervention (Aloalo Island)
+        20810, // the King's Notice (a Bozja duel)
+        42003, 47191, // Quarry Lake and Stunning Sheen (Occult Crescent)
+        48153, 48510, // Mortal Gaze and False Demon Eye (the Crucible's taurus and catoblepas)
+    ];
+
+    /// <summary>
+    /// Casts with the gaze cast effect that are only for show: another action is the gaze, a second later (the Dragon's Gaze
+    /// in Dragonsong's Reprise) or as they end (Dead Gaze, Tachi: Gekko).
+    /// </summary>
+    public static readonly HashSet<uint> GazeCastsForShow = [25552, 26967, 41366];
 
     private readonly ConcurrentDictionary<(byte, uint), ActionInfo> actions = new();
     private readonly ConcurrentDictionary<uint, StatusInfo> statuses = new();
@@ -48,18 +82,32 @@ internal sealed class GameData
     private readonly HashSet<uint> cleansableStatuses;
     private readonly HashSet<uint> immuneStatuses;
     private readonly HashSet<uint> punishingStatuses;
+    private readonly HashSet<uint> stopStatuses;
+
+    /// <summary>Statuses on an enemy that let only some players hurt it, with the statuses those players have.</summary>
+    private readonly Dictionary<uint, HashSet<uint>> hurtOnlyBy;
 
     public GameData()
     {
         var sheet = Service.DataManager.GetExcelSheet<Status>();
-
-        // Statuses that stop the player acting: stun, sleep, petrification and the like.
-        lockingStatuses = sheet.Where(s => s.LockActions || s.LockControl).Select(s => s.RowId).ToHashSet();
         cleansableStatuses = sheet.Where(s => s.CanDispel).Select(s => s.RowId).ToHashSet();
 
-        // What these do is only in their descriptions: read in English, whatever the game's language.
-        immuneStatuses = DescribedStatuses(StatusRules.MakesImmune);
-        punishingStatuses = DescribedStatuses(StatusRules.PunishesActing);
+        // What a status does is only in its description: read in English, whatever the game's language.
+        var texts = StatusTexts();
+        immuneStatuses = Described(texts, StatusRules.MakesImmune);
+        punishingStatuses = Described(texts, StatusRules.PunishesActing);
+        stopStatuses = Described(texts, StatusRules.PunishesActingAtEnd);
+
+        // Statuses that stop the player acting: stun, sleep, petrification and the like by the sheet's marks, a few by what
+        // they say.
+        lockingStatuses = sheet.Where(s => s.LockActions || s.LockControl).Select(s => s.RowId).ToHashSet();
+        lockingStatuses.UnionWith(Described(texts, StatusRules.StopsActing));
+
+        hurtOnlyBy = texts
+            .Select(t => (t.Id, Needed: StatusRules.HurtOnlyBy(t.Description)))
+            .Where(t => t.Needed is not null)
+            .ToDictionary(t => t.Id, t => texts.Where(o => o.Name.Equals(t.Needed, StringComparison.OrdinalIgnoreCase))
+                .Select(o => o.Id).ToHashSet());
     }
 
     public bool IsLockingStatus(uint statusId) => lockingStatuses.Contains(statusId);
@@ -73,14 +121,26 @@ internal sealed class GameData
     /// <summary>Every action hurts whoever has it (<see cref="StatusRules.PunishesActing"/>).</summary>
     public bool PunishesActing(uint statusId) => punishingStatuses.Contains(statusId);
 
-    /// <summary>The statuses whose English description passes a rule; none where the English sheet can't be read.</summary>
-    private static HashSet<uint> DescribedStatuses(Func<string, bool> rule)
+    /// <summary>Acting as it runs out is punished (<see cref="StatusRules.PunishesActingAtEnd"/>).</summary>
+    public bool PunishesActingAtEnd(uint statusId) => stopStatuses.Contains(statusId);
+
+    /// <summary>
+    /// The statuses (any of them) a player needs to hurt an enemy with this one (<see cref="StatusRules.HurtOnlyBy"/>); null
+    /// when anyone can.
+    /// </summary>
+    public IReadOnlySet<uint>? HurtOnlyBy(uint statusId) => hurtOnlyBy.GetValueOrDefault(statusId);
+
+    private static HashSet<uint> Described(List<StatusText> texts, Func<string, bool> rule) =>
+        texts.Where(t => rule(t.Description)).Select(t => t.Id).ToHashSet();
+
+    /// <summary>Every status's name and description, in English; none where the English sheet can't be read.</summary>
+    private static List<StatusText> StatusTexts()
     {
         try {
             return Service.DataManager.GetExcelSheet<Status>(ClientLanguage.English)
-                .Where(s => rule(s.Description.ExtractText()))
-                .Select(s => s.RowId)
-                .ToHashSet();
+                .Select(s => new StatusText(s.RowId, s.Name.ExtractText(), s.Description.ExtractText()))
+                .Where(t => t.Description.Length > 0 || t.Name.Length > 0)
+                .ToList();
         }
         catch (Exception e) {
             Service.Log.Warning(e, "Could not read the statuses' English descriptions");
@@ -88,15 +148,42 @@ internal sealed class GameData
         }
     }
 
-    /// <summary>An enemy's action that makes players look away from it, or at it: a gaze, or one of <see cref="FacingActions"/>.</summary>
+    private readonly record struct StatusText(uint Id, string Name, string Description);
+
+    /// <summary>
+    /// An enemy's action that makes players look away from it, or at it: a gaze by its cast effect, a shriek by its animation,
+    /// or one of <see cref="FacingActions"/>.
+    /// </summary>
     public bool IsLookAway(uint actionId) => lookAways.GetOrAdd(actionId, static id =>
-        FacingActions.Contains(id) || CastEffect(id) == GazeCastEffect);
+        FacingActions.Contains(id)
+        || (!GazeCastsForShow.Contains(id)
+            && Service.DataManager.GetExcelSheet<LuminaAction>().GetRowOrDefault(id) is { } action
+            && (action.VFX.RowId == GazeCastEffect || action.AnimationEnd.RowId == ShriekAnimation)));
 
     /// <summary>An action's cast effect (the Action sheet's VFX), 0 if none.</summary>
     public static uint CastEffect(uint actionId) =>
         Service.DataManager.GetExcelSheet<LuminaAction>().GetRowOrDefault(actionId)?.VFX.RowId ?? 0;
 
-    public ActionInfo Action(byte kind, uint id) => actions.GetOrAdd((kind, id), static key => Load(key.Item1, key.Item2));
+    public ActionInfo Action(byte kind, uint id)
+    {
+        if (actions.TryGetValue((kind, id), out var known)) {
+            return known;
+        }
+
+        // A hidden name isn't kept: the game may have it later.
+        var info = Load(kind, id);
+        return IsHidden(info.Name) ? info : actions.GetOrAdd((kind, id), info);
+    }
+
+    /// <summary>
+    /// An enemy's action's name; null where the game has none, or not yet: the newest ultimate's names are hidden until the
+    /// server sends them to a player in the duty.
+    /// </summary>
+    public string? EnemyActionName(uint id) =>
+        Action(KindAction, id).Name is { Length: > 0 } name && !IsHidden(name) ? name : null;
+
+    /// <summary>A name the server hasn't sent yet: the sheet has a placeholder.</summary>
+    private static bool IsHidden(string name) => name.StartsWith("_rsv_", StringComparison.Ordinal);
 
     /// <summary>A status's name and icon.</summary>
     public StatusInfo Status(uint id) => statuses.GetOrAdd(id, static id =>

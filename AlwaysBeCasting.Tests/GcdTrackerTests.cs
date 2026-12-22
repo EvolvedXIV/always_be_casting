@@ -412,14 +412,16 @@ public class GcdTrackerTests
         // From its cast's end and from its effect, or cast by two enemies at once.
         var sim = new TrackerSim();
         sim.Gcd(0, id: 1);
-        sim.Tracker.LookAway(2.0, 500);
+        sim.Tracker.LookAway(2.0, 500, "Death Shriek");
         sim.Tracker.LookAway(2.3, 500);
         sim.Tracker.LookAway(2.3, 501);
         sim.Tracker.LookAway(6.0, 500); // the next one
         sim.Gcd(7.0, id: 2);
 
-        Assert.Equal([(2.0, 500u), (2.3, 501u), (6.0, 500u)],
-            Assert.Single(sim.Tracker.Gaps).LookAways.Select(l => (l.Time, l.ActionId)));
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal([(2.0, 500u), (2.3, 501u), (6.0, 500u)], gap.LookAways.Select(l => (l.Time, l.ActionId)));
+        Assert.Equal("Death Shriek", gap.LookAways[0].Name);
+        Assert.Equal("Death Shriek", gap.Clone().LookAways[0].Name);
     }
 
     [Fact]

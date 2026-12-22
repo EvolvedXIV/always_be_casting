@@ -450,6 +450,12 @@ public sealed class LookAwayFlag
 
     /// <summary>The enemy's action (Action row).</summary>
     public uint ActionId { get; set; }
+
+    /// <summary>
+    /// The action's name as the game had it then: the newest ultimate's are hidden until the player is in the duty, so a
+    /// report read later couldn't look them up. Null when the game had none, and in reports from before 0.1.7.0.
+    /// </summary>
+    public string? Name { get; set; }
 }
 
 /// <summary>A message the game showed when it refused an action for range or line of sight.</summary>
@@ -974,7 +980,7 @@ public sealed class GapRecord
         var copy = (GapRecord)MemberwiseClone();
         copy.Actions = Actions.Select(a => a.Clone()).ToList();
         copy.RangeFlags = RangeFlags.Select(f => new RangeFlag { Time = f.Time, MessageId = f.MessageId }).ToList();
-        copy.LookAways = LookAways.Select(f => new LookAwayFlag { Time = f.Time, ActionId = f.ActionId }).ToList();
+        copy.LookAways = LookAways.Select(f => new LookAwayFlag { Time = f.Time, ActionId = f.ActionId, Name = f.Name }).ToList();
         copy.Cleanse = Cleanse is { } c ? new CleanseFlag { Time = c.Time, StatusId = c.StatusId } : null;
         return copy;
     }

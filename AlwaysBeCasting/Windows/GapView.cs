@@ -583,7 +583,7 @@ internal static class GapView
     public static string LookAwayText(GapRecord gap, GameData data, double margin)
     {
         var names = string.Join("\n", gap.LookAways.Select(l =>
-            $"{data.Action(GameData.KindAction, l.ActionId).Name} ({Widgets.Clock(l.Time)}, +{Widgets.Seconds(l.Time - gap.Time)})"));
+            $"{l.Name ?? data.EnemyActionName(l.ActionId) ?? "Unnamed mechanic"} ({Widgets.Clock(l.Time)}, +{Widgets.Seconds(l.Time - gap.Time)})"));
         var allowed = $"a GCD ({Widgets.Seconds(gap.GcdRecast ?? GcdTracker.DefaultRecast)}) plus your " +
             $"{Widgets.Milliseconds(margin)} margin";
         var verdict = !gap.IsMiss(margin) ? ""

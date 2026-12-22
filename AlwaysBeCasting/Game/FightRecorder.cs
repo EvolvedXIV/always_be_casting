@@ -89,6 +89,11 @@ internal sealed class FightRecorder : IDisposable
     /// </summary>
     private const double EffectWait = 1.0;
 
+#if TESTING
+    /// <summary>The logs note when no player hurt an enemy for this long or more (seconds).</summary>
+    private const double NobodyAttacksSeconds = 4;
+#endif
+
     private static readonly IReadOnlySet<uint> NoActions = new HashSet<uint>();
 
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -197,6 +202,9 @@ internal sealed class FightRecorder : IDisposable
     private int loggedVersion = -1;
     private int loggedLagVersion;
     private readonly Dictionary<uint, EnemySeen> loggedEnemies = [];
+
+    /// <summary>When a player's attack last hurt an enemy.</summary>
+    private double lastHurtAt;
     private FightLog? fightLog;
 
     /// <summary>The last events, for the debug window.</summary>
@@ -257,7 +265,8 @@ internal sealed class FightRecorder : IDisposable
         while (hooks.Events.TryDequeue(out var e)) {
             if (e is HitEvent hit) {
                 if (tracker is not null) {
-                    reader.Immunity.Hit(hit.Time, hit.EnemyId, hit.Hurt);
+                    reader.Immunity.Hit(hit.Time, hit.EnemyId, hit.Hurt, hit.Own);
+                    NoteHit(hit, tracker.Origin);
                 }
 
                 continue;
@@ -277,7 +286,7 @@ internal sealed class FightRecorder : IDisposable
         }
 
         if (snapshot.Downtime != previous.Downtime) {
-            Note(now, $"DOWNTIME {snapshot.Downtime}{(snapshot.MustStop ? $" ({fightState?.MustStop(now)?.Name})" : "")}");
+            Note(now, $"DOWNTIME {snapshot.Downtime}{StopText(snapshot, now)}");
         }
 
         TraceFrame(snapshot, tracker?.Origin, now);
@@ -411,7 +420,7 @@ internal sealed class FightRecorder : IDisposable
         };
         tracker = new GcdTracker(snapshot.Time);
         fightState = Fights.In(snapshot.TerritoryId) is { Supported: true } known && fightAware(known.TerritoryId)
-            ? new FightState(known)
+            ? new FightState(known, snapshot.Time)
             : null;
         reader.Fight = fightState;
         reader.Immunity.Clear();
@@ -427,6 +436,7 @@ internal sealed class FightRecorder : IDisposable
         fightLog = new FightLog(snapshot.Time);
         loggedGaps.Clear();
         loggedVersion = -1;
+        lastHurtAt = snapshot.Time;
 #endif
 
         // The opener's first actions may come just before combat starts.
@@ -438,9 +448,8 @@ internal sealed class FightRecorder : IDisposable
         Note(snapshot.Time, $"FIGHT STARTED: {fight.Duty}, {fight.Job} ({role}) level {fight.Level}" +
             (dummyFight ? ", a training dummy outside a duty" : ""));
 
-        // The first phase holds the actions from before the pull too.
         if (fightState is not null) {
-            StartPhase(snapshot.Time, fightState.Phase, snapshot.Time - 2 * PrePullSeconds);
+            StartPhase(new PhaseStart(snapshot.Time, fightState.Phase, WithPull: true));
         }
     }
 
@@ -458,7 +467,7 @@ internal sealed class FightRecorder : IDisposable
             }
 
             if (fightState is not null && snapshot is { EnemyCasts: { } casts, Enemies: { } enemies }) {
-                Started(fightState.Scanned(
+                StartPhase(fightState.Scanned(
                     snapshot.ScanAt,
                     [.. casts.Select(c => new SeenCast(c.EntityId, c.ActionId, c.Start, c.Start + c.Length))],
                     [.. enemies.Select(e => e.BaseId)]));
@@ -468,26 +477,27 @@ internal sealed class FightRecorder : IDisposable
         return fightState?.MustStop(now) is null ? snapshot : snapshot with { MustStop = true };
     }
 
-    private void Started((double Time, FightPhase Phase)? phase)
+    /// <summary>
+    /// A phase starts: the gaps from then on are in it. The one the pull started in holds the actions from before it too, and
+    /// is the report's first (from a checkpoint, the earlier ones never were).
+    /// </summary>
+    private void StartPhase(PhaseStart? phase)
     {
-        if (phase is { } started) {
-            StartPhase(started.Time, started.Phase, started.Time);
-        }
-    }
-
-    /// <param name="from">The gaps from then on are in it.</param>
-    private void StartPhase(double time, FightPhase phase, double from)
-    {
-        if (tracker is null || fight is null) {
+        if (phase is not { } started || tracker is null || fight is null) {
             return;
         }
 
-        tracker.PhaseStarted(from, phase.Number);
+        var (time, reached, withPull) = started;
+        tracker.PhaseStarted(withPull ? tracker.Origin - 2 * PrePullSeconds : time, reached.Number);
+        if (withPull) {
+            fight.Phases = [];
+        }
+
         (fight.Phases ??= []).Add(new ReachedPhase
         {
-            Number = phase.Number, Name = phase.Name, Time = Math.Round(Math.Max(0, time - tracker.Origin), 3),
+            Number = reached.Number, Name = reached.Name, Time = Math.Round(Math.Max(0, time - tracker.Origin), 3),
         });
-        Note(time, $"PHASE {phase.Number}: {phase.Name}");
+        Note(time, $"PHASE {reached.Number}: {reached.Name}{(withPull ? " (the pull starts in it)" : "")}");
     }
 
     /// <param name="endedAt">When the fight ended, if before now (a dummy fight: the last action).</param>
@@ -585,11 +595,11 @@ internal sealed class FightRecorder : IDisposable
                 break;
 
             case EnemyActionEvent action:
-                Started(fightState?.WentOff(action.Time, action.ActionId));
+                StartPhase(fightState?.WentOff(action.Time, action.ActionId));
                 break;
 
             case LookAwayEvent look:
-                target.LookAway(look.Time, look.ActionId);
+                target.LookAway(look.Time, look.ActionId, data.EnemyActionName(look.ActionId));
                 lookAwayCasts.RemoveAll(c => c.ActionId == look.ActionId && look.Time >= c.Start + c.Length - EffectWait);
                 break;
         }
@@ -629,7 +639,7 @@ internal sealed class FightRecorder : IDisposable
         // No effect seen: it went off at the cast's end.
         foreach (var ended in lookAwayCasts.Where(c => now >= c.Start + c.Length + EffectWait).ToList()) {
             lookAwayCasts.Remove(ended);
-            current.LookAway(ended.Start + ended.Length, ended.ActionId);
+            current.LookAway(ended.Start + ended.Length, ended.ActionId, data.EnemyActionName(ended.ActionId));
             Note(now, $"LOOK AWAY at its cast's end ({Windows.Widgets.Seconds(now - ended.Start - ended.Length)} ago; no effect seen): " +
                 $"{data.Action(GameData.KindAction, ended.ActionId).Name} ({ended.Caster})");
         }
@@ -722,7 +732,8 @@ internal sealed class FightRecorder : IDisposable
             var what = enemy.State switch
             {
                 EnemyState.Immune => "immune: doesn't count",
-                EnemyState.Pointless => "takes no damage in this fight: doesn't count",
+                EnemyState.Pointless => "no point in attacking it in this fight: doesn't count",
+                EnemyState.NotYours => "only others can hurt it: doesn't count",
                 _ => "counts",
             };
             Note(snapshot.ScanAt, $"ENEMY {(known == default ? "THERE" : "NOW")} {name} ({enemy.EntityId:X}, base {enemy.BaseId}, name {enemy.NameId}) | {what}");
@@ -739,6 +750,33 @@ internal sealed class FightRecorder : IDisposable
         }
 #endif
     }
+
+    /// <summary>
+    /// A stretch in which no player hurt an enemy, once one does again (testing builds only): where the whole party stops
+    /// attacking, the fight may have a reason the plugin doesn't know.
+    /// </summary>
+    [Conditional("TESTING")]
+    private void NoteHit(HitEvent hit, double origin)
+    {
+#if TESTING
+        if (!hit.Hurt) {
+            return;
+        }
+
+        if (hit.Time - lastHurtAt >= NobodyAttacksSeconds) {
+            Note(hit.Time, $"NO ENEMY HURT FOR {Windows.Widgets.Seconds(hit.Time - lastHurtAt)} (since {Windows.Widgets.ClockMs(lastHurtAt - origin)})");
+        }
+
+        lastHurtAt = Math.Max(lastHurtAt, hit.Time);
+#endif
+    }
+
+    /// <summary>What the player must not act for, after "DOWNTIME MustStop" in the logs.</summary>
+    private string StopText(GameSnapshot snapshot, double now) =>
+        snapshot.Downtime != Downtime.MustStop ? ""
+        : snapshot.MustStop ? $" ({fightState?.MustStop(now)?.Name})"
+        : snapshot.StopDebuff != 0 ? $" ({data.Status(snapshot.StopDebuff).Name} is about to run out)"
+        : " (every action hurts)";
 
     /// <summary>A line each time the lag meter's window ends: what the server info bar shows (testing builds only).</summary>
     [Conditional("TESTING")]

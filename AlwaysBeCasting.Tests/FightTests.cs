@@ -10,6 +10,9 @@ namespace AlwaysBeCasting.Tests;
 public sealed class FightTests
 {
     private const uint Alexander = 887;
+    private const uint UnendingCoil = 733;
+    private const uint Dragonsong = 968;
+    private const uint FuturesRewritten = 1238;
 
     // The Epic of Alexander's enemies and actions, as the test needs them.
     private const uint LivingLiquid = 0x2C47;
@@ -24,7 +27,7 @@ public sealed class FightTests
     private const uint OrdainedStillness = 18559;
     private const uint StoodStill = 19040;
 
-    private static FightState State() => new(Fights.In(Alexander)!);
+    private static FightState State(uint fight = Alexander, double start = 0) => new(Fights.In(fight)!, start);
 
     private static (double, int)? Scan(FightState state, double time, uint[] enemies, params SeenCast[] casts) =>
         state.Scanned(time, casts, enemies) is { } started ? (started.Time, started.Phase.Number) : null;
@@ -39,7 +42,9 @@ public sealed class FightTests
 
         Assert.Equal(Fights.All.Count, Fights.All.Select(f => f.TerritoryId).Distinct().Count());
         Assert.Null(Fights.In(129)); // Limsa
-        Assert.False(Fights.In(1363)!.Supported);
+
+        // The savage raids come later.
+        Assert.All(Fights.All, f => Assert.Equal(f.Group == FightGroup.Ultimate, f.Supported));
     }
 
     [Fact]
@@ -50,8 +55,12 @@ public sealed class FightTests
             Assert.Empty(fight.Phases[0].Starts); // the pull starts it
             Assert.All(fight.Phases.Skip(1), p => Assert.NotEmpty(p.Starts));
             Assert.All(fight.Phases, p => Assert.NotEqual("", p.Name));
-            Assert.NotEqual("", fight.About);
-            var wanted = fight.Phases.SelectMany(p => p.Starts).Where(c => c.Kind == CueKind.GoesOff).Select(c => c.Id)
+            Assert.StartsWith($"The report shows the phase of each GCD, P1 to P{fight.Phases.Count}", fight.About);
+
+            // A cue of two phases would only ever tell the later one.
+            var starts = fight.Phases.SelectMany(p => p.Starts).ToList();
+            Assert.Equal(starts.Count, starts.Distinct().Count());
+            var wanted = fight.Phases.SelectMany(p => p.Starts.Concat(p.Again)).Where(c => c.Kind == CueKind.GoesOff).Select(c => c.Id)
                 .Concat(fight.Stops.SelectMany(s => s.Resolves));
             Assert.All(wanted, id => Assert.Contains(id, fight.WatchedActions));
         }
@@ -79,6 +88,79 @@ public sealed class FightTests
         Assert.Equal("Perfect Alexander", state.Phase.Name);
     }
 
+    /// <summary>Any one of a phase's cues starts it, whether the phase before it was seen or not.</summary>
+    [Fact]
+    public void EveryCueStartsItsPhase()
+    {
+        foreach (var fight in Fights.All.Where(f => f.Supported)) {
+            foreach (var phase in fight.Phases.Skip(1)) {
+                foreach (var cue in phase.Starts) {
+                    var fromTheFirst = new FightState(fight, 0);
+                    Assert.Equal(phase, Show(fromTheFirst, cue, 100)?.Phase);
+                    Assert.Null(Show(fromTheFirst, cue, 101)); // once
+
+                    var fromTheOneBefore = new FightState(fight, 0);
+                    foreach (var earlier in fight.Phases.Skip(1).TakeWhile(p => p != phase)) {
+                        Show(fromTheOneBefore, earlier.Starts[0], 50);
+                    }
+
+                    Assert.Equal(phase.Number - 1, fromTheOneBefore.Phase.Number);
+                    Assert.Equal(new PhaseStart(100, phase, WithPull: false), Show(fromTheOneBefore, cue, 100));
+                }
+            }
+        }
+    }
+
+    private static PhaseStart? Show(FightState state, Cue cue, double time) => cue.Kind switch
+    {
+        CueKind.GoesOff => state.WentOff(time, cue.Id),
+        CueKind.CastStarts => state.Scanned(time, [new SeenCast(9, cue.Id, time, time + 5)], []),
+        _ => state.Scanned(time, [], [cue.Id]),
+    };
+
+    [Fact]
+    public void ABossWhoComesBackLaterDoesNotTellThePhase()
+    {
+        // Twintania and Nael deus Darnus are the fourth phase's too: the third starts with Bahamut Prime, the fourth when
+        // his favor goes off.
+        const uint twintania = 0x1FDF, nael = 0x1FE1, bahamutPrime = 0x1FE8, bahamutsFavor = 9960;
+        var state = State(UnendingCoil);
+        Assert.Null(Scan(state, 1, [twintania]));
+        Assert.Equal((150.0, 2), Scan(state, 150, [nael]));
+        Assert.Equal((300.0, 3), Scan(state, 300, [bahamutPrime]));
+        Assert.Null(Scan(state, 500, [twintania, nael]));
+        Assert.Equal(4, state.WentOff(501, bahamutsFavor)!.Value.Phase.Number);
+    }
+
+    [Fact]
+    public void APullFromACheckpointStartsInItsPhase()
+    {
+        const uint serAdelphel = 0x3139, kingThordan = 0x313C;
+        var state = State(Dragonsong, start: 200);
+        Assert.Equal(new PhaseStart(200, state.Fight.Phases[1], WithPull: true), state.Scanned(200.1, [], [kingThordan]));
+
+        // From the start, he comes after minutes.
+        state = State(Dragonsong, start: 200);
+        Assert.Null(state.Scanned(200.1, [], [serAdelphel]));
+        Assert.Equal(new PhaseStart(340, state.Fight.Phases[1], WithPull: false), state.Scanned(340, [], [kingThordan]));
+    }
+
+    [Fact]
+    public void AFightCanSendTheGroupBackToAnEarlierPhase()
+    {
+        const uint kingThordan = 0x313C, nidhogg = 0x313D, leftEye = 0x3141, ascalonsMercyConcealed = 25544;
+        var state = State(Dragonsong);
+        Scan(state, 100, [kingThordan]);
+        Assert.Null(Scan(state, 110, [kingThordan], new SeenCast(1, ascalonsMercyConcealed, 109.9, 112.9)));
+        Scan(state, 300, [nidhogg]);
+        Assert.Null(Scan(state, 300.1, [kingThordan, nidhogg])); // the last of the phase before: not back in it
+        Scan(state, 400, [leftEye]);
+
+        // Haurchefant died.
+        Assert.Equal((520.0, 2), Scan(state, 520.1, [kingThordan], new SeenCast(1, ascalonsMercyConcealed, 520, 523)));
+        Assert.Equal((700.0, 3), Scan(state, 700, [nidhogg]));
+    }
+
     [Fact]
     public void APhaseSkippedOrMissedDoesNotHoldTheNextOneBack()
     {
@@ -94,6 +176,14 @@ public sealed class FightTests
         var state = State();
         Assert.True(state.IsPointless(TrueHeart));
         Assert.False(state.IsPointless(AlexanderPrime));
+    }
+
+    [Fact]
+    public void TheFragmentOfFateIsNotToBeAttacked()
+    {
+        var state = State(FuturesRewritten);
+        Assert.True(state.IsPointless(0x45B1));
+        Assert.False(state.IsPointless(0x45A9)); // the Usurper of Frost
     }
 
     [Fact]
@@ -151,6 +241,20 @@ public sealed class FightTests
     }
 
     [Fact]
+    public void APhaseThePullStartedInTakesTheGapsFromBeforeItWasSeen()
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Tracker.PhaseStarted(-10, 1);
+        sim.Gcd(0);
+        sim.Gcd(3);
+
+        // From a checkpoint: the pull's boss, seen a little after it.
+        sim.Tracker.PhaseStarted(-10, 2);
+        sim.Gcd(6);
+        Assert.Equal([2, 2], sim.Tracker.Gaps.Select(g => g.Phase));
+    }
+
+    [Fact]
     public void WithoutAKnownFightThereIsNoPhase()
     {
         var sim = new TrackerSim();
@@ -167,7 +271,7 @@ public sealed class FightTests
         settings.Set(Alexander, false);
         settings.Set(Alexander, false);
         Assert.False(settings.IsOn(Alexander));
-        Assert.True(settings.IsOn(1363)); // only that one
+        Assert.True(settings.IsOn(Dragonsong)); // only that one
         settings.Set(Alexander, true);
         Assert.True(settings.IsOn(Alexander));
         Assert.Empty(settings.Off);

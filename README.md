@@ -44,22 +44,23 @@ your GCDs in duties and against training dummies ("always be casting").
   measured since. It's measured in the fights you track, or everywhere you use actions if you choose. Umbra can show it
   on its toolbar (its *Single Server Info Bar Entry* widget). Left click opens the report, right click the settings.
 - **Downtime isn't measured**: time when there's no enemy you can target and hurt, you're dead or stunned, in a
-  cutscene or a limit break, or must not act (Pyretic). Waiting before it (the GCD was ready, and none came before it)
-  and after it (more than a second to target and start a GCD) is. Actions the game refused because the target was out
-  of range or line of sight, and casts it cancelled for range, are flagged in the report.
+  cutscene or a limit break, or must not act (Pyretic, or the last second of a debuff like Acceleration Bomb). Waiting
+  before it (the GCD was ready, and none came before it) and after it (more than a second to target and start a GCD)
+  is. Actions the game refused because the target was out of range or line of sight, and casts it cancelled for range,
+  are flagged in the report.
 - **Look-aways are forgiven**: when an enemy's look-away mechanic (a gaze, or Kefka's statue's look at it or look away)
   goes off between two GCDs, the report flags the row, and when its delay is no more than one GCD plus your margin it is
   green and not counted in the time lost (nor in the overlay's counters or the chat summary). Any enemy counts,
-  targetable or not. The overlay shows no look-aways. Not every look-away is caught: those the game marks as gazes, and
-  Kefka's statue's.
+  targetable or not. The overlay shows no look-aways. Not every look-away is caught: those the game marks as gazes or
+  shrieks, and the others the plugin knows.
 - **GCDs held for a cleanse are forgiven**: a healer who sees debuffs coming and waits, to cleanse them as they land,
   loses no time when no other GCD would have fit before them and the cleanse starts within a second. The row is
   flagged, green, and not counted, like a look-away's.
 - **Fight Aware** (its own tab in the settings): in the fights it knows, the plugin follows the phases and mechanics
   from what the bosses do, never from a clock, so a phase you cut short changes nothing. The report shows the phase of
   each GCD (P1, P2...), and the time a mechanic leaves you nothing to attack, or during which you must not act, isn't
-  counted. It knows The Epic of Alexander (Ultimate); the other ultimate raids and the Arcadion's savage raids are
-  listed, and come later. Each fight can be turned off.
+  counted. It knows every ultimate raid; the Arcadion's savage raids are listed, and come later. Each fight can be
+  turned off.
 - **A margin per role** (tank, healer, melee, physical ranged, magical ranged): a GCD counts as late when it's more than
   that late. Defaults: 50 ms, and 100 ms for healers and magical ranged.
 - **Practice on a training dummy**: outside a duty, a fight against a striking dummy is recorded too, from when you
