@@ -1,0 +1,149 @@
+using System.Linq;
+using AlwaysBeCasting.Analysis;
+using Xunit;
+
+namespace AlwaysBeCasting.Tests;
+
+/// <summary>A GCD held for a cleanse (the user's example: Throttle in The Epic of Alexander's first phase).</summary>
+public sealed class CleanseTests
+{
+    private const uint Esuna = 7568;
+    private const uint Throttle = 700;
+    private const double Margin = 0.1;
+
+    /// <summary>A GCD at 0 (ready again at 2.5), the debuffs landing, then the next GCD.</summary>
+    private static GapRecord Held(double landed, double next, uint nextId = Esuna, double recast = 2.5)
+    {
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0, recast);
+        sim.Advance(landed);
+        for (var i = 0; i < 6; i++) {
+            sim.Tracker.DebuffLanded(landed, Throttle);
+        }
+
+        sim.Gcd(next, recast, id: nextId);
+        sim.Advance(next + 1);
+        return Assert.Single(sim.Tracker.Gaps);
+    }
+
+    [Fact]
+    public void AGcdHeldForDebuffsThatLandSoonIsForgiven()
+    {
+        // As in the user's pulls: the GCD ready 1.6 s before Throttle, the first Esuna half a second after it.
+        var gap = Held(landed: 4.1, next: 4.65);
+        Assert.Equal(2.15, gap.Delay, 3);
+        Assert.Equal((4.1, Throttle), (gap.Cleanse!.Time, gap.Cleanse.StatusId));
+        Assert.Equal(1.6, gap.HeldForCleanse, 3);
+        Assert.True(gap.CleanseForgiven(Margin));
+        Assert.True(gap.Forgiven(Margin));
+        Assert.False(gap.LookAwayForgiven(Margin));
+
+        // It is shown, and no time was lost.
+        Assert.Equal([InfoFlag.Cleanse], gap.InfoFlags(Margin));
+        Assert.Empty(gap.InfoFlags(Margin, mechanics: false));
+        Assert.Equal(GapFlags.Cleanse, gap.FlagsAt(Margin));
+        Assert.False(new GapFilter(Margin, Hidden: GapFlags.Cleanse).Shows(gap));
+        var totals = CategoryTotals.Of([gap], Margin);
+        Assert.Equal((0, 0.0, 1), (totals.TotalCount, totals.TotalTime, totals.CleanseCount));
+        Assert.Equal(2.15, totals.CleanseTime, 3);
+        Assert.Equal(2, CategoryTotals.Sum([totals, totals]).CleanseCount);
+    }
+
+    [Fact]
+    public void AWholeGcdWouldHaveFitBeforeTheDebuffs()
+    {
+        // Ready 2.6 s before they landed: long enough for another GCD.
+        var gap = Held(landed: 5.1, next: 5.5);
+        Assert.NotNull(gap.Cleanse);
+        Assert.False(gap.CleanseForgiven(Margin));
+        Assert.Equal(1, CategoryTotals.Of([gap], Margin).TotalCount);
+    }
+
+    [Fact]
+    public void TheCleanseMustFollowTheDebuffs()
+    {
+        Assert.True(Held(landed: 3.5, next: 4.5).CleanseForgiven(Margin)); // a second after
+        Assert.Null(Held(landed: 3.5, next: 4.8).Cleanse); // that long after, they were no reason to wait
+    }
+
+    [Fact]
+    public void OnlyACleanseWasHeldForIt()
+    {
+        Assert.Null(Held(landed: 4.1, next: 4.65, nextId: 3600).Cleanse); // a heal
+        Assert.NotNull(Held(landed: 4.1, next: 4.65, nextId: 18318).Cleanse); // the blue mage's
+    }
+
+    [Fact]
+    public void DebuffsThatWereThereBeforeTheGcdWasReadyAreNoReasonToWait() =>
+        Assert.Null(Held(landed: 2.4, next: 3.3).Cleanse);
+
+    [Fact]
+    public void ADebuffSeenJustAfterTheCleanseStillCounts()
+    {
+        // The party's debuffs are looked at ten times a second: the Esuna can come first.
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0);
+        sim.Gcd(3.4, id: Esuna);
+        Assert.Null(sim.Tracker.Gaps[0].Cleanse);
+        sim.Tracker.DebuffLanded(3.45, Throttle);
+        Assert.Equal(3.45, sim.Tracker.Gaps[0].Cleanse!.Time, 3);
+        Assert.True(sim.Tracker.Gaps[0].CleanseForgiven(Margin));
+
+        // The next one has nothing to do with it.
+        sim.Gcd(6.4, id: Esuna);
+        Assert.Null(sim.Tracker.Gaps[1].Cleanse);
+    }
+
+    [Fact]
+    public void ACleanseStartedJustBeforeTheDebuffsLandCounts()
+    {
+        // Esuna's cast ends as they land, so nothing is lost waiting for them: the GCD ready at 2.5, the cast from 3.3, the
+        // debuffs at 4.1.
+        var sim = new TrackerSim(rtt: 0.05);
+        sim.Gcd(0);
+        sim.Gcd(3.3, cast: 1.0, id: Esuna);
+        sim.Advance(4.1);
+        sim.Tracker.DebuffLanded(4.1, Throttle);
+        var gap = sim.Tracker.Gaps[0];
+        Assert.Equal(4.1, gap.Cleanse!.Time, 3);
+        Assert.True(gap.CleanseForgiven(Margin));
+
+        // One that lands after the cast is over isn't what it was for.
+        sim.Gcd(5.8, id: 3600);
+        sim.Gcd(9.0, cast: 1.0, id: Esuna);
+        sim.Advance(10.5);
+        sim.Tracker.DebuffLanded(10.5, Throttle);
+        Assert.Null(sim.Tracker.Gaps[^1].Cleanse);
+    }
+
+    [Fact]
+    public void ACopyKeepsItsOwnCleanse()
+    {
+        var gap = Held(landed: 4.1, next: 4.65);
+        var copy = gap.Clone();
+        copy.Cleanse!.Time = 9;
+        Assert.Equal(4.1, gap.Cleanse!.Time, 3);
+    }
+
+    [Fact]
+    public void OnlyAHealersReportHasAnyUseForCleanses()
+    {
+        // The user: on a DPS or a tank the filter would be "unnecessary clutter".
+        Assert.True(new FightReport { Role = Role.Healer }.ShowsCleanses);
+        Role[] others = [Role.Unknown, Role.Tank, Role.Melee, Role.PhysicalRanged, Role.MagicalRanged];
+        var plain = new GapRecord();
+        Assert.All(others, r => Assert.False(new FightReport { Role = r, Gaps = [plain] }.ShowsCleanses));
+
+        // Except where there is one: the blue mage has a cleanse too.
+        Assert.True(new FightReport { Role = Role.MagicalRanged, Gaps = [plain, Held(landed: 4.1, next: 4.65)] }.ShowsCleanses);
+    }
+
+    [Fact]
+    public void HealersAndTheBlueMageCanCleanse()
+    {
+        uint[] cleansers = [24, 28, 33, 40, 36]; // white mage, scholar, astrologian, sage, blue mage
+        Assert.All(cleansers, j => Assert.True(Cleansing.CanCleanse(j)));
+        uint[] others = [19, 23, 25, 27, 35, 38, 41];
+        Assert.DoesNotContain(true, others.Select(Cleansing.CanCleanse));
+    }
+}

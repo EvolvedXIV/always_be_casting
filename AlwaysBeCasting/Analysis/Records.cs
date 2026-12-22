@@ -62,6 +62,9 @@ public enum GapFlags
 
     /// <summary>An enemy's look-away (or look-at) mechanic went off in the gap (<see cref="GapRecord.LookAways"/>).</summary>
     LookAway = 1 << 6,
+
+    /// <summary>The GCD was held for a cleanse (<see cref="GapRecord.Cleanse"/>).</summary>
+    Cleanse = 1 << 7,
 }
 
 /// <summary>One icon of the report's Info column, in the order the column draws them (and sorts by them). Not saved.</summary>
@@ -69,6 +72,9 @@ public enum InfoFlag
 {
     /// <summary>An enemy's look-away went off in the gap (not on the overlay).</summary>
     LookAway,
+
+    /// <summary>The GCD was held for a cleanse (not on the overlay).</summary>
+    Cleanse,
 
     OutOfRange,
 
@@ -526,6 +532,20 @@ public sealed class GapRecord
     public List<LookAwayFlag> LookAways { get; set; } = [];
 
     /// <summary>
+    /// The GCD was held for a cleanse: debuffs landed on the party after it was ready, and the next GCD was the cleanse
+    /// (reports from 0.1.6.0 on). Short enough, it is forgiven (<see cref="CleanseForgiven"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CleanseFlag? Cleanse { get; set; }
+
+    /// <summary>
+    /// The phase of a fight the plugin knows when the gap started (<see cref="FightPhase.Number"/>); 0 in any other, with
+    /// Fight Aware off for it, and in reports from before 0.1.6.0.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Phase { get; set; }
+
+    /// <summary>
     /// The gap ends where the player couldn't act any more (no target, stunned...) with no GCD to close it: its delay
     /// is how long the GCD had been ready by then.
     /// </summary>
@@ -569,6 +589,21 @@ public sealed class GapRecord
     /// </summary>
     public bool LookAwayForgiven(double margin) =>
         LookAways.Count > 0 && IsMiss(margin) && Delay <= (GcdRecast ?? GcdTracker.DefaultRecast) + margin + 1e-9;
+
+    /// <summary>How long the GCD was ready before the debuffs it was held for landed (seconds); 0 when it wasn't held.</summary>
+    [JsonIgnore]
+    public double HeldForCleanse => Cleanse is { } cleanse ? Math.Max(0, cleanse.Time - Time - Expected) : 0;
+
+    /// <summary>
+    /// A GCD held for a cleanse, forgiven (the user's rule, 0.1.6.0): no whole GCD would have fit before the debuffs landed,
+    /// and the cleanse started within <see cref="Cleansing.ReactionSeconds"/> of them. No time lost, as for a look-away.
+    /// </summary>
+    public bool CleanseForgiven(double margin) =>
+        Cleanse is { } cleanse && IsMiss(margin) && HeldForCleanse < (GcdRecast ?? GcdTracker.DefaultRecast)
+        && Time + Between - cleanse.Time <= Cleansing.ReactionSeconds + Cleansing.SeenLate + 1e-9;
+
+    /// <summary>A late GCD the fight explains, so no time was lost: a look-away, or a cleanse it was held for.</summary>
+    public bool Forgiven(double margin) => LookAwayForgiven(margin) || CleanseForgiven(margin);
 
     /// <summary>Where the actions between the GCDs start and end (exclusive) in <see cref="Actions"/>.</summary>
     private (int Start, int End) Middle
@@ -829,12 +864,18 @@ public sealed class GapRecord
     /// <summary>The icons of the report's Info column at <paramref name="margin"/>, in its order.</summary>
     /// <param name="timerRestart">A GCD timer the server restarted is flagged too (the debug window's option).</param>
     /// <param name="stepMargin">The margin from the settings, for <see cref="LateOnlyFromLag"/>.</param>
-    /// <param name="lookAway">A look-away is flagged (not on the overlay: the user's choice).</param>
-    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false, double? stepMargin = null, bool lookAway = true)
+    /// <param name="mechanics">
+    /// What the fight explains is flagged: look-aways and cleanses (not on the overlay: the user's choice).
+    /// </param>
+    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false, double? stepMargin = null, bool mechanics = true)
     {
         var flags = new List<InfoFlag>();
-        if (lookAway && LookAways.Count > 0) {
+        if (mechanics && LookAways.Count > 0) {
             flags.Add(InfoFlag.LookAway);
+        }
+
+        if (mechanics && Cleanse is not null) {
+            flags.Add(InfoFlag.Cleanse);
         }
 
         if (RangeFlags.Count > 0) {
@@ -918,6 +959,10 @@ public sealed class GapRecord
             flags |= GapFlags.LookAway;
         }
 
+        if (Cleanse is not null) {
+            flags |= GapFlags.Cleanse;
+        }
+
         return flags;
     }
 
@@ -930,15 +975,16 @@ public sealed class GapRecord
         copy.Actions = Actions.Select(a => a.Clone()).ToList();
         copy.RangeFlags = RangeFlags.Select(f => new RangeFlag { Time = f.Time, MessageId = f.MessageId }).ToList();
         copy.LookAways = LookAways.Select(f => new LookAwayFlag { Time = f.Time, ActionId = f.ActionId }).ToList();
+        copy.Cleanse = Cleanse is { } c ? new CleanseFlag { Time = c.Time, StatusId = c.StatusId } : null;
         return copy;
     }
 }
 
 /// <summary>
 /// Late GCDs per weave category: how many, and the time they lost, with the player's part and the lag's (each late GCD's
-/// <see cref="GapRecord.PlayerDelay"/> and <see cref="GapRecord.Lag"/>: they add up to its delay). A late GCD a look-away
-/// forgives (<see cref="GapRecord.LookAwayForgiven"/>) lost no time (the user's rule): it is only in
-/// <see cref="LookAwayCount"/> and <see cref="LookAwayTime"/>.
+/// <see cref="GapRecord.PlayerDelay"/> and <see cref="GapRecord.Lag"/>: they add up to its delay). A late GCD the fight
+/// explains (<see cref="GapRecord.Forgiven"/>) lost no time (the user's rule): it is only in <see cref="LookAwayCount"/> and
+/// <see cref="LookAwayTime"/>, or <see cref="CleanseCount"/> and <see cref="CleanseTime"/>.
 /// </summary>
 public sealed class CategoryTotals
 {
@@ -983,6 +1029,12 @@ public sealed class CategoryTotals
     /// <summary>Their delays, added up: not time lost.</summary>
     public double LookAwayTime { get; private set; }
 
+    /// <summary>Late GCDs held for a cleanse and forgiven: not in the counts or the times.</summary>
+    public int CleanseCount { get; private set; }
+
+    /// <inheritdoc cref="LookAwayTime"/>
+    public double CleanseTime { get; private set; }
+
     /// <summary>Totals of the gaps that are late at <paramref name="margin"/>.</summary>
     /// <param name="skipLagOnlyCounts">A GCD late only because of lag isn't counted.</param>
     /// <param name="takeOutLag">
@@ -1001,6 +1053,12 @@ public sealed class CategoryTotals
             if (gap.LookAwayForgiven(margin)) {
                 totals.LookAwayCount++;
                 totals.LookAwayTime += gap.Delay;
+                continue;
+            }
+
+            if (gap.CleanseForgiven(margin)) {
+                totals.CleanseCount++;
+                totals.CleanseTime += gap.Delay;
                 continue;
             }
 
@@ -1046,6 +1104,8 @@ public sealed class CategoryTotals
             sum.OutOfRangePlayerTime += part.OutOfRangePlayerTime;
             sum.LookAwayCount += part.LookAwayCount;
             sum.LookAwayTime += part.LookAwayTime;
+            sum.CleanseCount += part.CleanseCount;
+            sum.CleanseTime += part.CleanseTime;
         }
 
         return sum;
@@ -1115,6 +1175,17 @@ public sealed record GapFilter(
     public CategoryTotals Totals(IEnumerable<GapRecord> gaps) => CategoryTotals.Of(gaps, Margin, stepMargin: StepMargin);
 }
 
+/// <summary>A phase the fight reached, kept with its name: the report stays readable whatever the plugin knows later.</summary>
+public sealed class ReachedPhase
+{
+    public int Number { get; set; }
+
+    public string Name { get; set; } = "";
+
+    /// <summary>When it started, in seconds from the fight's start.</summary>
+    public double Time { get; set; }
+}
+
 /// <summary>One fight's results, as saved on disk.</summary>
 public sealed class FightReport
 {
@@ -1175,6 +1246,21 @@ public sealed class FightReport
 
     /// <summary>Every gap between two GCDs of the fight.</summary>
     public List<GapRecord> Gaps { get; set; } = [];
+
+    /// <summary>
+    /// The phases of a fight the plugin knows, as they started (<see cref="GapRecord.Phase"/>); null in any other, with
+    /// Fight Aware off for it, and in reports from before 0.1.6.0.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReachedPhase>? Phases { get; set; }
+
+    /// <summary>
+    /// Whether the report has any use for the cleanses (their filter, and the help that mentions them): a healer's, or one
+    /// with a GCD held for one (the blue mage has a cleanse too). On any other job they'd be "unnecessary clutter" (the
+    /// user).
+    /// </summary>
+    [JsonIgnore]
+    public bool ShowsCleanses => Role == Role.Healer || Gaps.Exists(g => g.Cleanse is not null);
 
     /// <summary>
     /// What the plugin saw during the fight, one line per event at its time in the fight (testing builds only; the

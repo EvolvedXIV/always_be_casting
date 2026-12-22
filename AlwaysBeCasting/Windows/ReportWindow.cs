@@ -73,7 +73,9 @@ internal sealed class ReportWindow : Window
     public ReportWindow(Plugin plugin) : base((Plugin.IsTestingBuild ? "Always Be Casting (testing build)" : "Always Be Casting") + "###ABCReports")
     {
         this.plugin = plugin;
-        Size = new Vector2(980, 640);
+
+        // Wide enough for the Actions column, which gets what the others leave, to show a triple weave.
+        Size = new Vector2(1140, 640);
         SizeCondition = ImGuiCond.FirstUseEver;
         TitleBarButtons = [plugin.ReportGuide.OpenButton("Report guide")];
         SizeConstraints = new WindowSizeConstraints
@@ -219,6 +221,7 @@ internal sealed class ReportWindow : Window
         GcdRecast = live.GcdRecast,
         GcdCount = live.GcdCount,
         Gaps = [.. live.Gaps],
+        Phases = live.Phases?.ToList(),
     };
 
     private void DrawList(Game.LiveView live, IReadOnlyList<ReportRun> recentRuns, IReadOnlyList<ReportRun> savedRuns)
@@ -267,7 +270,12 @@ internal sealed class ReportWindow : Window
         var pos = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
         var height = lineHeight * 2 + 2 * scale;
-        if (ImGui.Selectable("##run", selected, ImGuiSelectableFlags.None, new Vector2(0, height))) {
+        bool clicked;
+        using (Widgets.RowHighlight()) {
+            clicked = ImGui.Selectable("##run", selected, ImGuiSelectableFlags.None, new Vector2(0, height));
+        }
+
+        if (clicked) {
             if (!several) {
                 Select(run.First.Id);
                 expandedRun = null;
@@ -330,7 +338,12 @@ internal sealed class ReportWindow : Window
         var width = ImGui.GetContentRegionAvail().X;
         var lineHeight = ImGui.GetTextLineHeight();
         ImGui.SetCursorScreenPos(pos + new Vector2(indent, 0));
-        if (ImGui.Selectable("##fight", selectedId == report.Id, ImGuiSelectableFlags.None, new Vector2(width - indent, lineHeight))) {
+        bool clicked;
+        using (Widgets.RowHighlight()) {
+            clicked = ImGui.Selectable("##fight", selectedId == report.Id, ImGuiSelectableFlags.None, new Vector2(width - indent, lineHeight));
+        }
+
+        if (clicked) {
             Select(report.Id);
         }
 
@@ -427,7 +440,7 @@ internal sealed class ReportWindow : Window
             .Select(r => $"{RoleName(r)} {plugin.Configuration.Misses.MarginMs(r)} ms"));
         TimeLostLine(totals,
             $"{run.Fights.Sum(f => f.Report.GcdCount)} GCDs; late means over the margin configured for each fight's role " +
-            $"({margins}; in the settings, Late GCDs tab).\n{TimeLostHelp}{LagOnlyHelp(totals)}{LookAwayHelp(totals)}");
+            $"({margins}; in the settings, Late GCDs tab).\n{TimeLostHelp}{LagOnlyHelp(totals)}{ForgivenHelp(totals)}");
 
         if (ImGui.CollapsingHeader("Summary", ImGuiTreeNodeFlags.None)) {
             DrawSummary(totals, run.Fights.Sum(f => f.Report.Downtime));
@@ -460,7 +473,12 @@ internal sealed class ReportWindow : Window
             using var id = ImRaii.PushId(fight.Id);
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            if (ImGui.Selectable($"{i + 1}", false, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap)) {
+            bool clicked;
+            using (Widgets.RowHighlight()) {
+                clicked = ImGui.Selectable($"{i + 1}", false, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap);
+            }
+
+            if (clicked) {
                 Select(fight.Id);
                 expandedRun = run.Key;
             }
@@ -560,13 +578,13 @@ internal sealed class ReportWindow : Window
             ? $"late means over the configured margin of {marginMs} ms (for {role}, in the settings: Late GCDs tab)."
             : $"late means over {marginMs} ms here, as the Filters below set it for this look. The configured margin for " +
                 $"{role} is {settingsMarginMs} ms (in the settings: Late GCDs tab).";
-        TimeLostLine(totals, $"{report.GcdCount} GCDs; {lateMeans}\n{TimeLostHelp}{LagOnlyHelp(totals)}{LookAwayHelp(totals)}");
+        TimeLostLine(totals, $"{report.GcdCount} GCDs; {lateMeans}\n{TimeLostHelp}{LagOnlyHelp(totals)}{ForgivenHelp(totals)}");
 
         if (ImGui.CollapsingHeader("Summary", ImGuiTreeNodeFlags.None)) {
             DrawSummary(totals, report.Downtime);
         }
 
-        var active = ActiveFilters(marginMs, settingsMarginMs);
+        var active = ActiveFilters(report, marginMs, settingsMarginMs);
         if (ImGui.CollapsingHeader((active == 0 ? "Filters" : $"Filters ({active} active)") + "###filters", ImGuiTreeNodeFlags.None)) {
             DrawFilters(report, marginMs, settingsMarginMs, active);
         }
@@ -585,7 +603,7 @@ internal sealed class ReportWindow : Window
             ImGui.TextDisabled($"Showing {shown.Count} of {listed.Count} rows: the filters hide the rest.");
         }
 
-        DrawTable(shown, listed.Count, margin, stepMargin);
+        DrawTable(report, shown, listed.Count, margin, stepMargin);
     }
 
     /// <summary>
@@ -620,7 +638,18 @@ internal sealed class ReportWindow : Window
         var n => $"\n{n} of the late GCDs are late only because of lag (the Wifi icon in the Info column).",
     };
 
-    /// <summary>The late GCDs a look-away forgives (green): listed, but not counted.</summary>
+    /// <summary>The late GCDs the fight explains (green): listed, but not counted.</summary>
+    private static string ForgivenHelp(CategoryTotals totals) => LookAwayHelp(totals) + CleanseHelp(totals);
+
+    private static string CleanseHelp(CategoryTotals totals) => totals.CleanseCount switch
+    {
+        0 => "",
+        1 => $"\n1 more GCD was late ({Widgets.Seconds(totals.CleanseTime)}) because you held it for a cleanse: it's green, " +
+            "and isn't counted.",
+        var n => $"\n{n} more GCDs were late ({Widgets.Seconds(totals.CleanseTime)}) because you held them for a cleanse: " +
+            "they're green, and aren't counted.",
+    };
+
     private static string LookAwayHelp(CategoryTotals totals) => totals.LookAwayCount switch
     {
         0 => "",
@@ -667,7 +696,7 @@ internal sealed class ReportWindow : Window
 
         // Other situations, in their own table.
         const string UnableHelp = "Not accounted for: time you couldn't act (dead, stunned, no target, a cutscene, a limit " +
-            "break) is left out of every delay, so it isn't in the time lost, and has no lag in it.";
+            "break, or a mechanic like Pyretic) is left out of every delay, so it isn't in the time lost, and has no lag in it.";
         var rangeHelp = "Your part (the lag left out) of the delay of the late GCDs where the game refused an action, or " +
             "cancelled a cast, for range or line of sight" + (totals.OutOfRangeCount > 0 ? $": {LateGcds(totals.OutOfRangeCount)}." : ".");
         ImGui.Spacing();
@@ -738,11 +767,22 @@ internal sealed class ReportWindow : Window
         Math.Max(least * Widgets.Scale, ImGui.CalcTextSize(header).X + ImGui.GetFontSize() + 4 * Widgets.Scale);
 
     /// <summary>How many filters differ from the defaults (the configured margin, no minimums, everything shown).</summary>
-    private int ActiveFilters(int marginMs, int settingsMarginMs) =>
+    private int ActiveFilters(FightReport report, int marginMs, int settingsMarginMs) =>
         (marginMs != settingsMarginMs ? 1 : 0) + (playerFilterMs > 0 ? 1 : 0) + (lagFilterMs > 0 ? 1 : 0)
         + Categories.All.Count(c => !filter.Contains(c))
-        + GapView.FlagKinds.Count(k => (hiddenFlags & k.Flag) != 0 && (k.Flag != GapFlags.TimerRestart || plugin.ShowTimerRestarts))
+        + FlagsToFilter(report).Count(k => (hiddenFlags & k.Flag) != 0)
         + (hideUnflagged ? 1 : 0);
+
+    /// <summary>
+    /// The Info flags with a filter in this report: GCD timer restarts only with the debug window's option, and cleanses
+    /// only where there can be any (<see cref="FightReport.ShowsCleanses"/>).
+    /// </summary>
+    private IEnumerable<FlagKind> FlagsToFilter(FightReport report) => GapView.FlagKinds.Where(k => k.Flag switch
+    {
+        GapFlags.TimerRestart => plugin.ShowTimerRestarts,
+        GapFlags.Cleanse => report.ShowsCleanses,
+        _ => true,
+    });
 
     /// <summary>
     /// The filters, the user's layout: the three minimums (total GCD delay, which is the margin; the player's part; the
@@ -796,11 +836,7 @@ internal sealed class ReportWindow : Window
         }
 
         Widgets.Tooltip($"{kind.Description}\nUntick to hide the rows with this flag.");
-        foreach (var flag in GapView.FlagKinds) {
-            if (flag.Flag == GapFlags.TimerRestart && !restarts) {
-                continue;
-            }
-
+        foreach (var flag in FlagsToFilter(report)) {
             var on = (hiddenFlags & flag.Flag) == 0;
             if (flags.IconCheckbox(flag.Name, flag.Icon, flag.Color, ref on)) {
                 hiddenFlags = on ? hiddenFlags & ~flag.Flag : hiddenFlags | flag.Flag;
@@ -859,7 +895,7 @@ internal sealed class ReportWindow : Window
         return changed;
     }
 
-    private void DrawTable(List<GapRecord> rows, int listedCount, double margin, double stepMargin)
+    private void DrawTable(FightReport report, List<GapRecord> rows, int listedCount, double margin, double stepMargin)
     {
         if (rows.Count == 0) {
             ImGui.TextDisabled(listedCount == 0 ? "No late GCDs here." : "No rows match the filters.");
@@ -875,10 +911,14 @@ internal sealed class ReportWindow : Window
 
         // Click a header to sort by it: the times as in the fight by default, the delays most first.
         var scale = Widgets.Scale;
+
+        // In a fight the plugin knows, the time has its phase before it ("P2 3:15").
+        var phases = report.Phases is { Count: > 0 };
+        var phaseWidth = phases ? ImGui.CalcTextSize("P0").X + 6 * scale : 0;
         const ImGuiTableColumnFlags Fixed = ImGuiTableColumnFlags.WidthFixed;
         const ImGuiTableColumnFlags MostFirst = Fixed | ImGuiTableColumnFlags.PreferSortDescending;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Time", Fixed | ImGuiTableColumnFlags.DefaultSort, HeaderWidth("Time", 64), 0);
+        ImGui.TableSetupColumn("Time", Fixed | ImGuiTableColumnFlags.DefaultSort, HeaderWidth("Time", 64) + phaseWidth, 0);
         ImGui.TableSetupColumn("Total GCD Delay", MostFirst, HeaderWidth("Total GCD Delay", 70), 0);
         ImGui.TableSetupColumn("Player GCD Delay", MostFirst, HeaderWidth("Player GCD Delay", 70), 0);
         ImGui.TableSetupColumn("Lag", MostFirst, HeaderWidth("Lag", 50), 0);
@@ -888,13 +928,14 @@ internal sealed class ReportWindow : Window
         ImGui.TableSetupColumn("Buffs", Fixed, HeaderWidth("Buffs", 80), 0);
         rows = Sorted(rows, margin, stepMargin);
         HeadersRow([
-            "When the first GCD went off, in the fight. Click a row for its timeline; click a header to sort by it.",
+            $"When the first GCD went off, in the fight{(phases ? ", with its phase" : "")}. Click a row for its timeline; " +
+                "click a header to sort by it.",
             "The whole GCD delay, lag included: how much later than its recast (or cast and caster tax) the next GCD came, " +
                 $"less time you couldn't act. A GCD is late when this is over the {Widgets.Milliseconds(margin)} margin; " +
                 $"blue when it's late only because of lag: within the margin without it, and you acted in time (within " +
                 $"{Widgets.Milliseconds(stepMargin)} of when you could, or early enough for your weaves to fit before the GCD " +
-                "was ready); green when an enemy's look-away went off between the GCDs and it's within a GCD plus the margin: " +
-                "not counted in the time lost. Hover a value for why.",
+                "was ready); green when it isn't counted in the time lost: an enemy's look-away went off" +
+                $"{(report.ShowsCleanses ? ", or you held the GCD for a cleanse" : "")}. Hover a value for why.",
             $"Your part: the total GCD delay less the lag. White under 5 times the {Widgets.Milliseconds(margin)} margin " +
                 $"({Widgets.Milliseconds(5 * margin)}), yellow from 5 to 10 times ({Widgets.Milliseconds(10 * margin)}), red over; " +
                 "grey when it isn't counted in the time lost.",
@@ -921,8 +962,15 @@ internal sealed class ReportWindow : Window
             }
 
             ImGui.TableNextColumn();
-            if (RowToggle(gap, open, rowHeight) && !openRows.Remove(gap.Time)) {
+            var cell = ImGui.GetCursorScreenPos();
+            var cellSize = new Vector2(ImGui.GetContentRegionAvail().X, rowHeight);
+            if (RowToggle(gap, open, rowHeight, phaseWidth) && !openRows.Remove(gap.Time)) {
                 openRows.Add(gap.Time);
+            }
+
+            if (gap.Phase > 0 && ImGui.IsMouseHoveringRect(cell, cell + cellSize)
+                && report.Phases?.Find(p => p.Number == gap.Phase) is { } phase) {
+                Widgets.Tooltip($"Phase {phase.Number}: {phase.Name}");
             }
 
             ImGui.TableNextColumn();
@@ -1098,14 +1146,18 @@ internal sealed class ReportWindow : Window
     }
 
     /// <summary>
-    /// The row's time with an arrow; the whole row is a button (a selectable across the columns, under what the cells
-    /// draw) that opens or closes its timeline.
+    /// The row's time with an arrow, and its phase before it; the whole row is a button (a selectable across the columns,
+    /// under what the cells draw) that opens or closes its timeline.
     /// </summary>
-    private static bool RowToggle(GapRecord gap, bool open, float height)
+    /// <param name="phaseWidth">The room the phase takes; 0 in a fight without phases.</param>
+    private static bool RowToggle(GapRecord gap, bool open, float height, float phaseWidth)
     {
         var pos = ImGui.GetCursorScreenPos();
-        var clicked = ImGui.Selectable("##row", false,
-            ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, height));
+        bool clicked;
+        using (Widgets.RowHighlight()) {
+            clicked = ImGui.Selectable("##row", false,
+                ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, height));
+        }
 
         var drawList = ImGui.GetWindowDrawList();
         var lineHeight = ImGui.GetTextLineHeight();
@@ -1121,7 +1173,12 @@ internal sealed class ReportWindow : Window
                 center + new Vector2(half * 0.8f, 0), arrow);
         }
 
-        drawList.AddText(new Vector2(pos.X + half * 2 + 4 * Widgets.Scale, pos.Y), ImGui.GetColorU32(ImGuiCol.Text), Widgets.Clock(gap.Time));
+        var text = new Vector2(pos.X + half * 2 + 4 * Widgets.Scale, pos.Y);
+        if (gap.Phase > 0) {
+            drawList.AddText(text, ImGui.GetColorU32(ImGuiCol.TextDisabled), $"P{gap.Phase}");
+        }
+
+        drawList.AddText(text + new Vector2(phaseWidth, 0), ImGui.GetColorU32(ImGuiCol.Text), Widgets.Clock(gap.Time));
         return clicked;
     }
 

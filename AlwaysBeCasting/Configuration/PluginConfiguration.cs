@@ -14,6 +14,7 @@ public sealed class PluginConfiguration : IPluginConfiguration
 
     /// <summary>Which kinds of duty are tracked (from 0.1.4.1; older configurations get every kind).</summary>
     public DutySettings Duties = new();
+    public FightAwareSettings FightAware = new();
 
     /// <summary>The welcome window was shown and closed: it no longer opens by itself.</summary>
     public bool WelcomeShown;
@@ -24,6 +25,8 @@ public sealed class PluginConfiguration : IPluginConfiguration
         Misses ??= new MissSettings();
         Reports ??= new ReportSettings();
         Duties ??= new DutySettings();
+        FightAware ??= new FightAwareSettings();
+        FightAware.Off ??= [];
         Overlay.Sanitize();
         Misses.Sanitize();
     }

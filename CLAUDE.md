@@ -34,6 +34,12 @@ the game does.
 - Every text players see (windows, tooltips, chat) goes to the user for review before it goes to testing. Keep it
   short and plain, about what the player sees and does, not how the plugin works.
 - When the user asks whether something is possible, answer and ask what they want; don't build it yet.
+- Show a filter, a column or a help text only where it can apply: the cleanses' are in a healer's reports only (on a DPS
+  or a tank, the user: "unnecessary clutter").
+- Never copy code from another plugin or tool (the user's rule: "I don't want any code directly copied"). cactbot,
+  BossMod, XIVAnalysis, DeathRecap and the like are sources of facts only: a fight's timings, the ids of actions,
+  statuses and enemies, what a number in a message means. Write the code from scratch, and check a fact against the
+  user's logs where they show it.
 - The manifest's `Description` (shown in Dalamud's plugin installer when the plugin is opened) stays to the point:
   80 words at most (the user's limit, room for the commands), the main functionality, not every feature (the user
   found the old feature list "a wall of text"). Don't add a line to it for each new feature.
@@ -140,18 +146,23 @@ the game does.
     last GCD's cast (`CastNeeded`). A cancelled cast runs until `CancelledAt` (older reports: until the next action);
     a refused action (`Refused`, drawn like it) until the player could act again. The GCD delay is the stretch from the
     GCD ready to the next GCD.
-- **Reading the game** (`Game/`): `ActionHooks` hooks `ActionManager.UseActionLocation` (every executed action,
-  queued ones included; reads the GCD recast group 57, cast fields, `LastUsedActionSequence` and the player's
-  statuses after the original) and `ActionEffectHandler.Receive` (the player's answers, and the game's lock after; on
-  anyone else's action, an effect on the player of type 32 knockback, 33 draw-in or 75 interrupt is a `ForcedEvent`:
-  types from DeathRecap's `ActionEffectType`, 33 a guess; the targets are `targetEntityIds[i].ObjectId` for
-  `i < header->NumTargets`, their effects `effects[i].Effects`).
-  Optional hooks (the plugin works without them; each is created in its own try/catch):
+- **Reading the game** (`Game/`): `ActionHooks` hooks `ActionManager.UseActionLocation` (every executed action, queued
+  ones included; reads the GCD recast group 57, cast fields, `LastUsedActionSequence` and the player's statuses after
+  the original) and `ActionEffectHandler.Receive` (the player's answers, and the game's lock after; on anyone else's
+  action, an effect on the player that forces them, `EffectTypes.Forcing`, is a `ForcedEvent`; any player's attack on
+  an enemy says whether it hurt it, `EffectTypes.Hurt`, a `HitEvent`; an enemy's action the fight in progress waits
+  for, `Fight.WatchedActions`, is an `EnemyActionEvent`; the targets are `targetEntityIds[i].ObjectId` for `i <
+  header->NumTargets`, their effects `effects[i].Effects`). `EffectTypes` (tested) has the effects' numbers: 31
+  knockback and 32 to 36 draw-ins since patch 7.1, which made 29 to 51 one smaller, and 76 interrupt since 2023
+  (0.1.3.0 to 0.1.5.0 had the older 32, 33 and 75; the user's logs have no such effect to check either by). Optional
+  hooks (the plugin works without them; each is created in its own try/catch):
   - `ActionManager.UseAction`: the press. The `UseActionLocation` inside a call is a direct press; mode `Queue` is the
     game using the queued action, whose press is the one that put it in the queue (`QueuedActionType`/`Id` after the
-    call; pressed again while it waits, the first press counts); an area-targeted action's press is the one that set
-    `AreaTargetingActionId` (read before and after the call, the only read before an original). Stale presses are
-    dropped each frame (`ActionHooks.Frame`) and after 5 s;
+    call; pressed again while it waits, the first press counts), whatever id it is used by: the queue may have the
+    button's own action (Malefic) and the game use what it stands for (Malefic IV), and up to 0.1.5.0, which compared
+    the ids, no queued press of such an action was found (641 of 2190 uses in the user's logs); an area-targeted
+    action's press is the one that set `AreaTargetingActionId` (read before and after the call, the only read before
+    an original). Stale presses are dropped each frame (`ActionHooks.Frame`) and after 5 s;
   - `PacketDispatcher.HandleActorCastPacket`: the server's message that the player's cast started (XivAlexander
     handles it for the player's own casts), the cast's round trip;
   - `PacketDispatcher.HandleActorControlPacket`: 0x2BC (ActorControlSelf, the action refused: arg 3 the action, arg 6
@@ -159,46 +170,77 @@ the game does.
     `network.h` (used by XivAlexander). Hooked with the plugin's own delegate, its last argument (a bool in
     ClientStructs' delegate) a byte, so it goes back to the game unchanged whatever the marshalling.
 
-  The statuses kept are those that change a cast or recast (`TimingBuffs`, tested; ids checked against the Status sheet
-  by name and description: the Action sheet's `StatusGainSelf` is 0 for these actions); `FightRecorder` keeps on each
-  GCD those that changed it (`TimingBuffs.Of`: haste always, a cast buff when the cast was cut to 70% or less of the
-  Action sheet's).
-  `GameReader` reads the lock, GCD recast and cast each frame, and downtime: dead, statuses with
-  `LockActions`/`LockControl`, cutscene, between areas, limit break, no targetable hostile enemy in combat; its 10 Hz scan
-  also lists every enemy's cast (`EnemyCast`).
-  `IChatGui.LogMessage` gives the range messages (`RangeMessages`, tested). One about a press is flagged only when it
-  came during a `UseAction` call or within 0.25 s after a press the game refused (`UseAction` returned false with
-  nothing queued or being placed; `ActionHooks.PressBehindMessage`); a cast cancelled for range (543–545) always is;
-  without the press hook, only the press errors (562, 565, 566). Seen in game (0.1.3.0, the user's Red Mage
-  at a dummy, in range): 598 "Target out of range." twice with no press refused and no GCD late, which 0.1.3.0
-  flagged; likely the auto-attack's (not yet seen which). `FightRecorder` runs a tracker
-  per fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count), only where the
+  The statuses kept are those that change a cast or recast (`TimingBuffs`, tested; ids checked against the Status
+  sheet by name and description: the Action sheet's `StatusGainSelf` is 0 for these actions); `FightRecorder` keeps on
+  each GCD those that changed it (`TimingBuffs.Of`: haste always, a cast buff when the cast was cut to 70% or less of
+  the Action sheet's). `GameReader` reads the lock, GCD recast and cast each frame, and downtime: dead, statuses with
+  `LockActions`/`LockControl`, cutscene, between areas, limit break, any action punished (`Downtime.MustStop`), no
+  enemy to attack in combat (hostile, targetable, and able to be hurt); its 10 Hz scan also lists every enemy's cast
+  (`EnemyCast`), every enemy there to fight and whether it counts (`EnemySeen`), and, for a job with a cleanse, the
+  debuffs new on the party (`DebuffsLanded`). It reads statuses in the character's own `StatusManager`, up to
+  `NumValidStatuses` as Dalamud's list does. `IChatGui.LogMessage` gives the range messages (`RangeMessages`, tested).
+  One about a press is flagged only when it came during a `UseAction` call or within 0.25 s after a press the game
+  refused (`UseAction` returned false with nothing queued or being placed; `ActionHooks.PressBehindMessage`); a cast
+  cancelled for range (543–545) always is; without the press hook, only the press errors (562, 565, 566). Seen in game
+  (0.1.3.0, the user's Red Mage at a dummy, in range): 598 "Target out of range." twice with no press refused and no
+  GCD late, which 0.1.3.0 flagged; likely the auto-attack's (not yet seen which). `FightRecorder` runs a tracker per
+  fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count), only where the
   settings' Duties tab tracks it (the user's request and layout, 0.1.4.1: the second tab; `DutySettings`, all on by
   default): training dummies first, then Regular Duty (dungeons, trials, raids, alliance raids, other duties) and
   High-end Duty (savage raids, every one: the user didn't want only the Duty Finder's current tier; extreme and unreal
-  trials; chaotic alliance raids; ultimate raids; other duties: the savage criterion dungeons, the user's choice, while
-  Delubrum Reginae (Savage) and the Forked Tower stay regular), split like the Duty Finder. A place's kind
-  (`GameData.DutyKindOf`, on the snapshot) comes from its Duty Finder entry (`TerritoryType.ContentFinderCondition`, as
-  the duty's name;
-  checked in the sheets: every dungeon's, trial's, raid's and ultimate's place points back to it) by `DutyKinds.Of`
-  (tested): ContentType 2, 4, 5 (three parties in its ContentMemberType: an alliance raid), 28, 37 (chaotic); a
-  trial or one-party raid is high-end when the sheet's `HighEndDuty` mark is on (the Duty Finder's High-end Duty list:
-  only the current savage tier, the unreal trial, the chaotic alliance raid and the ultimates) or its Duty Finder group
-  (`ContentUICategory`, read in English whatever the game's language) is "Savage Raids (expansion)" or "High-end Trials
-  (expansion)" (checked against every row: 64 savage raids, all named "(Savage)"; 47 extreme, unreal and Minstrel's
-  Ballad trials, none left among the trials); a variant or criterion dungeon (ContentType 30) whose English name has
-  "(Savage)" is High-end Other (three: they alone need a full party of four with set roles); anything else is Other.
-  It is checked when a fight would start, so turning a kind off lets the fight in progress end as usual; between
-  fights in a duty whose kind is off the overlay shows nothing. Dummy fights
+  trials; chaotic alliance raids; ultimate raids; other duties: the savage criterion dungeons, the user's choice,
+  while Delubrum Reginae (Savage) and the Forked Tower stay regular), split like the Duty Finder. A place's kind
+  (`GameData.DutyKindOf`, on the snapshot) comes from its Duty Finder entry (`TerritoryType.ContentFinderCondition`,
+  as the duty's name; checked in the sheets: every dungeon's, trial's, raid's and ultimate's place points back to it)
+  by `DutyKinds.Of` (tested): ContentType 2, 4, 5 (three parties in its ContentMemberType: an alliance raid), 28, 37
+  (chaotic); a trial or one-party raid is high-end when the sheet's `HighEndDuty` mark is on (the Duty Finder's
+  High-end Duty list: only the current savage tier, the unreal trial, the chaotic alliance raid and the ultimates) or
+  its Duty Finder group (`ContentUICategory`, read in English whatever the game's language) is "Savage Raids
+  (expansion)" or "High-end Trials (expansion)" (checked against every row: 64 savage raids, all named "(Savage)"; 47
+  extreme, unreal and Minstrel's Ballad trials, none left among the trials); a variant or criterion dungeon
+  (ContentType 30) whose English name has "(Savage)" is High-end Other (three: they alone need a full party of four
+  with set roles); anything else is Other. It is checked when a fight would start, so turning a kind off lets the
+  fight in progress end as usual; between fights in a duty whose kind is off the overlay shows nothing. Dummy fights
   (the user wants to test on them): a battle NPC named BNpcName 541 "striking dummy" or 13078 "timeworn striking
   dummy" (`GameData.DummyNameIds`, checked in the sheet), targetable and alive, on the player's enmity list
-  (`UIState.Hater`) or with the `InCombat` flag, starts one outside a duty; it counts as an enemy, so no downtime while
-  it's there. Seen in game by the user: attacking a dummy puts the player in combat and the dummy on the enmity list,
-  until the dummy is reset from its right-click menu, which ends the combat. So a dummy fight also ends 10 s after the
-  player's last action (`FightRecorder.DummyIdleSeconds`, the user's choice; its length ends at that action), and the
-  next action starts another. Its report is named "Striking dummy (place)".
-  Each fight's `Enemy` is the counted enemy with the most max HP seen (`GameReader`'s scan), to tell a duty's fights
-  apart.
+  (`UIState.Hater`) or with the `InCombat` flag, starts one outside a duty; it counts as an enemy, so no downtime
+  while it's there. Seen in game by the user: attacking a dummy puts the player in combat and the dummy on the enmity
+  list, until the dummy is reset from its right-click menu, which ends the combat. So a dummy fight also ends 10 s
+  after the player's last action (`FightRecorder.DummyIdleSeconds`, the user's choice; its length ends at that
+  action), and the next action starts another. Its report is named "Striking dummy (place)". Each fight's `Enemy` is
+  the counted enemy with the most max HP seen (`GameReader`'s scan), to tell a duty's fights apart.
+- **Fight Aware** (0.1.6.0, the user: the plugin "still flags slow GCDs in fights that don't make sense", and it should
+  be "as fair as possible"): time in which the fight gives the player nothing to do, or a good reason to wait, isn't
+  lost.
+  - *In every fight*, always on (the user: whatever can be generic, works on any fight):
+    - an enemy nothing can hurt isn't one to attack (`EnemyImmunity`, tested): it has a status whose English
+      description says so (`StatusRules.MakesImmune`), or every player's hits have done nothing to it for a second
+      since the last that hurt it, until one hurts it again;
+    - a GCD held for a cleanse (`Cleansing`, `GcdTracker.FlagCleanse`, `GapRecord.CleanseForgiven`, tested; the user,
+      a healer, waits so that the first Esuna goes off as the debuffs land): the next GCD is a cleanse, and starts at
+      most 1 s after the first debuff it could take off (the Status sheet's `CanDispel`) was seen on the party, or before
+      it with the cast still going as it lands; the debuff came after the GCD was ready. It is forgiven like a look-away (`GapRecord.Forgiven`: green, no total counts it)
+      when the debuff came less than a GCD after that, so another one wouldn't have fit; else only flagged, and it
+      counts. The overlay shows no flag, as for look-aways;
+    - Pyretic (`StatusRules.PunishesActing`) is downtime.
+  - *In the fights it knows* (`Fights`, tested), if the Fight Aware tab has them on (`FightAwareSettings`: on by
+    default, only what is turned off is saved, so a fight supported later starts on; asked when a fight starts). The
+    tab lists the seven ultimates and the Arcadion's twelve savage raids, the ones not known yet greyed out (the
+    user's design). `FightState` (tested) follows a fight from what its enemies do (a cast starting, an action going
+    off, a boss there to fight), never from a clock: the user pointed out that phases come sooner when the boss dies
+    faster. A phase only gives way to a later one. Each gap has the phase its first GCD was in (`GapRecord.Phase`),
+    and the report the names (`FightReport.Phases`). A fight can also name enemies that attacking does nothing to
+    (`Pointless`), and mechanics during which any action is a mistake (`StopMechanic`: downtime from 1 s before the
+    cast ends, the user's choice, until its result goes off, or 1 s after the cast).
+  - *The Epic of Alexander*: P1 the pull, P2 Limit Cut's first Hawk Blaster, P3 Temporal Stasis, P4 Perfect Alexander
+    (or either boss of P2, Alexander Prime or The Final Word seen first). The True Heart, targetable for about 26 s of
+    Inception Formation while Alexander isn't, takes no damage; Ordained Stillness is a stop. The healers' Throttle
+    needs nothing of its own.
+  - *Another fight*: fill in its `Phases`, `Pointless`, `Stops` and `About` (the tab's (?)) in `Fights.cs`. Testing
+    builds log what that takes: every enemy cast with its ids, every enemy there with its base id and whether it
+    counts, the debuffs landing, the phases and stops. Checked on 14 of the user's pulls (0.1.5.0's logs fed back
+    through `GcdTracker` in a scratch app, the True Heart and Throttle's landing worked out from the casts): each
+    matches its report to 0.6 s with the rules off, and 905 s lost became 796 s with them on.
 - **Reports** (`Reports/`), grouped by duty run (the user: a dungeon or an alliance raid made so many reports that they
   pushed the others out, and were hard to follow). A run (`FightReport.RunId`, given by `DutyRuns`, tested) is every
   fight from entering a duty to leaving it (wipes included; between areas, as on a duty's floors, doesn't end it), or
@@ -210,54 +252,57 @@ the game does.
   `IChatGui.AddChatLinkHandler` with one command id per report (ids start at the load time in Unix seconds, so links
   from before a reload never open another report; the last 50 work).
 - **Debug logs** (testing builds only): `EventText` writes each event as a line with names (USE, ANSWER, CAST STARTED,
-  REFUSED, KNOCKED BACK, LOOK AWAY...); `FightRecorder` adds its own notes (fight start and end, downtime, cast stopped,
-  gaps closed or withdrawn, every enemy cast) through `[Conditional("TESTING")]` helpers, so release builds have no call. The debug window
-  shows the last 300 (`DebugLog`), and each fight keeps all of its own (`FightLog`, times from the fight's start),
-  saved in its report (`FightReport.DebugLog`; null in releases). The report's "Debug log" button opens them in
-  `ReportLogWindow` (a filter, copy to clipboard; the live fight's so far). The user found the old window's raw ids
-  of no use. The debug window's "Trace every frame" (session only, `FightRecorder.Trace`) adds a line per frame with
-  the game's GCD recast and the start it implies, and every ActorControl message for the player (`ServerMessageEvent`;
-  0x11 named as xivres' Cooldown): how to check a timing for sure rather than infer it (the user asked for proof of
-  Hyosho Ranryu's recast). Its "Flag GCD timer restarts in reports" (session only, `Plugin.ShowTimerRestarts`, always
-  off in releases; the user wanted it only there) lists every gap with `GapRecord.TimerRestarted`, late or not
-  (`GapFilter.ListTimerRestarts`, tested), with a green history icon in the Info column saying when it restarted.
+  REFUSED, KNOCKED BACK, LOOK AWAY...); `FightRecorder` adds its own notes (fight start and end, downtime, cast
+  stopped, gaps closed or withdrawn, every enemy cast, the enemies there, debuffs landing, phases) through
+  `[Conditional("TESTING")]` helpers, so release builds have no call. The debug window shows the last 300
+  (`DebugLog`), and each fight keeps all of its own (`FightLog`, times from the fight's start), saved in its report
+  (`FightReport.DebugLog`; null in releases). The report's "Debug log" button opens them in `ReportLogWindow` (a
+  filter, copy to clipboard; the live fight's so far). The user found the old window's raw ids of no use. The debug
+  window's "Trace every frame" (session only, `FightRecorder.Trace`) adds a line per frame with the game's GCD recast
+  and the start it implies, and every ActorControl message for the player (`ServerMessageEvent`; 0x11 named as xivres'
+  Cooldown): how to check a timing for sure rather than infer it (the user asked for proof of Hyosho Ranryu's recast).
+  Its "Flag GCD timer restarts in reports" (session only, `Plugin.ShowTimerRestarts`, always off in releases; the user
+  wanted it only there) lists every gap with `GapRecord.TimerRestarted`, late or not (`GapFilter.ListTimerRestarts`,
+  tested), with a green history icon in the Info column saying when it restarted.
 - **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings, and
   `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report list, the user's design: a run per
   entry on two lines (the duty's name; then date, jobs and time lost, drawn on the draw list over a `Selectable`), a
   run with several fights opening to them (number, enemy, time lost) and to its overview (`DrawRun`: the fights'
   totals added up, `CategoryTotals.Sum`, each at its role's margin, and a table of the fights). Save works on the
-  whole run ("Save duty"); Delete on a fight or a run. The report's table, in the user's order: Time | Total GCD Delay
-  (the whole delay: white when late, green when a look-away forgives it, blue when late only because of lag) | Player
-  GCD Delay (`GapRecord.PlayerDelay`, grey when not counted,
-  the delay less the lag; the user found a 0.58s delay in orange misleading when 0.31s of it was lag: white under 5
-  times the margin, yellow from 5 to 10 times, red over, `Severities.OfPlayerDelay`, tested) | Lag (coloured by the
-  server's lag, not the lag in the delay, the user's thresholds: `GapRecord.AverageLag`, the average `LagEffect` of
-  the actions used before the GCD was ready, white under 50 ms, yellow from 50 to 150 ms, red over,
-  `Severities.OfLag`, tested) | Info (flag icons only: a look-away, out of range, cancelled cast, late only because of
-  lag, over
-  weaving, idle before or slow after downtime) | Total (time between the GCDs) | Actions | Buffs (status icons of what
-  changed the row's GCDs: casts made instant or shorter, haste; the user's examples: Lightspeed, Swiftcast, Presence
-  of Mind); no column for the weave category (the user wants only over weaving flagged; the others are filters). Every
-  header has a tooltip, and a click on one sorts by it (ImGui's sortable table; the order combo is gone): Time, the
-  delays, Lag and Total by value; Info and Buffs put the rows with the same flags or buffs together, in any order, and
-  those with none last (the user's request; `RowGroups`, `GapRecord.InfoFlags`, which the Info column draws from, and
-  `BuffIds`, tested); not Actions. An action's tooltip (also on the timeline's icons) gives "Server answered in X ms"
-  (`GapView.AnswerText`), then the action's trace, each moment to the millisecond (`Widgets.ClockMs`). The Info column
-  flags a refused action (undo icon). The user dropped the Clipping column and doesn't want the time locked called
-  clipping (the base lock is part of weaving); the total's tooltip splits it into lag, over weaving (`WeaveTime` −
-  `Expected`) and slow. The header, the user's layout (0.1.3.5; `ReportWindow.FlowLine` wraps each line's items in a
-  narrow window): the duty, the fight, job and level, GCD recast, then the buttons; the date and length; "Total time
-  lost: X; Player time lost: Y; Total lag time: Z; N late GCDs" with a grey (?) saying the margin is the configured
-  one (and where to set it). Then two collapsing boxes. Summary: a table of the weave categories by Total delay,
-  Player delay, Lag delay and Occurrences (`CategoryTotals`: `Time`, `PlayerTime`, `LagTime`, `Count`, tested), and
-  one of Unable to act (the downtime, "not accounted for") and Out of range (the player's part of the late GCDs
-  flagged so). Filters (`GapFilter`, tested): total GCD delay equal or above (the margin, for that look only: the only
-  filter that changes what counts as late and the time lost), player GCD delay and lag equal or above (−/+ in 50 ms
-  steps; the three reset when the window closes), the delay types, and the Info flags (`GapFlags`, with their icons,
-  `GapView.FlagKinds`; over weaving is a category) that hide rows, then None (the user's request, 0.1.4.2:
+  whole run ("Save duty"); Delete on a fight or a run. The report's table, in the user's order: Time (after the gap's
+  phase in grey, "P2 3:04", its name on hover, in a fight Fight Aware knows) | Total GCD Delay (the whole delay: white
+  when late, green when a look-away or a cleanse forgives it, blue when late only because of lag) | Player GCD Delay
+  (`GapRecord.PlayerDelay`, grey when not counted, the delay less the lag; the user found a 0.58s delay in orange
+  misleading when 0.31s of it was lag: white under 5 times the margin, yellow from 5 to 10 times, red over,
+  `Severities.OfPlayerDelay`, tested) | Lag (coloured by the server's lag, not the lag in the delay, the user's
+  thresholds: `GapRecord.AverageLag`, the average `LagEffect` of the actions used before the GCD was ready, white
+  under 50 ms, yellow from 50 to 150 ms, red over, `Severities.OfLag`, tested) | Info (flag icons only: a look-away, a
+  cleanse, out of range, cancelled cast, late only because of lag, over weaving, idle before or slow after downtime) |
+  Total (time between the GCDs) | Actions | Buffs (status icons of what changed the row's GCDs: casts made instant or
+  shorter, haste; the user's examples: Lightspeed, Swiftcast, Presence of Mind); no column for the weave category (the
+  user wants only over weaving flagged; the others are filters). Every header has a tooltip, and a click on one sorts
+  by it (ImGui's sortable table; the order combo is gone): Time, the delays, Lag and Total by value; Info and Buffs
+  put the rows with the same flags or buffs together, in any order, and those with none last (the user's request;
+  `RowGroups`, `GapRecord.InfoFlags`, which the Info column draws from, and `BuffIds`, tested); not Actions. The rows'
+  highlight under the mouse is fainter than Dalamud's (`Widgets.RowHighlight`), which is the grey of disabled text and
+  hides it. An action's tooltip (also on the timeline's icons) gives "Server answered in X ms" (`GapView.AnswerText`),
+  then the action's trace, each moment to the millisecond (`Widgets.ClockMs`). The Info column flags a refused action
+  (undo icon). The user dropped the Clipping column and doesn't want the time locked called clipping (the base lock is
+  part of weaving); the total's tooltip splits it into lag, over weaving (`WeaveTime` − `Expected`) and slow. The
+  header, the user's layout (0.1.3.5; `ReportWindow.FlowLine` wraps each line's items in a narrow window): the duty,
+  the fight, job and level, GCD recast, then the buttons; the date and length; "Total time lost: X; Player time lost:
+  Y; Total lag time: Z; N late GCDs" with a grey (?) saying the margin is the configured one (and where to set it).
+  Then two collapsing boxes. Summary: a table of the weave categories by Total delay, Player delay, Lag delay and
+  Occurrences (`CategoryTotals`: `Time`, `PlayerTime`, `LagTime`, `Count`, tested), and one of Unable to act (the
+  downtime, "not accounted for") and Out of range (the player's part of the late GCDs flagged so). Filters
+  (`GapFilter`, tested): total GCD delay equal or above (the margin, for that look only: the only filter that changes
+  what counts as late and the time lost), player GCD delay and lag equal or above (−/+ in 50 ms steps; the three reset
+  when the window closes), the delay types, and the Info flags (`GapFlags`, with their icons, `GapView.FlagKinds`;
+  over weaving is a category; cleanses only where `FightReport.ShowsCleanses`, tested: a healer's report, or one with a
+  GCD held for one, as a blue mage's can have) that hide rows, then None (the user's request, 0.1.4.2:
   `GapFilter.ShowUnflagged`, unticked hides the rows with nothing in the Info column, `GapFilter.HasInfo`, tested
-  against `GapRecord.InfoFlags`). The duty overview has the same header lines and
-  Summary.
+  against `GapRecord.InfoFlags`).
+  The duty overview has the same header lines and Summary.
 - **The report's timeline** (the user's design: icons over brackets, the bar, times under it, hover for durations): each
   row is a `Selectable` across the columns (`SpanAllColumns | AllowItemOverlap`, drawn under the cells; the arrow and
   time are drawn on the draw list), and clicking it opens a row under it (`openRows`, by the gap's time). A row the
@@ -304,6 +349,15 @@ the game does.
   window sized to its text a fraction too short, which shows a scrollbar. It wraps text with coloured names and links (a
   word per item, as ImGui's wrapped text has one colour).
 
+Seen in game (0.1.5.0, the user): the lag in the server info bar ("has been working fine").
+
+Seen in the user's debug logs (0.1.5.0, 14 pulls of The Epic of Alexander on Astrologian, in two duty runs, wipes
+grouped with their run): direct, queued and placed presses; the server's cast start message for every cast; every
+hardcast's answer before its cast bar ended (685 of 685); a refusal's args (0x2BC: arg 1 the log message, 563 or 606,
+arg 3 the action, arg 6 the sequence) and a cancelled cast's (0x0F: 538 or 541, 1, the action), and their gaps
+withdrawn; "Target is not in range." (566) and 598 during a refused press, flagged (10), and without one, not (2);
+Lightspeed and Swiftcast still listed as the action they speed up is used.
+
 Seen in game (0.1.3.6, "ok, looks good", the user): the Lag and Player GCD Delay colours, and sorting by Info and Buffs.
 Seen in game (0.1.3.5): the report's new header, its lines wrapping in a narrow window, its Summary and Filters boxes,
 the flag toggles ("looking good and seems to be working fine", the user), and sorting by Time, the delays, Lag and
@@ -313,26 +367,23 @@ Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is
 and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);
 gaps cut by downtime and casts the downtime cancels.
 
-Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): from 0.1.3.0, fights against
-a training dummy (the enmity list read, the dummy's `NameId`, the end after 10 s without an action), the grouping into
-duty runs (whether the duty flags hold across a duty's areas), the fights' enemy names, the new list, the knockback,
-draw-in and interrupt effect types on the player, a stun cancelling a cast, the Stun icon in the corner, and the size of
-reports with their logs; from 0.1.3.1: whether "Target is not in range." (565/566) arrives through `IChatGui.LogMessage`
-during or just after the refused press; from before: which `BoundByDuty` flags a duty sets, `IDutyState.DutyCompleted`,
-the chat link, and the report's timeline (0.1.2.0: the row drawn across the table, its tooltips, the clickable rows),
-and from 0.1.2.0: answers before the cast bar ends (a forum claim; the likely reason hardcasts showed no answer), the
-lock measured from frames (`LockedUntil`), the statuses read in the use hook (Swiftcast still listed as it is used), the
-Buffs column, and every optional hook: the presses (queue, area targeting), the server's cast start message for the
-player, the args of the 0x2BC refusal and the 0x0F cancel (ActorControlSelf does go through `HandleActorControlPacket`,
-seen in 0.1.3.2's trace), the refused and cancelled actions in the report; from 0.1.3.7: an open timeline closing when
-the filters hide its row, and late only because of lag needing the player in time at every step (blue and the Wifi flag
-gone from rows like the user's Death Rattle one, the tooltips saying where they could have acted sooner); from 0.1.3.8:
-the welcome window (opening by itself once, its links) and the guides' ? title bar buttons; from 0.1.3.9: their
-spacing; from 0.1.4.0: look-aways (whether an enemy's look-away effect reaches the effect hook, the cast's end against
-its effect, the scans seeing an untargetable statue's casts, which action ids Kefka's statue uses in the ultimate, and
-look-at mechanics other than Ave Maria), and the second after downtime; from 0.1.4.1: each duty's kind (the debug
-window's first line) and the Duties tab's toggles; from 0.1.5.0: the server info bar entry (its colours in the game's
-bar and in Umbra, clicks through Umbra's widget, the tooltip) and its lag against the report's Lag column.
+Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): all of 0.1.6.0's Fight
+Aware (the phases' cues, the True Heart's base id and that it doesn't count, enemies immune by a status or by their
+hits, when debuffs are seen to land, Ordained Stillness and Pyretic), the effects' numbers since patch 7.1 (a
+knockback, draw-in or interrupt cancelling a cast), and the queued presses of actions the game replaces; from 0.1.3.0,
+fights against a training dummy (the enmity list read, the dummy's `NameId`, the end after 10 s without an action),
+whether the duty flags hold across a duty's areas, a stun cancelling a cast, and the Stun icon in the corner; from
+before: `IDutyState.DutyCompleted`, the chat link, and the report's timeline (0.1.2.0: the row drawn across the table,
+its tooltips, the clickable rows), and from 0.1.2.0: the lock measured from frames (`LockedUntil`), the Buffs column,
+and the refused and cancelled actions in the report; from 0.1.3.7: an open timeline closing when the filters hide its
+row, and late only because of lag needing the player in time at every step (blue and the Wifi flag gone from rows like
+the user's Death Rattle one, the tooltips saying where they could have acted sooner); from 0.1.3.8: the welcome window
+(opening by itself once, its links) and the guides' ? title bar buttons; from 0.1.3.9: their spacing; from 0.1.4.0:
+look-aways (whether an enemy's look-away effect reaches the effect hook, the cast's end against its effect, the scans
+seeing an untargetable statue's casts, which action ids Kefka's statue uses in the ultimate, and look-at mechanics
+other than Ave Maria), and the second after downtime; from 0.1.4.1: each duty's kind (the debug window's first line)
+and the Duties tab's toggles; from 0.1.5.0: the server info bar entry's colours in the game's bar and in Umbra, clicks
+through Umbra's widget, the tooltip, and its lag against the report's Lag column.
 Seen in game (0.1.3.8, the user): the welcome and the guides, their text too tight to read.
 
 Saved settings and reports store enums by number: new `Role`, `WeaveCategory` etc. values go at the end.

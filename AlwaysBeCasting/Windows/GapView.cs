@@ -16,7 +16,7 @@ namespace AlwaysBeCasting.Windows;
 internal static class GapView
 {
     /// <summary>What "couldn't act" covers, for tooltips.</summary>
-    private const string CouldNotAct = "no target, stunned, cutscene, limit break";
+    private const string CouldNotAct = "no target, stunned, cutscene, limit break, or a mechanic like Pyretic";
 
     private static readonly Vector4 CancelledTint = new(1, 1, 1, 0.4f);
     private static readonly Vector4 MissingIcon = new(0.3f, 0.3f, 0.3f, 1f);
@@ -27,9 +27,12 @@ internal static class GapView
     /// </summary>
     public static readonly FlagKind[] FlagKinds =
     [
-        new(GapFlags.LookAway, FontAwesomeIcon.EyeSlash, Widgets.LookAwayColor, "Look away",
+        new(GapFlags.LookAway, FontAwesomeIcon.EyeSlash, Widgets.ForgivenColor, "Look away",
             "An enemy's look-away went off between the GCDs. When the delay is within a GCD plus your margin, it's green " +
             "and isn't counted in the time lost."),
+        new(GapFlags.Cleanse, FontAwesomeIcon.HandSparkles, Widgets.ForgivenColor, "Cleanse",
+            "You held the GCD for debuffs to cleanse. When no other GCD would have fit before them, it's green and isn't " +
+            "counted in the time lost."),
         new(GapFlags.OutOfRange, FontAwesomeIcon.RulerHorizontal, ImGuiColors.DalamudOrange, "Out of range",
             "The game refused an action, or cancelled a cast, for range or line of sight."),
         new(GapFlags.LagOnly, FontAwesomeIcon.Wifi, Widgets.LagColor, "Server lag",
@@ -300,13 +303,13 @@ internal static class GapView
     }
 
     /// <summary>
-    /// "3.44s between GCDs" (or until or after downtime) and the gap's flags, on one line (the overlay's row: no look-away,
-    /// the user's choice).
+    /// "3.44s between GCDs" (or until or after downtime) and the gap's flags, on one line (the overlay's row: no look-aways
+    /// or cleanses, the user's choice).
     /// </summary>
     public static void Info(GapRecord gap, GameData data, double margin)
     {
         ImGui.TextUnformatted(BetweenText(gap));
-        Flags(gap, data, margin, sameLine: true, lookAway: false);
+        Flags(gap, data, margin, sameLine: true, mechanics: false);
     }
 
     /// <summary>The gap's length in words: between two GCDs, or up to or from downtime.</summary>
@@ -357,18 +360,18 @@ internal static class GapView
     }
 
     /// <summary>
-    /// Icons for what else happened in the gap, on one line: a look-away, out of range, a cancelled cast, late only
-    /// because of lag, over weaving, idle before or slow after downtime. Nothing when there's none.
+    /// Icons for what else happened in the gap, on one line: a look-away, a cleanse, out of range, a cancelled cast, late
+    /// only because of lag, over weaving, idle before or slow after downtime. Nothing when there's none.
     /// </summary>
     /// <param name="timerRestart">Also flag a GCD timer the server restarted (the debug window's option).</param>
     /// <param name="stepMargin">The margin from the settings, for late only because of lag (the margin when null).</param>
-    /// <param name="lookAway">Flag a look-away (not on the overlay).</param>
+    /// <param name="mechanics">Flag what the fight explains: look-aways and cleanses (not on the overlay).</param>
     public static void Flags(
         GapRecord gap, GameData data, double margin, bool sameLine = false, bool timerRestart = false, double? stepMargin = null,
-        bool lookAway = true)
+        bool mechanics = true)
     {
         var first = !sameLine;
-        foreach (var flag in gap.InfoFlags(margin, timerRestart, stepMargin, lookAway)) {
+        foreach (var flag in gap.InfoFlags(margin, timerRestart, stepMargin, mechanics)) {
             var (icon, color, tooltip) = Look(flag, gap, data, margin, stepMargin);
             Flag(ref first, icon, color, tooltip);
         }
@@ -384,6 +387,10 @@ internal static class GapView
                 return (Kind(GapFlags.LookAway).Icon,
                     gap.LookAwayForgiven(margin) || !gap.IsMiss(margin) ? Kind(GapFlags.LookAway).Color : ImGuiColors.DalamudGrey,
                     LookAwayText(gap, data, margin));
+            case InfoFlag.Cleanse:
+                return (Kind(GapFlags.Cleanse).Icon,
+                    gap.CleanseForgiven(margin) || !gap.IsMiss(margin) ? Kind(GapFlags.Cleanse).Color : ImGuiColors.DalamudGrey,
+                    CleanseText(gap, data, margin));
             case InfoFlag.OutOfRange:
                 return (Kind(GapFlags.OutOfRange).Icon, Kind(GapFlags.OutOfRange).Color,
                     "Out of range: the game refused an action\n" + string.Join("\n", gap.RangeFlags.Select(f =>
@@ -422,9 +429,9 @@ internal static class GapView
     }
 
     /// <summary>
-    /// The whole GCD delay, lag included (the report's Total GCD Delay): white when late, green when a look-away forgives
-    /// it (the user's rule: within a GCD plus the margin, and no time lost), blue when late only because of lag, grey when
-    /// not late (a row listed for a flag). Hover for what it's made of.
+    /// The whole GCD delay, lag included (the report's Total GCD Delay): white when late, green when the fight explains it
+    /// (the user's rule: a look-away or a cleanse, and no time lost), blue when late only because of lag, grey when not late
+    /// (a row listed for a flag). Hover for what it's made of.
     /// </summary>
     /// <param name="stepMargin">The margin from the settings, for late only because of lag (the margin when null).</param>
     public static void TotalDelay(GapRecord gap, GameData data, double margin, double? stepMargin = null)
@@ -434,7 +441,7 @@ internal static class GapView
             ImGui.TextDisabled(text);
         }
         else {
-            Widgets.Text(text, gap.LookAwayForgiven(margin) ? Widgets.LookAwayColor
+            Widgets.Text(text, gap.Forgiven(margin) ? Widgets.ForgivenColor
                 : gap.LateOnlyFromLag(margin, stepMargin) ? Widgets.LagColor
                 : null);
         }
@@ -447,14 +454,14 @@ internal static class GapView
 
     /// <summary>
     /// The player's part of the delay, the total less the lag (the report's Player GCD Delay): white under 5 times the
-    /// margin, yellow from 5 to 10 times, red over (the user's thresholds); grey when the GCD isn't late, or a look-away
-    /// forgives it (no time lost).
+    /// margin, yellow from 5 to 10 times, red over (the user's thresholds); grey when the GCD isn't late, or the fight
+    /// explains it (no time lost).
     /// </summary>
     /// <param name="stepMargin">The margin from the settings, for late only because of lag (the margin when null).</param>
     public static void PlayerDelay(GapRecord gap, double margin, double? stepMargin = null)
     {
         var text = Widgets.Seconds(gap.PlayerDelay);
-        if (!gap.IsMiss(margin) || gap.LookAwayForgiven(margin)) {
+        if (!gap.IsMiss(margin) || gap.Forgiven(margin)) {
             ImGui.TextDisabled(text);
         }
         else {
@@ -476,6 +483,7 @@ internal static class GapView
             !gap.IsMiss(margin) ? $"The GCD isn't late: its total is within the {Widgets.Milliseconds(margin)} margin."
             : gap.LookAwayForgiven(margin) ? "Not counted in the time lost: an enemy's look-away went off, and the delay " +
                 $"is within a GCD plus your {Widgets.Milliseconds(margin)} margin."
+            : gap.CleanseForgiven(margin) ? "Not counted in the time lost: you held the GCD for a cleanse."
             : gap.PlayerDelay > margin + 1e-9 ? $"Over the {Widgets.Milliseconds(margin)} margin even without the lag."
             : gap.LateOnlyFromLag(margin, stepMargin) ? $"Within the {Widgets.Milliseconds(margin)} margin: the GCD is late only because of lag."
             : $"Within the {Widgets.Milliseconds(margin)} margin, but you could have acted sooner: not put down to lag (hover the " +
@@ -487,7 +495,7 @@ internal static class GapView
             lines.Add($"Of it: {Widgets.Seconds(overWeaving)} over weaving, {Widgets.Seconds(slow)} slow.");
         }
 
-        if (gap.IsMiss(margin) && !gap.LookAwayForgiven(margin)) {
+        if (gap.IsMiss(margin) && !gap.Forgiven(margin)) {
             switch (Severities.OfPlayerDelay(gap.PlayerDelay, margin)) {
                 case Severity.Warning:
                     lines.Add($"Yellow: from 5 to 10 times the {Widgets.Milliseconds(margin)} margin.");
@@ -515,9 +523,13 @@ internal static class GapView
                 (gap.RangeFlags.Count > 0 ? "out-of-range flag." : "GCD timer restart (debug window option)."));
         }
         else {
-            // A look-away first (green: no time lost), then lag alone to blame (blue).
+            // What the fight explains first (green: no time lost), then lag alone to blame (blue).
             if (gap.LookAways.Count > 0) {
                 lines.Add(LookAwayText(gap, data, margin));
+            }
+
+            if (gap.Cleanse is not null) {
+                lines.Add(CleanseText(gap, data, margin));
             }
 
             if (gap.LateOnlyFromLag(margin, stepMargin)) {
@@ -525,8 +537,8 @@ internal static class GapView
             }
         }
 
-        // Where the player could have acted sooner: not when lag alone, or a look-away, is to blame.
-        if (gap.IsMiss(margin) && !gap.LateOnlyFromLag(margin, stepMargin) && !gap.LookAwayForgiven(margin) && steps.Count > 0) {
+        // Where the player could have acted sooner: not when lag alone, or the fight, is to blame.
+        if (gap.IsMiss(margin) && !gap.LateOnlyFromLag(margin, stepMargin) && !gap.Forgiven(margin) && steps.Count > 0) {
             lines.Add(gap.PlayerDelay <= margin + 1e-9
                 ? $"Not put down to lag: without its {Widgets.Seconds(gap.Lag)} of lag it would be " +
                     $"{Widgets.Seconds(gap.PlayerDelay)} late, within the {Widgets.Milliseconds(margin)} margin, but you could " +
@@ -578,6 +590,26 @@ internal static class GapView
             : gap.LookAwayForgiven(margin) ? $"\nThe delay is within {allowed}: it's green, and not counted in the time lost."
             : $"\nThe delay is over {allowed}, so it counts.";
         return $"An enemy's look-away went off:\n{names}{verdict}";
+    }
+
+    /// <summary>
+    /// The debuffs the GCD was held for, and whether that forgives its delay (green, and no time lost: no other GCD would
+    /// have fit before them).
+    /// </summary>
+    public static string CleanseText(GapRecord gap, GameData data, double margin)
+    {
+        if (gap.Cleanse is not { } cleanse) {
+            return "";
+        }
+
+        var after = gap.Time + gap.Between - cleanse.Time;
+        var recast = Widgets.Seconds(gap.GcdRecast ?? GcdTracker.DefaultRecast);
+        var verdict = !gap.IsMiss(margin) ? ""
+            : gap.CleanseForgiven(margin) ? $"\nAnother GCD ({recast}) wouldn't have fit before it: it's green, and not counted in the time lost."
+            : $"\nAnother GCD ({recast}) would have fit before it, so it counts.";
+        return $"You held the GCD for a cleanse: {data.Status(cleanse.StatusId).Name} landed " +
+            $"{Widgets.Seconds(gap.HeldForCleanse)} after the GCD was ready, and your cleanse came " +
+            $"{(after >= 0.005 ? $"{Widgets.Seconds(after)} later" : "right then")}.{verdict}";
     }
 
     /// <summary>Why a GCD counts as late only because of lag.</summary>

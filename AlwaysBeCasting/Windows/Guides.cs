@@ -15,6 +15,7 @@ internal static class Guides
         new("Margins (Late GCDs tab)", Margins, Open: true),
         new("Overlay tab", Overlay),
         new("Duties tab", Duties),
+        new("Fight Aware tab", FightAware),
         new("Reports tab", Reports),
     ]);
 
@@ -104,6 +105,21 @@ internal static class Guides
         TextPage.Paragraph("PvP is never tracked.");
     }
 
+    private static void FightAware()
+    {
+        TextPage.Paragraph(
+            "Follows the phases and mechanics of the fights it supports, so the time you couldn't attack or act isn't " +
+            "counted as lost. The Report also shows the phase of each GCD (P1, P2...).");
+        TextPage.Paragraph(
+            "Every supported fight is on at first; hover its (?) to see what's taken into account. Greyed-out fights " +
+            "aren't supported yet. A change applies from the next pull.");
+        TextPage.Paragraph("In every fight, supported or not:");
+        TextPage.Bullet("An enemy you can't hurt doesn't count as something to attack.");
+        TextPage.Bullet(
+            "A GCD held for debuffs to cleanse isn't counted as lost, if no other GCD would have fit before them and you " +
+            "cleanse within a second.");
+    }
+
     private static void Delay()
     {
         TextPage.Paragraph(
@@ -111,8 +127,8 @@ internal static class Guides
             "the time from then until you use it. When the delay is more than your margin (Settings, Late GCDs tab), " +
             "the GCD is late.");
         TextPage.Paragraph(
-            "Time you couldn't act isn't counted: no enemy to attack, stunned, dead, or a cutscene. When you can act " +
-            "again, you have a second to target and start your next GCD.");
+            "Time you couldn't act isn't counted: no enemy you can hurt, stunned, dead, a cutscene, or a mechanic like " +
+            "Pyretic. When you can act again, you have a second to target and start your next GCD.");
     }
 
     private static void List()
@@ -138,7 +154,7 @@ internal static class Guides
         TextPage.Bullet(Name("Player time lost"), ": the same without the lag: your part.");
         TextPage.Bullet(Name("Total lag time"), ": the part that was lag.");
         TextPage.Bullet("How many ", Name("late GCDs"), " there were.");
-        TextPage.Paragraph("Green delays (an enemy's look-away) aren't counted.");
+        TextPage.Paragraph("Green delays (an enemy's look-away, or a GCD held for a cleanse) aren't counted.");
     }
 
     private static void Summary()
@@ -166,17 +182,17 @@ internal static class Guides
     private static void Table()
     {
         TextPage.Paragraph("A row for each late GCD. Click a column's name to sort by it.");
-        TextPage.Bullet(Name("Time"), ": when it was in the fight.");
+        TextPage.Bullet(Name("Time"), ": when it was in the fight, with its phase in the fights of the Fight Aware tab.");
         TextPage.Bullet(Name("Total GCD Delay"),
-            ": how late the GCD was. Blue when it was late only because of lag. Green when an enemy's look-away went " +
-            "off and the delay was no more than one GCD plus your margin: it isn't counted in the time lost.");
+            ": how late the GCD was. Blue when it was late only because of lag. Green when it isn't counted in the time " +
+            "lost: an enemy's look-away went off, or you held it for a cleanse.");
         TextPage.Bullet(Name("Player GCD Delay"),
             ": the delay without the lag. Yellow from 5 times your margin, red from 10 times.");
         TextPage.Bullet(Name("Lag"),
             ": how long your actions waited on the server, on average. Yellow from 50 ms, red over 150 ms.");
         TextPage.Bullet(Name("Info"),
-            ": icons for what happened, like a look-away, out of range, a cancelled cast or over weaving. Hover one to " +
-            "see what it means.");
+            ": icons for what happened, like a look-away, a cleanse, out of range, a cancelled cast or over weaving. Hover " +
+            "one to see what it means.");
         TextPage.Bullet(Name("Total"), ": the time between the two GCDs.");
         TextPage.Bullet(Name("Actions"),
             ": the GCDs (large) and the oGCDs between them (small). Hover one for its timing.");
@@ -196,8 +212,9 @@ internal static class Guides
             "It was late only because of lag: without the lag, it would have been within your margin, and you used " +
             "every action in time.");
         TextPage.Question("Why is a delay green?",
-            "An enemy's look-away went off between those two GCDs, and the delay was no more than one GCD plus your " +
-            "margin, so it isn't counted in the time lost. Some look-aways may not be caught.");
+            "It isn't counted in the time lost, for one of two reasons. An enemy's look-away went off between those two " +
+            "GCDs, and the delay was no more than one GCD plus your margin (some look-aways may not be caught). Or you held " +
+            "the GCD for debuffs to cleanse: no other GCD would have fit before them, and you cleansed within a second.");
         TextPage.Question("I had lag. Why isn't my delay blue?",
             "Somewhere before that GCD, you waited longer than your margin when you could have acted. Hover the delay " +
             "to see where.");

@@ -88,6 +88,12 @@ public sealed class GcdTracker
     /// <summary>The fight's look-aways, in the order they came; times from the fight's start.</summary>
     private readonly List<LookAwayFlag> lookAways = [];
 
+    /// <summary>The debuffs a cleanse takes off that landed on the party, in time order; times from the fight's start.</summary>
+    private readonly List<CleanseFlag> debuffs = [];
+
+    /// <summary>When each phase of a known fight started, in time order; times from the fight's start.</summary>
+    private readonly List<(double Start, int Number)> phases = [];
+
     private Chain? open;
     private Chain? pending;
     private double lastRecast = DefaultRecast;
@@ -440,6 +446,53 @@ public sealed class GcdTracker
         }
     }
 
+    /// <summary>
+    /// A debuff a cleanse takes off landed on someone in the party. The GCD held for it may be the open gap's, or one just
+    /// closed: the cleanse can start before them, its cast ending as they land, and the party's debuffs are looked at a few
+    /// times a second (<see cref="Cleansing.SeenLate"/>).
+    /// </summary>
+    public void DebuffLanded(double time, uint statusId)
+    {
+        debuffs.Add(new CleanseFlag { Time = Math.Round(time - origin, 3), StatusId = statusId });
+        foreach (var gap in gaps.Where(g => g.Cleanse is null)) {
+            FlagCleanse(gap);
+        }
+    }
+
+    /// <summary>
+    /// Flags a gap whose next GCD was a cleanse, when the debuffs it was held for landed after the GCD was ready
+    /// (<see cref="GapRecord.CleanseForgiven"/> says whether that forgives it). The debuffs are the ones that landed
+    /// shortly before the cleanse, or during its cast: an older one was no reason to wait.
+    /// </summary>
+    private void FlagCleanse(GapRecord gap)
+    {
+        if (gap.BeforeDowntime || gap.Actions.Count == 0 || gap.Actions[^1] is not { } cleanse || !Cleansing.IsCleanse(cleanse)) {
+            return;
+        }
+
+        var used = gap.Time + gap.Between;
+        var first = debuffs.Find(d => d.Time >= used - Cleansing.ReactionSeconds - Cleansing.SeenLate - 1e-9
+            && d.Time <= used + cleanse.CastTime + Cleansing.SeenLate + 1e-9);
+        if (first is not null && first.Time > gap.Time + gap.Expected) {
+            gap.Cleanse = new CleanseFlag { Time = first.Time, StatusId = first.StatusId };
+            Version++;
+        }
+    }
+
+    /// <summary>A phase of the fight started (<see cref="FightState"/>): the gaps from then on are in it.</summary>
+    public void PhaseStarted(double time, int number)
+    {
+        var at = Math.Round(time - origin, 3);
+        phases.Add((at, number));
+        foreach (var gap in gaps.Where(g => g.Time >= at - 1e-9)) {
+            gap.Phase = number;
+        }
+
+        Version++;
+    }
+
+    private int PhaseAt(double time) => phases.FindLast(p => p.Start <= time + 1e-9).Number;
+
     /// <summary>The look-aways from <paramref name="start"/> up to <paramref name="end"/> (fight times), in time order.</summary>
     private List<LookAwayFlag> LookAwaysIn(double start, double end) =>
         lookAways.Where(l => l.Time >= start - 1e-9 && l.Time < end).OrderBy(l => l.Time).ToList();
@@ -723,7 +776,7 @@ public sealed class GcdTracker
             actions.Add(trailing);
         }
 
-        return new GapRecord
+        var gap = new GapRecord
         {
             Time = chain.LeadingTime - origin,
             Between = between,
@@ -741,7 +794,10 @@ public sealed class GcdTracker
             RecastRestart = chain.RecastRestart is { } restart ? Math.Round(restart, 3) : null,
             ReturnGrace = chain.AfterDowntime ? ReturnGrace : 0,
             LookAways = LookAwaysIn(chain.LeadingTime - origin, end - origin),
+            Phase = PhaseAt(chain.LeadingTime - origin),
         };
+        FlagCleanse(gap);
+        return gap;
     }
 
     private void CountRecast(double recast, int change)

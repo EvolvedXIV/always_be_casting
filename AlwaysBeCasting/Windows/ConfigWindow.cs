@@ -1,6 +1,9 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using AlwaysBeCasting.Analysis;
 using AlwaysBeCasting.Configuration;
+using AlwaysBeCasting.Game;
 using AlwaysBeCasting.Reports;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
@@ -9,13 +12,16 @@ using Dalamud.Interface.Windowing;
 namespace AlwaysBeCasting.Windows;
 
 /// <summary>
-/// The settings: the overlay, what counts as a late GCD per role, what happens after a fight, and which kinds of duty
-/// are tracked.
+/// The settings: the overlay, which kinds of duty are tracked, the fights whose mechanics are taken into account, what
+/// counts as a late GCD per role, and what happens after a fight.
 /// </summary>
 internal sealed class ConfigWindow : Window
 {
     private readonly Plugin plugin;
     private readonly PluginConfiguration config;
+
+    /// <summary>The fights' names, in the game's language (TerritoryType rows).</summary>
+    private readonly Dictionary<uint, string> fightNames = [];
     private bool unsaved;
 
     public ConfigWindow(Plugin plugin)
@@ -58,6 +64,12 @@ internal sealed class ConfigWindow : Window
                 using (var tab = ImRaii.TabItem("Duties")) {
                     if (tab) {
                         changed |= DrawDutiesTab();
+                    }
+                }
+
+                using (var tab = ImRaii.TabItem("Fight Aware")) {
+                    if (tab) {
+                        changed |= DrawFightAwareTab();
                     }
                 }
 
@@ -246,5 +258,57 @@ internal sealed class ConfigWindow : Window
         ImGui.TextDisabled("Where a type is off, there's no overlay and no report. PvP is never tracked.");
         ImGui.PopTextWrapPos();
         return changed;
+    }
+
+    /// <summary>
+    /// A switch for everything, then one for each fight (the user's design, 0.1.6.0): on at first, and greyed out where
+    /// the plugin doesn't know the fight yet.
+    /// </summary>
+    private bool DrawFightAwareTab()
+    {
+        var f = config.FightAware;
+        var changed = ImGui.Checkbox("Fight Aware", ref f.Enabled);
+        Widgets.HelpMarker(
+            "Follows the phases and mechanics of the fights below, so the time you couldn't attack or act isn't counted " +
+            "as lost.");
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextDisabled("Greyed-out fights aren't supported yet. A change applies from the next pull.");
+        ImGui.PopTextWrapPos();
+
+        foreach (var group in Fights.All.GroupBy(x => x.Group)) {
+            Widgets.SectionHeader(group.Key switch
+            {
+                FightGroup.Ultimate => "Ultimate Raids",
+                FightGroup.Heavyweight => "Savage Raids: AAC Heavyweight",
+                FightGroup.Cruiserweight => "Savage Raids: AAC Cruiserweight",
+                _ => "Savage Raids: AAC Light-heavyweight",
+            });
+            foreach (var fight in group) {
+                using (ImRaii.Disabled(!f.Enabled || !fight.Supported)) {
+                    var on = fight.Supported && !f.Off.Contains(fight.TerritoryId);
+                    if (ImGui.Checkbox($"{FightName(fight)}##{fight.TerritoryId}", ref on)) {
+                        f.Set(fight.TerritoryId, on);
+                        changed = true;
+                    }
+                }
+
+                if (fight.Supported) {
+                    Widgets.HelpMarker(fight.About);
+                }
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>The fight's name as the Duty Finder has it.</summary>
+    private string FightName(Fight fight)
+    {
+        if (!fightNames.TryGetValue(fight.TerritoryId, out var name)) {
+            name = GameData.DutyName(fight.TerritoryId);
+            fightNames[fight.TerritoryId] = name = name.Length > 0 ? name : fight.Name;
+        }
+
+        return name;
     }
 }
