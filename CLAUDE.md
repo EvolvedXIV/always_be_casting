@@ -34,6 +34,8 @@ the game does.
 - Every text players see (windows, tooltips, chat) goes to the user for review before it goes to testing. Keep it
   short and plain, about what the player sees and does, not how the plugin works.
 - When the user asks whether something is possible, answer and ask what they want; don't build it yet.
+- Show a filter, a column or a help text only where it can apply: the cleanses' are in a healer's reports only (on a DPS
+  or a tank, the user: "unnecessary clutter").
 - Never copy code from another plugin or tool (the user's rule: "I don't want any code directly copied"). cactbot,
   BossMod, XIVAnalysis, DeathRecap and the like are sources of facts only: a fight's timings, the ids of actions,
   statuses and enemies, what a number in a message means. Write the code from scratch, and check a fact against the
@@ -296,8 +298,10 @@ the game does.
   (`GapFilter`, tested): total GCD delay equal or above (the margin, for that look only: the only filter that changes
   what counts as late and the time lost), player GCD delay and lag equal or above (−/+ in 50 ms steps; the three reset
   when the window closes), the delay types, and the Info flags (`GapFlags`, with their icons, `GapView.FlagKinds`;
-  over weaving is a category) that hide rows, then None (the user's request, 0.1.4.2: `GapFilter.ShowUnflagged`,
-  unticked hides the rows with nothing in the Info column, `GapFilter.HasInfo`, tested against `GapRecord.InfoFlags`).
+  over weaving is a category; cleanses only where `FightReport.ShowsCleanses`, tested: a healer's report, or one with a
+  GCD held for one, as a blue mage's can have) that hide rows, then None (the user's request, 0.1.4.2:
+  `GapFilter.ShowUnflagged`, unticked hides the rows with nothing in the Info column, `GapFilter.HasInfo`, tested
+  against `GapRecord.InfoFlags`).
   The duty overview has the same header lines and Summary.
 - **The report's timeline** (the user's design: icons over brackets, the bar, times under it, hover for durations): each
   row is a `Selectable` across the columns (`SpanAllColumns | AllowItemOverlap`, drawn under the cells; the arrow and

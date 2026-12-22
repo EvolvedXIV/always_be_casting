@@ -126,6 +126,19 @@ public sealed class CleanseTests
     }
 
     [Fact]
+    public void OnlyAHealersReportHasAnyUseForCleanses()
+    {
+        // The user: on a DPS or a tank the filter would be "unnecessary clutter".
+        Assert.True(new FightReport { Role = Role.Healer }.ShowsCleanses);
+        Role[] others = [Role.Unknown, Role.Tank, Role.Melee, Role.PhysicalRanged, Role.MagicalRanged];
+        var plain = new GapRecord();
+        Assert.All(others, r => Assert.False(new FightReport { Role = r, Gaps = [plain] }.ShowsCleanses));
+
+        // Except where there is one: the blue mage has a cleanse too.
+        Assert.True(new FightReport { Role = Role.MagicalRanged, Gaps = [plain, Held(landed: 4.1, next: 4.65)] }.ShowsCleanses);
+    }
+
+    [Fact]
     public void HealersAndTheBlueMageCanCleanse()
     {
         uint[] cleansers = [24, 28, 33, 40, 36]; // white mage, scholar, astrologian, sage, blue mage

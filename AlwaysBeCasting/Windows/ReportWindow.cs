@@ -584,7 +584,7 @@ internal sealed class ReportWindow : Window
             DrawSummary(totals, report.Downtime);
         }
 
-        var active = ActiveFilters(marginMs, settingsMarginMs);
+        var active = ActiveFilters(report, marginMs, settingsMarginMs);
         if (ImGui.CollapsingHeader((active == 0 ? "Filters" : $"Filters ({active} active)") + "###filters", ImGuiTreeNodeFlags.None)) {
             DrawFilters(report, marginMs, settingsMarginMs, active);
         }
@@ -767,11 +767,22 @@ internal sealed class ReportWindow : Window
         Math.Max(least * Widgets.Scale, ImGui.CalcTextSize(header).X + ImGui.GetFontSize() + 4 * Widgets.Scale);
 
     /// <summary>How many filters differ from the defaults (the configured margin, no minimums, everything shown).</summary>
-    private int ActiveFilters(int marginMs, int settingsMarginMs) =>
+    private int ActiveFilters(FightReport report, int marginMs, int settingsMarginMs) =>
         (marginMs != settingsMarginMs ? 1 : 0) + (playerFilterMs > 0 ? 1 : 0) + (lagFilterMs > 0 ? 1 : 0)
         + Categories.All.Count(c => !filter.Contains(c))
-        + GapView.FlagKinds.Count(k => (hiddenFlags & k.Flag) != 0 && (k.Flag != GapFlags.TimerRestart || plugin.ShowTimerRestarts))
+        + FlagsToFilter(report).Count(k => (hiddenFlags & k.Flag) != 0)
         + (hideUnflagged ? 1 : 0);
+
+    /// <summary>
+    /// The Info flags with a filter in this report: GCD timer restarts only with the debug window's option, and cleanses
+    /// only where there can be any (<see cref="FightReport.ShowsCleanses"/>).
+    /// </summary>
+    private IEnumerable<FlagKind> FlagsToFilter(FightReport report) => GapView.FlagKinds.Where(k => k.Flag switch
+    {
+        GapFlags.TimerRestart => plugin.ShowTimerRestarts,
+        GapFlags.Cleanse => report.ShowsCleanses,
+        _ => true,
+    });
 
     /// <summary>
     /// The filters, the user's layout: the three minimums (total GCD delay, which is the margin; the player's part; the
@@ -825,11 +836,7 @@ internal sealed class ReportWindow : Window
         }
 
         Widgets.Tooltip($"{kind.Description}\nUntick to hide the rows with this flag.");
-        foreach (var flag in GapView.FlagKinds) {
-            if (flag.Flag == GapFlags.TimerRestart && !restarts) {
-                continue;
-            }
-
+        foreach (var flag in FlagsToFilter(report)) {
             var on = (hiddenFlags & flag.Flag) == 0;
             if (flags.IconCheckbox(flag.Name, flag.Icon, flag.Color, ref on)) {
                 hiddenFlags = on ? hiddenFlags & ~flag.Flag : hiddenFlags | flag.Flag;
@@ -927,8 +934,8 @@ internal sealed class ReportWindow : Window
                 $"less time you couldn't act. A GCD is late when this is over the {Widgets.Milliseconds(margin)} margin; " +
                 $"blue when it's late only because of lag: within the margin without it, and you acted in time (within " +
                 $"{Widgets.Milliseconds(stepMargin)} of when you could, or early enough for your weaves to fit before the GCD " +
-                "was ready); green when it isn't counted in the time lost: an enemy's look-away went off, or you held the GCD " +
-                "for a cleanse. Hover a value for why.",
+                "was ready); green when it isn't counted in the time lost: an enemy's look-away went off" +
+                $"{(report.ShowsCleanses ? ", or you held the GCD for a cleanse" : "")}. Hover a value for why.",
             $"Your part: the total GCD delay less the lag. White under 5 times the {Widgets.Milliseconds(margin)} margin " +
                 $"({Widgets.Milliseconds(5 * margin)}), yellow from 5 to 10 times ({Widgets.Milliseconds(10 * margin)}), red over; " +
                 "grey when it isn't counted in the time lost.",

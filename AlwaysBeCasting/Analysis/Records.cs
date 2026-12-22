@@ -1255,6 +1255,14 @@ public sealed class FightReport
     public List<ReachedPhase>? Phases { get; set; }
 
     /// <summary>
+    /// Whether the report has any use for the cleanses (their filter, and the help that mentions them): a healer's, or one
+    /// with a GCD held for one (the blue mage has a cleanse too). On any other job they'd be "unnecessary clutter" (the
+    /// user).
+    /// </summary>
+    [JsonIgnore]
+    public bool ShowsCleanses => Role == Role.Healer || Gaps.Exists(g => g.Cleanse is not null);
+
+    /// <summary>
     /// What the plugin saw during the fight, one line per event at its time in the fight (testing builds only; the
     /// report's Debug log button shows it). Not in the report's file: the store writes it to a file of its own, read
     /// only when wanted (<see cref="HasDebugLog"/>).
