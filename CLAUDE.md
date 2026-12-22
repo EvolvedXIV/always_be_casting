@@ -150,10 +150,10 @@ the game does.
   action, an effect on the player that forces them, `EffectTypes.Forcing`, is a `ForcedEvent`; any player's attack on
   an enemy says whether it hurt it, `EffectTypes.Hurt`, a `HitEvent`; an enemy's action the fight in progress waits
   for, `Fight.WatchedActions`, is an `EnemyActionEvent`; the targets are `targetEntityIds[i].ObjectId` for `i <
-  header->NumTargets`, their effects `effects[i].Effects`). `EffectTypes` (tested) has the effects' numbers since
-  patch 7.1, which made most of them one smaller: 31 knockback, 32 to 36 draw-ins, 76 interrupt (0.1.3.0 to 0.1.5.0
-  had the older 32, 33 and 75; the user's logs have no such effect to check either by). Optional hooks (the plugin
-  works without them; each is created in its own try/catch):
+  header->NumTargets`, their effects `effects[i].Effects`). `EffectTypes` (tested) has the effects' numbers: 31
+  knockback and 32 to 36 draw-ins since patch 7.1, which made 29 to 51 one smaller, and 76 interrupt since 2023
+  (0.1.3.0 to 0.1.5.0 had the older 32, 33 and 75; the user's logs have no such effect to check either by). Optional
+  hooks (the plugin works without them; each is created in its own try/catch):
   - `ActionManager.UseAction`: the press. The `UseActionLocation` inside a call is a direct press; mode `Queue` is the
     game using the queued action, whose press is the one that put it in the queue (`QueuedActionType`/`Id` after the
     call; pressed again while it waits, the first press counts), whatever id it is used by: the queue may have the
