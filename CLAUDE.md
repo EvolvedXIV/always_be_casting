@@ -384,6 +384,41 @@ arg 3 the action, arg 6 the sequence) and a cancelled cast's (0x0F: 538 or 541, 
 withdrawn; "Target is not in range." (566) and 598 during a refused press, flagged (10), and without one, not (2);
 Lightspeed and Swiftcast still listed as the action they speed up is used.
 
+Seen in the user's debug logs (0.1.6.0, 16 pulls of The Epic of Alexander on Astrologian, 2026-12-22): Fight Aware.
+- Every phase at its cue (P2 15 times, P3 9, P4 6); the True Heart (`BaseId` 11346), there for 26 s, not counted; Cruise
+  Chaser immune from 2.6 s after Limit Cut's cast starts until the group breaks its shield (4 to 7 s), and Alexander Prime
+  during Divine Judgment until Brute Justice, the second of the other two, is dead (the same scan in all 6 pulls, so by its
+  status, not by hits); Throttle seen landing on all 6 at once; Ordained Stillness's stop (6 times, 1.3 to 1.4 s). The
+  5 s forced march after The Final Word is "can't act", a healer's limit break is downtime.
+- Ordained Stillness went off 0.30 to 0.41 s after the cast time the client gives (as BossMod says of all enemies'
+  casts); the look-aways wait 1 s for theirs (`EffectWait`), so they have room for it.
+- The first Esuna went off 0.3 to 0.9 s after the debuffs were seen; all 8 GCDs held for it were forgiven.
+- Presses: 3,363 of 3,376 uses had theirs found, queued ones of replaced buttons too. The other 13 are Earthly Stars
+  placed while something else still locked the player: the game uses them as the lock ends (within 11 ms), after
+  `ActionHooks.Frame` has dropped the press.
+- `LockedUntil`, measured from frames: 0.66 s after an instant in every pull, these and 0.1.5.0's 14, with answers in
+  0.12 s, so another plugin shortens the lock (0.72 s without one). The lock read after the answer says 0.600 or 0.535 s
+  by which plugin hooked last: don't conclude anything from that one.
+- Fed back through `Analysis/`, the pulls give what was saved (992 s against 990 s); without Fight Aware 1,147 s, most of
+  the difference (129 s) in Inception Formation. 0.1.7.0's `FightState` finds the same phases and stops in all of them.
+
+What the report still gets wrong in those logs (told to the user, who decides what is measured):
+- a cast lost because its target died with another enemy still up counts as the player's (2 late GCDs, 1.0 to 1.4 s
+  each). The game cancels it only when its answer would have come (0.99 to 1.07 s into Malefic's 1.44 s, 13 casts,
+  whenever the target died), with the message of a cast the player cancels (538). The moment alone doesn't tell: moving
+  just before the last 0.5 s of a cast is cancelled as late, so a fix needs the cast's target (the hooks have it);
+- the first Esuna counts when the GCD came ready just after the debuffs landed (4 pulls, 0.3 to 0.6 s): held before them,
+  the same reaction is forgiven;
+- the other way round, a GCD that never went off counts as used: as Lightspeed runs out the game shows an instant (cast
+  0) while the server casts it (its cast start message comes: 3 times in each evening's logs), and moving then cancels it
+  (once in each). `ServerCancelledCast` only looks for records with a cast time. Every other GCD of the 3,361 in both
+  evenings has its answer, cancel or refusal.
+What those logs can't tell: whether a GCD that didn't come was pressed and refused (only range refusals are logged), and
+the player's MP. One pull has 27 s with nothing used while Alexander Prime could be hurt (9:30 of the one 15:20 long).
+
+To tell a loss the fight forces from one that is the player's, compare the same moment over many pulls: where one pull gets
+through it with little lost, the fight didn't force it.
+
 Seen in game (0.1.3.6, "ok, looks good", the user): the Lag and Player GCD Delay colours, and sorting by Info and Buffs.
 Seen in game (0.1.3.5): the report's new header, its lines wrapping in a narrow window, its Summary and Filters boxes,
 the flag toggles ("looking good and seems to be working fine", the user), and sorting by Time, the delays, Lag and
@@ -393,16 +428,15 @@ Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is
 and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);
 gaps cut by downtime and casts the downtime cancels.
 
-Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): all of 0.1.6.0's Fight
-Aware (the phases' cues, the True Heart's base id and that it doesn't count, enemies immune by a status or by their
-hits, when debuffs are seen to land, Ordained Stillness and Pyretic), all of 0.1.7.0's (the six other ultimates, the
-debuffs that punish acting as they end, enemies only others can hurt, the shrieks, whether the Fragment of Fate is hostile
-at all), the effects' numbers since patch 7.1 (a
-knockback, draw-in or interrupt cancelling a cast), and the queued presses of actions the game replaces; from 0.1.3.0,
+Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): from 0.1.6.0's Fight Aware,
+Pyretic, whether enemies were found immune by their hits, and its tab and flags in the report; all of 0.1.7.0's (the six
+other ultimates, the debuffs that punish acting as they end, enemies only others can hurt, the shrieks, whether the
+Fragment of Fate is hostile at all), the effects' numbers since patch 7.1 cancelling a cast (a knockback, 31, was logged 12
+times in those pulls; no cast was cancelled by one); from 0.1.3.0,
 fights against a training dummy (the enmity list read, the dummy's `NameId`, the end after 10 s without an action),
 whether the duty flags hold across a duty's areas, a stun cancelling a cast, and the Stun icon in the corner; from
 before: `IDutyState.DutyCompleted`, the chat link, and the report's timeline (0.1.2.0: the row drawn across the table,
-its tooltips, the clickable rows), and from 0.1.2.0: the lock measured from frames (`LockedUntil`), the Buffs column,
+its tooltips, the clickable rows), and from 0.1.2.0: the Buffs column,
 and the refused and cancelled actions in the report; from 0.1.3.7: an open timeline closing when the filters hide its
 row, and late only because of lag needing the player in time at every step (blue and the Wifi flag gone from rows like
 the user's Death Rattle one, the tooltips saying where they could have acted sooner); from 0.1.3.8: the welcome window
