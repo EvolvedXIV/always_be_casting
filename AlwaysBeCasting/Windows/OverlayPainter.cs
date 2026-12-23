@@ -39,8 +39,8 @@ internal sealed class OverlayPainter : IDisposable
     private const float ActionSize = 42;
 
     /// <summary>
-    /// The Simplified overlay is drawn this much bigger than its measures here, which are the mock-up's the user picked, with
-    /// actions of 28: "match the skill size on the Simplified and scale the rest around it to their respective proportions".
+    /// The Simplified overlay is drawn this much bigger than its measures here, which are 0.1.10.0's, with actions of 28:
+    /// "match the skill size on the Simplified and scale the rest around it to their respective proportions".
     /// </summary>
     private const float SimplifiedZoom = ActionSize / 28;
 
@@ -62,8 +62,11 @@ internal sealed class OverlayPainter : IDisposable
     private static readonly Vector2[] Around = Directions(8);
     private static readonly Vector2[] AllAround = Directions(16);
 
-    /// <summary>About how high the digits of the Simplified overlay's number are, in its own measures.</summary>
-    private const float HitDigit = 22;
+    /// <summary>
+    /// About how high the digits of the Simplified overlay's number are, in its own measures: as high as 0.1.10.0 drew them
+    /// (the user's pick over twice as high, which their first preview had).
+    /// </summary>
+    private const float HitDigit = 10.5f;
 
     /// <summary>The same of its total; the band starts under it, this far down.</summary>
     private const float HeadingDigit = 8;
@@ -75,17 +78,16 @@ internal sealed class OverlayPainter : IDisposable
     private readonly SharpFont[] plainTexts = [SharpFont.Dalamuds(), SharpFont.Dalamuds(), SharpFont.Dalamuds()];
 
     /// <summary>
-    /// The damage numbers' font may have digits only: what it lacks comes from the font it belongs to. A small "s" is the
-    /// user's wish.
+    /// The damage numbers' font, in its smaller sizes (JupiterNumeric is the same at 45 and 90 pt). A small "s" is the user's
+    /// wish.
     /// </summary>
-    private readonly TimeFonts hit = new(
-        [SharpFont.Game(GameFontFamily.JupiterNumeric), SharpFont.Game(GameFontFamily.Jupiter)], [SharpFont.Game(GameFontFamily.Jupiter)], 0.57f);
+    private readonly TimeFonts hit = new(SharpFont.Game(GameFontFamily.Jupiter), SharpFont.Game(GameFontFamily.Jupiter), 0.57f);
 
     /// <summary>
     /// The party list's "SOLO" and "LIGHT PARTY". Its "s" is a capital, as high as the digits: at their size "0.12s" reads as
     /// 0.125.
     /// </summary>
-    private readonly TimeFonts heading = new([SharpFont.Game(GameFontFamily.MiedingerMid)], [SharpFont.Game(GameFontFamily.MiedingerMid)], 0.72f);
+    private readonly TimeFonts heading = new(SharpFont.Game(GameFontFamily.MiedingerMid), SharpFont.Game(GameFontFamily.MiedingerMid), 0.72f);
 
     private readonly SharpFont icons = SharpFont.Icons();
 
@@ -118,7 +120,7 @@ internal sealed class OverlayPainter : IDisposable
 
     public void Dispose()
     {
-        foreach (var font in (SharpFont[])[.. gameTexts, .. plainTexts, .. hit.Digits, .. hit.Unit, .. heading.Digits, .. heading.Unit, icons]) {
+        foreach (var font in (SharpFont[])[.. gameTexts, .. plainTexts, hit.Digits, hit.Unit, heading.Digits, heading.Unit, icons]) {
             font.Dispose();
         }
     }
@@ -497,22 +499,22 @@ internal sealed class OverlayPainter : IDisposable
     }
 
     /// <summary>The fonts of a time drawn big. Each is made at the size it is drawn at, so its smaller "s" has its own.</summary>
-    /// <param name="Digits">For all but the "s": a character is drawn with the first of these that has it.</param>
-    /// <param name="Unit">The same for the "s".</param>
+    /// <param name="Digits">For all but the "s".</param>
+    /// <param name="Unit">For the "s".</param>
     /// <param name="UnitSize">About how big the "s" is against the digits.</param>
-    private sealed record TimeFonts(SharpFont[] Digits, SharpFont[] Unit, float UnitSize);
+    private sealed record TimeFonts(SharpFont Digits, SharpFont Unit, float UnitSize);
 
     /// <summary>
-    /// Words with a time in them, laid out in pieces, one for each change of font (or to Dalamud's, for a character none of the
-    /// fonts has), all on one line: fonts differ in how big they are for their size and in where their line is.
+    /// Words with a time in them, laid out in pieces, one for each change of font (or to Dalamud's, for a character the font
+    /// hasn't), all on one line: fonts differ in how big they are for their size and in where their line is.
     /// </summary>
     /// <param name="Digit">How high its digits are.</param>
     private readonly record struct BigTime(List<Piece> Pieces, float Digit, float Width)
     {
-        /// <param name="digit">About how high its digits should be: as high as the first font draws them sharp.</param>
+        /// <param name="digit">About how high its digits should be: as high as their font draws them sharp.</param>
         public static BigTime Of(TimeFonts fonts, string words, float digit)
         {
-            digit = fonts.Digits[0].DigitHeight(fonts.Digits[0].SizeForDigits(digit));
+            digit = fonts.Digits.DigitHeight(fonts.Digits.SizeForDigits(digit));
             List<Piece> pieces = [];
             var width = 0f;
             for (var start = 0; start < words.Length;) {
@@ -532,15 +534,9 @@ internal sealed class OverlayPainter : IDisposable
 
             (SharpFont? Font, float Height) FontFor(char character)
             {
-                var (tried, height) = character == 's' ? (fonts.Unit, digit * fonts.UnitSize) : (fonts.Digits, digit);
-                foreach (var font in tried) {
-                    using var pushed = new Pushed(font.For(font.SizeForDigits(height)));
-                    if (pushed.IsPushed && Has(character)) {
-                        return (font, height);
-                    }
-                }
-
-                return (null, height);
+                var (font, height) = character == 's' ? (fonts.Unit, digit * fonts.UnitSize) : (fonts.Digits, digit);
+                using var pushed = new Pushed(font.For(font.SizeForDigits(height)));
+                return (pushed.IsPushed && Has(character) ? font : null, height);
             }
         }
     }

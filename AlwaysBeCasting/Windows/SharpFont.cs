@@ -76,7 +76,7 @@ internal sealed class SharpFont : IDisposable
         var sizes = PointsOf(family);
         return new SharpFont((atlas, px) => atlas.NewGameFontHandle(new GameFontStyle(family, px)), () => sizes, family switch
         {
-            GameFontFamily.Jupiter or GameFontFamily.JupiterNumeric => JupiterDigits,
+            GameFontFamily.Jupiter => JupiterDigits,
             GameFontFamily.MiedingerMid => MiedingerDigits,
             _ => FullDigits,
         });

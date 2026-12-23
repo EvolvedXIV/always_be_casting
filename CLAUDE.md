@@ -440,16 +440,17 @@ the game does.
     that fades out at the sides (85% black, as in the user's screenshot; its own Background setting, `BandAlpha`). Plain:
     Dalamud's text on a flat window, the look up to 0.1.9.1.
   - *Fonts*: `SharpFont` has Dalamud make each text's font at the size it is drawn at, again once the size has settled: Axis
-    (or Dalamud's own) for the text, MiedingerMid for the heading, JupiterNumeric for the big time. That one may have digits
-    only: any character it lacks comes from Jupiter, matched by the height of a zero (`OverlayPainter.BigTime`). Text is
-    placed by its zero too, as each font has its digits elsewhere in its line.
+    (or Dalamud's own) for the text, MiedingerMid for the heading, Jupiter for the big time (the damage numbers' font; theirs,
+    JupiterNumeric, has only digits, at 45 and 90 pt). A time's small "s" is a font of its own on the same line
+    (`OverlayPainter.BigTime`). Text is placed by its zero, as each font has its digits elsewhere in its line.
     - The game's fonts are pictures made at a few sizes, and Dalamud stretches one to any other size: "scaling outside of
       1.00x is causing blurry text in general" (the user, on 0.1.10.0). So text is drawn at the closest size its font has
       when that is within 15% (`FontSizes`, tested): it grows in steps while the icons grow with the slider. Further off, a
       bigger one is shrunk, which hardly shows. Each text needs a `SharpFont` of its own: one can only be made at one size.
-    - Their characters' boxes are as high as the line, the digits about half of that. 0.1.10.0 took the box for the digit, so
-      the big time was drawn at half the size of the preview the user had approved, and the total at 60%. Where the digits are
-      in the boxes (`SharpFont.DigitPlace`) was measured in the user's screenshots.
+    - Their characters' boxes are as high as the line, the digits about half of that (`SharpFont.DigitPlace`, measured in the
+      user's screenshots). 0.1.10.0 took the box for the digit, so the big time was drawn at half the size of the preview the
+      user had approved, and the total at half too. Shown the number at both sizes, the user picked the one from the game,
+      grown with the rest (0.1.10.1); the total has the size of the party list's "SOLO" beside its icons.
   - ImGui cuts what a window draws at half its padding on the left and the right, which cut the band off before it had faded
     out (seen in the same screenshots): `Background` draws it with a clip rectangle of its own.
   - With the settings open it is a preview: the drawing's numbers, or for the Simplified one a new sample every 3 s.
@@ -541,7 +542,7 @@ and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Light
 gaps cut by downtime and casts the downtime cancels.
 
 Seen in game (0.1.10.0, the user's screenshots of both previews): the game's fonts load and draw every character the overlay
-uses (the damage numbers' font has the "+", the "." and the "s", or Jupiter lends them), the glow, the band, the icons.
+uses (the digits from JupiterNumeric then; "+", "." and "s" from Jupiter), the glow, the band, the icons.
 
 Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): 0.1.10.1's sizes, its text at
 other sizes than 1.00x, and the band's sides; from 0.1.10.0, the number popping in during a fight, and staying still when a
