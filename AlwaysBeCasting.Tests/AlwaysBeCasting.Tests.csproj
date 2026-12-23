@@ -26,7 +26,9 @@
         <Compile Include="../AlwaysBeCasting/Analysis/EnemyImmunity.cs" Link="Plugin/EnemyImmunity.cs" />
         <Compile Include="../AlwaysBeCasting/Analysis/StatusRules.cs" Link="Plugin/StatusRules.cs" />
         <Compile Include="../AlwaysBeCasting/Analysis/Cleansing.cs" Link="Plugin/Cleansing.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/Channels.cs" Link="Plugin/Channels.cs" />
         <Compile Include="../AlwaysBeCasting/Analysis/Fights.cs" Link="Plugin/Fights.cs" />
+        <Compile Include="../AlwaysBeCasting/Analysis/Fights.*.cs" LinkBase="Plugin" />
         <Compile Include="../AlwaysBeCasting/Analysis/FightState.cs" Link="Plugin/FightState.cs" />
         <Compile Include="../AlwaysBeCasting/Configuration/Settings.cs" Link="Plugin/Settings.cs" />
         <Compile Include="../AlwaysBeCasting/Reports/ReportStore.cs" Link="Plugin/ReportStore.cs" />

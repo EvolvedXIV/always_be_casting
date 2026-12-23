@@ -305,6 +305,10 @@ internal sealed class FightRecorder : IDisposable
             Note(now, $"DOWNTIME {snapshot.Downtime}{StopText(snapshot, now)}");
         }
 
+        if (snapshot.Channelling != previous.Channelling) {
+            Note(now, snapshot.Channelling ? "CHANNEL BUFF ON (the GCD counts as a cast while it lasts)" : "CHANNEL BUFF GONE");
+        }
+
         TraceFrame(snapshot, tracker?.Origin, now);
 
         var castCancelled = CastCancelled(previous, snapshot);
@@ -335,7 +339,8 @@ internal sealed class FightRecorder : IDisposable
             }
 
             WatchEnemyCasts(tracker, snapshot, now);
-            tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead, DowntimeSince(previous, snapshot));
+            tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead,
+                DowntimeSince(previous, snapshot), snapshot.Channelling);
             NoteGaps(tracker, now);
         }
 
@@ -377,7 +382,7 @@ internal sealed class FightRecorder : IDisposable
     /// so it began after the last scan that saw the player able to act. Other downtime is seen on its frame.
     /// </summary>
     private static double? DowntimeSince(GameSnapshot before, GameSnapshot now) =>
-        before.Downtime == Downtime.None && (now.Downtime is Downtime.NoTarget or Downtime.CantAct || now.Punished)
+        before.Downtime == Downtime.None && (now.Downtime is Downtime.NoTarget or Downtime.CantAct || now.Punished || now.MustMove)
             ? Math.Max(now.UptimeScanAt, before.Time - 0.2)
             : null;
 
@@ -435,8 +440,8 @@ internal sealed class FightRecorder : IDisposable
             Level = snapshot.Level,
         };
         tracker = new GcdTracker(snapshot.Time);
-        fightState = Fights.In(snapshot.TerritoryId) is { Supported: true } known && fightAware(known.TerritoryId)
-            ? new FightState(known, snapshot.Time)
+        fightState = Fights.In(snapshot.TerritoryId) is { } known && fightAware(known.TerritoryId)
+            ? new FightState(known, snapshot.Time, Categories.Casts(role))
             : null;
         reader.Fight = fightState;
         reader.Immunity.Clear();
@@ -464,8 +469,8 @@ internal sealed class FightRecorder : IDisposable
         Note(snapshot.Time, $"FIGHT STARTED: {fight.Duty}, {fight.Job} ({role}) level {fight.Level}" +
             (dummyFight ? ", a training dummy outside a duty" : ""));
 
-        if (fightState is not null) {
-            StartPhase(new PhaseStart(snapshot.Time, fightState.Phase, WithPull: true));
+        if (fightState?.Phase is { } first) {
+            StartPhase(new PhaseStart(snapshot.Time, first, WithPull: true));
         }
     }
 
@@ -486,7 +491,7 @@ internal sealed class FightRecorder : IDisposable
                 StartPhase(fightState.Scanned(
                     snapshot.ScanAt,
                     [.. casts.Select(c => new SeenCast(c.EntityId, c.ActionId, c.Start, c.Start + c.Length))],
-                    [.. enemies.Select(e => e.BaseId)]));
+                    [.. enemies.Select(e => new SeenEnemy(e.BaseId, e.NameId))]));
             }
         }
 
@@ -757,9 +762,11 @@ internal sealed class FightRecorder : IDisposable
                 EnemyState.Immune => "immune: doesn't count",
                 EnemyState.Pointless => "no point in attacking it in this fight: doesn't count",
                 EnemyState.NotYours => "only others can hurt it: doesn't count",
+                EnemyState.MustLive => "must not die yet: doesn't count",
                 _ => "counts",
             };
-            Note(snapshot.ScanAt, $"ENEMY {(known == default ? "THERE" : "NOW")} {name} ({enemy.EntityId:X}, base {enemy.BaseId}, name {enemy.NameId}) | {what}");
+            Note(snapshot.ScanAt, string.Create(CultureInfo.InvariantCulture,
+                $"ENEMY {(known == default ? "THERE" : "NOW")} {name} ({enemy.EntityId:X}, base {enemy.BaseId}, name {enemy.NameId}), {enemy.HpShare * 100:0.0}% HP | {what}"));
             loggedEnemies[enemy.EntityId] = enemy;
         }
 
@@ -799,6 +806,7 @@ internal sealed class FightRecorder : IDisposable
         snapshot.Downtime != Downtime.MustStop ? ""
         : snapshot.MustStop ? $" ({fightState?.MustStop(now)?.Name})"
         : snapshot.StopDebuff != 0 ? $" ({data.Status(snapshot.StopDebuff).Name} is about to run out)"
+        : snapshot.MustMove ? " (must keep moving)"
         : " (every action hurts)";
 
     /// <summary>A line each time the lag meter's window ends: what the server info bar shows (testing builds only).</summary>

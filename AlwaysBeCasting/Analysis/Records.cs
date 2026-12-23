@@ -235,6 +235,9 @@ public static class Categories
         _ => Role.Unknown,
     };
 
+    /// <summary>The role casts most of its GCDs, so it can't use them while it moves: healers and magical ranged.</summary>
+    public static bool Casts(Role role) => role is Role.MagicalRanged or Role.Healer;
+
     public static string Name(Role role) => role switch
     {
         Role.Tank => "Tank",
@@ -339,6 +342,21 @@ public sealed class ActionRecord
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastByServerOnly { get; set; }
+
+    /// <summary>
+    /// For a GCD that channels (<see cref="Channels"/>): when that ended, in seconds from the fight's start: its buff was gone,
+    /// or the player used something else. The time until then counts as its cast (<see cref="ChannelTime"/>). Null for any
+    /// other action, and in reports from before 0.1.8.0.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? ChannelledUntil { get; set; }
+
+    /// <summary>
+    /// How long it channelled (seconds), 0 for an action that doesn't. Not in <see cref="CastTime"/>: it is an instant for the
+    /// game, whose animation lock starts at its use.
+    /// </summary>
+    [JsonIgnore]
+    public double ChannelTime => ChannelledUntil is { } until ? Math.Max(0, until - Time) : 0;
 
     /// <summary>
     /// How long the player waited on the server's answer (seconds), once it came: from the use, or from the end of the
@@ -521,8 +539,9 @@ public sealed class GapRecord
     public double Between { get; set; }
 
     /// <summary>
-    /// The least time the leading GCD needed: its recast, or its cast time plus caster tax; and <see cref="RecastLag"/>
-    /// more when the server restarted the GCD timer.
+    /// The least time the leading GCD needed: its recast, its cast time plus caster tax, or the time it channelled
+    /// (<see cref="ActionRecord.ChannelTime"/>), whichever is longest; and <see cref="RecastLag"/> more when the server
+    /// restarted the GCD timer.
     /// </summary>
     public double Expected { get; set; }
 
@@ -686,21 +705,27 @@ public sealed class GapRecord
 
     /// <summary>
     /// The least time the leading GCD and the oGCDs after it take with no lag: the GCD's cast, then each one's
-    /// animation lock (<see cref="ActionRecord.LockOrDefault"/>).
+    /// animation lock (<see cref="ActionRecord.LockOrDefault"/>). A channel's own lock is within it.
     /// </summary>
     [JsonIgnore]
     public double WeaveTime
     {
         get {
             var time = Leading is { } leading ? leading.CastTime + leading.LockOrDefault : 0;
+            var channel = Leading?.ChannelTime ?? 0;
             var (start, end) = Middle;
             for (var i = start; i < end; i++) {
                 if (IsWeave(Actions[i])) {
+                    // Used as a channel ended (which using anything does), or later: it comes on top.
+                    if (Actions[i].Time >= Time + channel - 1e-6) {
+                        time = Math.Max(time, channel);
+                    }
+
                     time += Actions[i].LockOrDefault;
                 }
             }
 
-            return time;
+            return Math.Max(time, channel);
         }
     }
 

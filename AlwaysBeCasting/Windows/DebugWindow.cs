@@ -80,8 +80,8 @@ internal sealed class DebugWindow : Window
             In duty {s.InDuty}  in combat {s.InCombat}  dummy {s.DummyFight}  PvP {s.PvP}  fight {(live.Fighting ? "running" : "none")}  gaps {live.Gaps.Count}  GCDs {live.GcdCount}
             Duty ended {(live.DutyEndedUtc is { } ended ? $"{(DateTime.UtcNow - ended).TotalSeconds:0}s ago" : "no")}  last report {live.ReportId ?? "-"}
             Downtime: {s.Downtime} (dead {s.Dead}, can't act {s.CantAct}, cutscene {s.Cutscene}, between areas {s.BetweenAreas}, limit break {s.LimitBreak}, enemies in combat {s.EnemiesInCombat})
-            Must stop {s.MustStop}, punished {s.Punished}, debuff running out {s.StopDebuff}  enemies: {string.Join(", ", (s.Enemies ?? []).Select(e => $"{e.EntityId:X} base {e.BaseId} {e.State}"))}
-            Fight Aware: {(plugin.Recorder.Known is { } known ? $"{known.Fight.Name}, P{known.Phase.Number} {known.Phase.Name}" : "no known fight")}
+            Must stop {s.MustStop}, punished {s.Punished}, must move {s.MustMove}, debuff running out {s.StopDebuff}  enemies: {string.Join(", ", (s.Enemies ?? []).Select(e => $"{e.EntityId:X} base {e.BaseId} {e.State}"))}
+            Fight Aware: {(plugin.Recorder.Known is { } known ? $"{known.Fight.Name}, {(known.Phase is { } phase ? $"P{phase.Number} {phase.Name}" : "no phase")}" : "no known fight")}
             Animation lock {s.AnimationLock:0.000}
             Lag meter {(lag.Lag is { } l ? $"{l * 1000:0} ms" : "--")} ({(lag.Current ? $"from {lag.WindowCount} actions" : "old")}), {lag.Counting} counted so far, {(plugin.Recorder.MeasuringLag ? "measuring" : "not measuring here")}{(plugin.Configuration.Overlay.ServerInfoLag ? "" : ", not shown (off)")}
             GCD recast {(s.GcdActive ? "active" : "idle")}  action {s.GcdActionId}  {s.GcdElapsed:0.000}/{s.GcdTotal:0.000}

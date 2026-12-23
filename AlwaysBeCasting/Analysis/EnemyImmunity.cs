@@ -6,9 +6,9 @@ namespace AlwaysBeCasting.Analysis;
 /// <summary>
 /// Which enemies can't be hurt now, in any fight (the user: attacking them "is irrelevant"): with nothing else to attack,
 /// the player has no GCD to be late with. Nothing hurts an enemy while it has a status that says so
-/// (<see cref="StatusRules.MakesImmune"/>), or while the hits it takes do nothing: some fights make a boss immune with no
-/// status to show for it. And some enemies only some of the players can hurt (a duel, a pack to each group): the rest's own
-/// hits do nothing.
+/// (<see cref="StatusRules.MakesImmune"/>), while it is kept alive at 1 HP (<see cref="HasNothingToLose"/>), or while the hits
+/// it takes do nothing: some fights make a boss immune with no status to show for it. And some enemies only some of the
+/// players can hurt (a duel, a pack to each group): the rest's own hits do nothing.
 /// </summary>
 public sealed class EnemyImmunity
 {
@@ -78,6 +78,12 @@ public sealed class EnemyImmunity
 
         return marks.NothingAt > marks.HurtAt + SettleSeconds;
     }
+
+    /// <summary>
+    /// The enemy is at its last HP and still there: the fight keeps it alive until its next phase (Nael deus Darnus in The
+    /// Unending Coil, the first bosses of several savage raids), so no hit can take anything more from it.
+    /// </summary>
+    public static bool HasNothingToLose(uint hp, uint maxHp) => hp <= 1 && maxHp > 1;
 
     /// <summary>
     /// Whether the player can't hurt the enemy, though others may: their own last hits on it did nothing. It counts again

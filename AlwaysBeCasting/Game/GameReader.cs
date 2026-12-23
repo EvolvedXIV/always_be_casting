@@ -4,6 +4,7 @@ using System.Linq;
 using AlwaysBeCasting.Analysis;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
@@ -24,7 +25,7 @@ internal enum Downtime
 
     /// <summary>
     /// Any action would be a mistake: Pyretic, a debuff that punishes it as it runs out (Acceleration Bomb), or a mechanic of
-    /// a fight the plugin knows (<see cref="StopMechanic"/>).
+    /// a fight the plugin knows (<see cref="StopMechanic"/>). Or the player must be moving, and their role casts.
     /// </summary>
     MustStop,
 }
@@ -42,12 +43,16 @@ internal enum EnemyState
 
     /// <summary>The player can't hurt it, though others may: a duel, or a pack to each group.</summary>
     NotYours,
+
+    /// <summary>The group must not kill it yet, and little of it is left (<see cref="Fight.KeepAlive"/>).</summary>
+    MustLive,
 }
 
 /// <summary>An enemy a scan found there to fight: targetable, hostile and in combat.</summary>
 /// <param name="BaseId">What it is (BNpcBase row).</param>
 /// <param name="NameId">Its name (BNpcName row).</param>
-internal readonly record struct EnemySeen(uint EntityId, uint BaseId, uint NameId, EnemyState State);
+/// <param name="HpShare">The share of its HP it has left.</param>
+internal readonly record struct EnemySeen(uint EntityId, uint BaseId, uint NameId, EnemyState State, float HpShare);
 
 /// <summary>An enemy's cast in progress, as a scan saw it.</summary>
 /// <param name="EntityId">The caster.</param>
@@ -113,13 +118,19 @@ internal readonly record struct GameSnapshot
     /// <summary>Every action hurts the player (Pyretic).</summary>
     public bool Punished { get; init; }
 
+    /// <summary>The player must keep moving (Freezing Up), and their role casts, so they can't act.</summary>
+    public bool MustMove { get; init; }
+
+    /// <summary>The player has the buff of a GCD that channels (<see cref="Channels.IsBuff"/>), read every update.</summary>
+    public bool Channelling { get; init; }
+
     /// <summary>
     /// The player's debuff about to run out that punishes any action then (a Status row), 0 for none
     /// (<see cref="StatusRules.PunishesActingAtEnd"/>).
     /// </summary>
     public uint StopDebuff { get; init; }
 
-    /// <summary>The fight punishes any action now (<see cref="FightState.MustStop"/>).</summary>
+    /// <summary>The fight punishes any action now, or standing still in a role that casts (<see cref="FightState.MustStop"/>).</summary>
     public bool MustStop { get; init; }
 
     public float AnimationLock { get; init; }
@@ -144,7 +155,7 @@ internal readonly record struct GameSnapshot
         : Cutscene ? Downtime.Cutscene
         : CantAct ? Downtime.CantAct
         : LimitBreak ? Downtime.LimitBreak
-        : Punished || StopDebuff != 0 || MustStop ? Downtime.MustStop
+        : Punished || MustMove || StopDebuff != 0 || MustStop ? Downtime.MustStop
         : InCombat && EnemiesInCombat == 0 ? Downtime.NoTarget
         : Downtime.None;
 }
@@ -170,6 +181,7 @@ internal sealed unsafe class GameReader(GameData data)
 
     private bool cantAct;
     private bool punished;
+    private bool mustMove;
 
     /// <summary>
     /// The first of the player's debuffs that punish acting as they run out to do so, at the last scan, and when.
@@ -212,8 +224,10 @@ internal sealed unsafe class GameReader(GameData data)
 
             cantAct = player is not null && HasStatus(player, data.IsLockingStatus);
             punished = player is not null && HasStatus(player, data.PunishesActing);
+            mustMove = player is not null && HasStatus(player, data.MustMove)
+                && Categories.Casts(GameData.Job(player.ClassJob.RowId).Role);
             stopDebuff = player is null ? null : FindStopDebuff(player, time);
-            if ((enemies.Count > 0 || !inCombat) && !cantAct && !punished) {
+            if ((enemies.Count > 0 || !inCombat) && !cantAct && !punished && !mustMove) {
                 lastUptimeScan = time;
             }
         }
@@ -251,6 +265,8 @@ internal sealed unsafe class GameReader(GameData data)
             Enemies = seen,
             DebuffsLanded = debuffsLanded,
             Punished = punished,
+            MustMove = mustMove,
+            Channelling = player is not null && HasStatus(player, Channels.IsBuff),
             StopDebuff = StatusRules.MustStop(time, stopDebuff?.Ends) ? stopDebuff!.Value.Status : 0,
         };
 
@@ -336,11 +352,15 @@ internal sealed unsafe class GameReader(GameData data)
                 counts = npc.BattleNpcKind is BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart
                     && fighting && (npc.StatusFlags & StatusFlags.Hostile) != 0;
                 if (counts) {
+                    var hpShare = npc.MaxHp > 0 ? (float)npc.CurrentHp / npc.MaxHp : 1;
+                    var immune = EnemyImmunity.HasNothingToLose(npc.CurrentHp, npc.MaxHp) || HasStatus(npc, data.IsImmunity);
                     var state = Fight is { } fight && fight.IsPointless(npc.BaseId) ? EnemyState.Pointless
-                        : Immunity.IsImmune(npc.EntityId, HasStatus(npc, data.IsImmunity)) ? EnemyState.Immune
+                        : Immunity.IsImmune(npc.EntityId, immune) ? EnemyState.Immune
                         : Immunity.IsImmuneToPlayer(npc.EntityId) || IsSomeoneElses(npc, player) ? EnemyState.NotYours
+                        : Fight is { } known && known.MustLive(npc.BaseId, hpShare, id => HasStatus(npc, s => s == id))
+                            ? EnemyState.MustLive
                         : EnemyState.Counts;
-                    seen.Add(new EnemySeen(npc.EntityId, npc.BaseId, npc.NameId, state));
+                    seen.Add(new EnemySeen(npc.EntityId, npc.BaseId, npc.NameId, state, hpShare));
                     counts = state == EnemyState.Counts;
                 }
             }
@@ -382,8 +402,11 @@ internal sealed unsafe class GameReader(GameData data)
         partyDebuffs = found;
     }
 
-    /// <summary>The enemy's status lets only those with another one hurt it (a duel), and the player has none.</summary>
-    private bool IsSomeoneElses(IBattleChara enemy, IBattleChara? player)
+    /// <summary>
+    /// The enemy's status lets only those with another one hurt it (a duel), and the player has none; or the player's own
+    /// keeps them from hurting it (a pack to each group).
+    /// </summary>
+    private bool IsSomeoneElses(IBattleNpc enemy, IBattleChara? player)
     {
         if (player is null) {
             return false;
@@ -395,7 +418,25 @@ internal sealed unsafe class GameReader(GameData data)
             }
         }
 
+        foreach (ref readonly var status in Statuses(player)) {
+            if (status.StatusId != 0 && data.LimitOf(status.StatusId) is { } limit && limit.Stops(EnglishName(enemy))) {
+                return true;
+            }
+        }
+
         return false;
+    }
+
+    /// <summary>What an enemy is called, in English: the form its status says it has taken, or its own name.</summary>
+    private string EnglishName(IBattleNpc enemy)
+    {
+        foreach (ref readonly var status in Statuses(enemy)) {
+            if (status.StatusId != 0 && data.FormOf(status.StatusId) is { } form) {
+                return form;
+            }
+        }
+
+        return data.EnglishEnemyName(enemy.NameId);
     }
 
     /// <summary>

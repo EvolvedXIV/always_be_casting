@@ -56,6 +56,50 @@ public sealed class EnemyTests
     public void WhoCanHurtADuelsEnemyIsReadFromItsStatus(string description, string? needed) =>
         Assert.Equal(needed, StatusRules.HurtOnlyBy(description));
 
+    [Theory]
+    [InlineData("Growing colder by the moment. Failure to continue moving until this effect expires will result in Deep Freeze.", true)]
+    // Only what comes after it: it says when that starts.
+    [InlineData("Inundated with ice-aspected aether. Will trigger Freezing Up when this effect expires, resulting in Deep Freeze " +
+        "if not continuously in motion.", false)]
+    [InlineData("Unable to move.", false)]
+    public void HavingToKeepMovingIsReadFromTheStatus(string description, bool moves) =>
+        Assert.Equal(moves, StatusRules.MustMove(description));
+
+    [Theory]
+    // M8S's wolves and Omega's filters: the other one is still theirs to attack.
+    [InlineData("Bound by wind aether and unable to deal damage to the wolf of wind.", "wolf of wind", false)]
+    [InlineData("Firewall is preventing the dealing of damage to Omega-M.", "Omega-M", false)]
+    [InlineData("Branded with a mark of flame and unable to deal damage to Lahabrea's shade. Fire damage taken is increased.",
+        "Lahabrea's shade", false)]
+    [InlineData("Tethered by Red Hot's aether. Attacks against Deep Blue are nullified.", "Deep Blue", false)]
+    // E6S: only that one.
+    [InlineData("The accursed taunt of the winds spurs you to fight only Garuda. Damage against all other targets is nullified.",
+        "Garuda", true)]
+    // Which one isn't said: the hits that do nothing tell.
+    [InlineData("Restrained by the headsman charged with this cell block. Attacks against other targets are nullified.", null, false)]
+    [InlineData("Unable to move.", null, false)]
+    public void TheEnemyAPlayerCantHurtIsReadFromTheirStatus(string description, string? enemy, bool only) =>
+        Assert.Equal(enemy is null ? null : new HurtLimit(enemy, only), StatusRules.CantHurt(description));
+
+    [Fact]
+    public void AStatusKeepsThePlayerFromOneEnemyOrFromAllButOne()
+    {
+        var windpack = new HurtLimit("wolf of wind", false);
+        Assert.True(windpack.Stops("Wolf of Wind"));
+        Assert.False(windpack.Stops("wolf of stone"));
+
+        var hated = new HurtLimit("Garuda", true);
+        Assert.False(hated.Stops("Garuda"));
+        Assert.True(hated.Stops("Ifrit"));
+    }
+
+    [Theory]
+    [InlineData(1, 5_000_000, true)] // the fight keeps it alive until its next phase
+    [InlineData(2, 5_000_000, false)]
+    [InlineData(1, 1, false)] // that is all it has: one hit kills it
+    public void ABossKeptAliveAtOneHpHasNothingToLose(uint hp, uint maxHp, bool nothing) =>
+        Assert.Equal(nothing, EnemyImmunity.HasNothingToLose(hp, maxHp));
+
     [Fact]
     public void ThePlayerStopsJustBeforeADebuffThatPunishesActingRunsOut()
     {

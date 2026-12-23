@@ -245,6 +245,9 @@ internal static class TimelineView
             case TimelineKind.Cast when action is { CastByServerOnly: true }:
                 lines.Add(GapView.ServerCastText);
                 break;
+            case TimelineKind.Cast when action is { ChannelledUntil: not null }:
+                lines.Add(GapView.ChannelText);
+                break;
             case TimelineKind.CancelledCast:
                 var gcd = action is { CastByServerOnly: true } ? "the next GCD still waits for its recast" : "the game gave the GCD back";
                 lines.Add(action is not null && GapView.CauseText(action.CancelCause) is { } cause
@@ -350,9 +353,12 @@ internal static class TimelineView
         else if (gap.Leading is { } leading) {
             var name = data.Action(leading.Kind, leading.Id).Name;
             var needed = gap.Expected - gap.RecastLag;
-            why = leading.CastTime > 0 && needed > (leading.Recast ?? 0) + 0.0005
-                ? $"{name}'s {Widgets.Seconds(leading.CastTime)} cast and {Widgets.Seconds(GcdTracker.CasterTax)} caster tax, " +
-                    $"longer than its {Widgets.Seconds(leading.Recast ?? 0)} recast."
+            var recast = Widgets.Seconds(leading.Recast ?? 0);
+            why = needed <= (leading.Recast ?? 0) + 0.0005 ? $"{name}'s recast: {Widgets.Seconds(needed)}."
+                : leading.ChannelTime > 0 ? $"{name}'s {Widgets.Seconds(leading.ChannelTime)} cast, longer than its {recast} recast."
+                : leading.CastTime > 0
+                    ? $"{name}'s {Widgets.Seconds(leading.CastTime)} cast and {Widgets.Seconds(GcdTracker.CasterTax)} caster tax, " +
+                        $"longer than its {recast} recast."
                 : $"{name}'s recast: {Widgets.Seconds(needed)}.";
             if (GapView.RestartText(gap) is { } restart) {
                 why += "\n" + restart;

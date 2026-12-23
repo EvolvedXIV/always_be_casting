@@ -137,6 +137,9 @@ internal static class GapView
         _ => null,
     };
 
+    /// <summary>Why a GCD that channels (<see cref="ActionRecord.ChannelTime"/>) has a cast, for the player.</summary>
+    public const string ChannelText = "It counts as a cast for as long as its buff was on you.";
+
     /// <summary>What <see cref="ActionRecord.CastByServerOnly"/> is, for the player.</summary>
     public const string ServerCastText = "You saw an instant, but the buff for it had just run out: the server cast it.";
 
@@ -252,6 +255,8 @@ internal static class GapView
                 return action.LagEffect is { } lag && lag >= 0.0005
                     ? $"Free to act: the lock ran {Ms(lag)} past its {Ms(action.LockOrDefault)}, waiting on the server"
                     : $"Free to act, after the {Ms(action.LockOrDefault)} lock";
+            case TraceKind.ChannelEnded:
+                return $"It ended, {Widgets.Seconds(sinceUse)} after the use";
             default:
                 return null;
         }
@@ -679,9 +684,8 @@ internal static class GapView
     public static string OverWeavingText(GapRecord gap)
     {
         var leading = gap.Actions.Count > 0 ? gap.Actions[0] : null;
-        var takes = leading is { CastTime: > 0 }
-            ? $"Its {Widgets.Seconds(leading.CastTime)} cast and the animation locks take"
-            : "The animation locks take";
+        var cast = leading is null ? 0 : Math.Max(leading.CastTime, leading.ChannelTime);
+        var takes = cast > 0 ? $"Its {Widgets.Seconds(cast)} cast and the animation locks take" : "The animation locks take";
         return $"Over weaving: {gap.Weaves} oGCD{(gap.Weaves == 1 ? "" : "s")} after a GCD that gives " +
             $"{Widgets.Seconds(gap.Expected)}. {takes} {Widgets.Seconds(gap.WeaveTime)} even with no lag.";
     }
