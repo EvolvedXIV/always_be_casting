@@ -7,7 +7,7 @@ namespace AlwaysBeCasting.Analysis;
 /// <summary>What the player was doing during a stretch of a gap's timeline.</summary>
 public enum TimelineKind : byte
 {
-    /// <summary>Casting an action.</summary>
+    /// <summary>Casting an action, or channelling one (<see cref="ActionRecord.ChannelTime"/>).</summary>
     Cast,
 
     /// <summary>A cast that was cancelled, until it stopped.</summary>
@@ -56,6 +56,9 @@ public readonly record struct TimelineSlot(int Action, double Start, double End)
 /// length, and lag for the time it held the player beyond that (none when the answer came in time). Otherwise the lag
 /// is the server's response time: in the unmodified game the lock starts when the answer arrives. An action used
 /// before the previous one's lock and lag had ended (the times are measured to a frame) cuts them short.
+///
+/// A GCD that channelled is drawn as a cast for as long as it did; its lock and lag, at the start, are within it. As the
+/// trailing GCD it is drawn as the instant it was used as: how long it went on is its own gap's.
 /// </summary>
 public sealed class Timeline
 {
@@ -143,7 +146,8 @@ public sealed class Timeline
             var start = Math.Max(starts[k], cursor);
             Idle(cursor, start);
             var limit = k + 1 < order.Length ? Math.Max(start, starts[k + 1]) : last;
-            cursor = Activity(order[k], gap.Actions[order[k]], start, limit, gap.Time);
+            var trailing = !BeforeDowntime && k == order.Length - 1;
+            cursor = Activity(order[k], gap.Actions[order[k]], start, limit, gap.Time, trailing);
             if (gap.Actions[order[k]].RecastRanUntil is { } until) {
                 recastEnd = Math.Max(recastEnd, until - gap.Time);
             }
@@ -169,10 +173,14 @@ public sealed class Timeline
 
     /// <summary>
     /// When the player could act again after <paramref name="action"/>, used at <paramref name="start"/>: after its
-    /// cast, animation lock and lag as the timeline draws them, when a cancelled cast stopped, or after the server's
-    /// refusal. Seconds from <paramref name="origin"/> (the gap's start), like <paramref name="start"/>.
+    /// cast (or channel), animation lock and lag as the timeline draws them, when a cancelled cast stopped, or after the
+    /// server's refusal. Seconds from <paramref name="origin"/> (the gap's start), like <paramref name="start"/>.
     /// </summary>
-    public static double FreeAfter(ActionRecord action, double start, double origin)
+    public static double FreeAfter(ActionRecord action, double start, double origin) =>
+        Math.Max(UnlockedAfter(action, start, origin), action.ChannelledUntil - origin ?? double.NegativeInfinity);
+
+    /// <summary><see cref="FreeAfter"/>, whether or not the action went on channelling.</summary>
+    private static double UnlockedAfter(ActionRecord action, double start, double origin)
     {
         if (action.RejectedAt is { } refused) {
             return Math.Max(refused, action.LockedUntil ?? refused) - origin;
@@ -189,10 +197,13 @@ public sealed class Timeline
             : castEnd + action.LockOrDefault + (action.Response ?? 0);
     }
 
-    /// <summary>An action's cast, animation lock and lag, cut at <paramref name="limit"/>; returns where they end.</summary>
-    private double Activity(int index, ActionRecord action, double start, double limit, double origin)
+    /// <summary>
+    /// An action's cast (or channel, but for the <paramref name="trailing"/> GCD), animation lock and lag, cut at
+    /// <paramref name="limit"/>; returns where they end.
+    /// </summary>
+    private double Activity(int index, ActionRecord action, double start, double limit, double origin, bool trailing)
     {
-        var free = FreeAfter(action, start, origin);
+        var free = UnlockedAfter(action, start, origin);
         if (action.RejectedAt is not null) {
             return Add(TimelineKind.Refused, start, free, limit, index);
         }
@@ -202,14 +213,19 @@ public sealed class Timeline
         }
 
         var time = Add(TimelineKind.Cast, start, start + action.CastTime, limit, index);
+        var locked = time + action.LockOrDefault;
+        if (!trailing && action.ChannelledUntil is { } channelled) {
+            time = Add(TimelineKind.Cast, start, channelled - origin, limit, index);
+        }
+
         if (action.LockedUntil is not null) {
             // As the game counted it: the lock up to its usual length, then lag.
-            time = Add(TimelineKind.AnimationLock, time, Math.Min(time + action.LockOrDefault, free), limit, index);
+            time = Add(TimelineKind.AnimationLock, time, Math.Min(locked, free), limit, index);
             return Add(TimelineKind.Lag, time, free, limit, index);
         }
 
-        time = Add(TimelineKind.AnimationLock, time, time + action.LockOrDefault, limit, index);
-        return Add(TimelineKind.Lag, time, time + (action.Response ?? 0), limit, index);
+        time = Add(TimelineKind.AnimationLock, time, locked, limit, index);
+        return Add(TimelineKind.Lag, time, locked + (action.Response ?? 0), limit, index);
     }
 
     private double Add(TimelineKind kind, double start, double end, double limit, int action)

@@ -18,6 +18,7 @@ internal sealed class TrackerSim
     private readonly List<(double Time, ushort Sequence, double Lock, double LockFrom)> answers = [];
     private readonly List<(double Start, double End)> downtime = [];
     private readonly List<(double Start, double End)> dead = [];
+    private readonly List<(double Start, double End)> channelBuff = [];
     private double frame;
     private double lockEnd;
     private ushort sequence;
@@ -57,6 +58,9 @@ internal sealed class TrackerSim
     public void Downtime(double start, double end) => downtime.Add((start, end));
 
     public void Dead(double start, double end) => dead.Add((start, end));
+
+    /// <summary>The frames show the buff of a GCD that channels on the player.</summary>
+    public void ChannelBuff(double start, double end) => channelBuff.Add((start, end));
 
     public ActionRecord Gcd(double time, double recast = 2.5, double cast = 0, uint id = 1) =>
         Use(time, id, true, recast, cast);
@@ -122,7 +126,8 @@ internal sealed class TrackerSim
             }
             else {
                 frame = nextFrame;
-                Tracker.Frame(frame, Math.Max(0, lockEnd - frame), In(downtime, frame), In(dead, frame));
+                Tracker.Frame(
+                    frame, Math.Max(0, lockEnd - frame), In(downtime, frame), In(dead, frame), channelBuff: In(channelBuff, frame));
                 Meter?.Frame(frame, Math.Max(0, lockEnd - frame), Measuring);
             }
         }

@@ -33,6 +33,9 @@ public enum TraceKind
 
     /// <summary>The animation lock ended: the player could act again.</summary>
     Unlocked,
+
+    /// <summary>It stopped channelling: its buff was gone, or the player used something else.</summary>
+    ChannelEnded,
 }
 
 /// <summary>One moment, in seconds from the fight's start.</summary>
@@ -76,6 +79,10 @@ public static class ActionTrace
         // Free once the lock is over, and not before the cast bar ends.
         if (!action.Cancelled && action.LockedUntil is { } until) {
             events.Add(new TraceEvent(TraceKind.Unlocked, Math.Max(until, action.WaitStart)));
+        }
+
+        if (action.ChannelledUntil is { } channelled) {
+            events.Add(new TraceEvent(TraceKind.ChannelEnded, channelled));
         }
 
         return [.. events.OrderBy(e => e.Time).ThenBy(e => e.Kind)];

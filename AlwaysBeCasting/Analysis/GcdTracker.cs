@@ -20,6 +20,9 @@ namespace AlwaysBeCasting.Analysis;
 /// recast if that runs longer (<see cref="GapRecord.AfterDowntime"/>).
 ///
 /// Enemies' look-aways (<see cref="LookAway"/>) flag the gap they go off in (<see cref="GapRecord.LookAways"/>).
+///
+/// A GCD that channels (<see cref="Channels"/>) counts as a cast for as long as its buff is on the player: the next GCD is
+/// due when it ends, however early or late that is, but never before the recast.
 /// </summary>
 public sealed class GcdTracker
 {
@@ -75,6 +78,11 @@ public sealed class GcdTracker
     /// <summary>A longer animation lock than this in an answer is not believed.</summary>
     private const double MaxLock = 5.0;
 
+    /// <summary>
+    /// A channel's buff still on the player this long after they used something else (seconds) means that didn't end it.
+    /// </summary>
+    private const double ChannelCutSeen = 1.0;
+
     private readonly double origin;
     private readonly List<GapRecord> gaps = [];
     private readonly Dictionary<ushort, ActionRecord> bySequence = [];
@@ -116,6 +124,15 @@ public sealed class GcdTracker
 
     /// <summary>The last cast cancelled, for a forcing seen just after its cancel.</summary>
     private ActionRecord? lastCancelled;
+
+    /// <summary>The last GCD, when it is one that channels (<see cref="FollowChannel"/>).</summary>
+    private ActionRecord? channel;
+
+    /// <summary>It is channelling: its buff was on the player at the last frame, and nothing was used since.</summary>
+    private bool channelling;
+
+    /// <summary>When something else was last used after it, which ends it: the server takes the buff off a moment later.</summary>
+    private double channelCut;
 
     private bool hasFrame;
     private double prevTime;
@@ -186,6 +203,19 @@ public sealed class GcdTracker
         if (open is { Leading: { CastTime: > 0, Cancelled: false, CastByServerOnly: false } cast } current
             && time < current.LeadingTime + cast.CastTime - CancelSlack) {
             CastCancelled(time);
+        }
+
+        // Using anything ends a channel, whatever the frames still show of its buff.
+        if (channelling) {
+            channelling = false;
+            ChannelledTo(time);
+            Version++;
+        }
+
+        channelCut = time;
+        if (gcd) {
+            channel = Channels.Is(kind, id) ? record : null;
+            channelCut = double.NegativeInfinity;
         }
 
         AccumulateUntil(open, time);
@@ -582,12 +612,15 @@ public sealed class GcdTracker
     /// For downtime that starts on this frame, when it started if earlier (it was seen by a scan that runs less often
     /// than frames: the last scan that saw the player able to act).
     /// </param>
-    public void Frame(double time, double animationLock, bool downtime, bool dead, double? downtimeSince = null)
+    /// <param name="channelBuff">The player has the buff of a GCD that channels (<see cref="Channels.IsBuff"/>).</param>
+    public void Frame(
+        double time, double animationLock, bool downtime, bool dead, double? downtimeSince = null, bool channelBuff = false)
     {
         if (dead) {
             Reset();
         }
 
+        FollowChannel(time, channelBuff);
         if (hasFrame && time > prevTime) {
             Accumulate(open, time);
             Accumulate(pending, time);
@@ -633,6 +666,8 @@ public sealed class GcdTracker
     {
         // A cast cancelled as the player died isn't the downtime's doing.
         lastCancelled = null;
+        channel = null;
+        channelling = false;
         if (open is null && pending is null && resumeAvailable is null && interrupted is null) {
             return;
         }
@@ -642,6 +677,40 @@ public sealed class GcdTracker
         resumeAvailable = null;
         interrupted = null;
         Version++;
+    }
+
+    /// <summary>
+    /// Follows the last GCD when it is one that channels: while its buff is on the player (it comes with the server's answer)
+    /// the next GCD isn't due, as during a cast. It ends on the first frame without the buff (the player moved, or it ran
+    /// out), and goes on if the buff is back; or it ended as something else was used.
+    /// </summary>
+    private void FollowChannel(double time, bool buff)
+    {
+        if (channel is null || (buff && time < channelCut + ChannelCutSeen)) {
+            return;
+        }
+
+        if (buff || channelling) {
+            ChannelledTo(time);
+        }
+
+        if (channelling && !buff) {
+            Version++;
+        }
+
+        channelling = buff;
+    }
+
+    /// <summary>
+    /// The channel lasted at least until then: the next GCD wasn't due before. (One that ends during downtime delays nothing:
+    /// <see cref="ReturnGrace"/> after it is later still.)
+    /// </summary>
+    private void ChannelledTo(double time)
+    {
+        channel!.ChannelledUntil = time - origin;
+        if (open is not null) {
+            open.Available = Math.Max(open.Available, time);
+        }
     }
 
     /// <summary>The least time a GCD needs before the next: its recast, or its cast time and caster tax.</summary>
@@ -743,6 +812,11 @@ public sealed class GcdTracker
     {
         cast.Cancelled = true;
         cast.CancelledAt = Math.Max(cast.Time, time - origin);
+        if (ReferenceEquals(channel, cast)) {
+            channel = null;
+            channelling = false;
+        }
+
         if (cast.RejectedAt is null) {
             cast.CancelCause = lastForced is { } forced && time - forced.Time is >= 0 and <= ForcedBefore
                 ? forced.Cause
@@ -790,7 +864,7 @@ public sealed class GcdTracker
     {
         var between = Math.Max(0, end - chain.LeadingTime);
 
-        // When the game let the next GCD go: the leading GCD's recast, and longer if the server restarted it.
+        // When the game let the next GCD go: the leading GCD's recast, and longer if the server restarted it or it channelled.
         var expected = chain.Available - chain.LeadingTime;
         castNeeded = trailing is null ? castNeeded : 0;
         var delay = Math.Max(0, between - expected - chain.Downtime - castNeeded);
@@ -898,7 +972,10 @@ public sealed class GcdTracker
         /// <summary>When it opened: the GCD's use, or the end of downtime.</summary>
         public double LeadingTime { get; } = leadingTime;
 
-        /// <summary>When the next GCD could be used: later when the game's recast started again (<see cref="RecastLag"/>).</summary>
+        /// <summary>
+        /// When the next GCD could be used: later when the game's recast started again (<see cref="RecastLag"/>), or while the
+        /// last one channels (<see cref="FollowChannel"/>).
+        /// </summary>
         public double Available { get; set; } = available;
 
         /// <summary>How much later than its recast the game's GCD recast let the next GCD go.</summary>

@@ -305,6 +305,10 @@ internal sealed class FightRecorder : IDisposable
             Note(now, $"DOWNTIME {snapshot.Downtime}{StopText(snapshot, now)}");
         }
 
+        if (snapshot.Channelling != previous.Channelling) {
+            Note(now, snapshot.Channelling ? "CHANNEL BUFF ON (the GCD counts as a cast while it lasts)" : "CHANNEL BUFF GONE");
+        }
+
         TraceFrame(snapshot, tracker?.Origin, now);
 
         var castCancelled = CastCancelled(previous, snapshot);
@@ -335,7 +339,8 @@ internal sealed class FightRecorder : IDisposable
             }
 
             WatchEnemyCasts(tracker, snapshot, now);
-            tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead, DowntimeSince(previous, snapshot));
+            tracker.Frame(now, snapshot.AnimationLock, snapshot.Downtime != Downtime.None, snapshot.Dead,
+                DowntimeSince(previous, snapshot), snapshot.Channelling);
             NoteGaps(tracker, now);
         }
 

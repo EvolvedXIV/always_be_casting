@@ -129,6 +129,16 @@ the game does.
   - weave category by oGCD count (3+ is Multi), or Over weaving when the leading GCD's cast plus its own and every
     oGCD's animation lock (`ActionRecord.Lock`, from the server's answer; 0.6 s, 0.1 s after a cast, until it answers)
     is longer than its recast (`GapRecord.WeaveTime` > `Expected`);
+  - a GCD that channels counts as a cast for as long as its buff is on the player (0.1.8.0, the user: "we would need to
+    count as GCD cast based on the flamethrower buff, as it can be interrupted at any time"): Flamethrower (`Channels`,
+    tested: action 7418, status 1205, up to 10 s). `GameReader` looks for the buff every frame, and
+    `GcdTracker.FollowChannel` moves the moment the next GCD is due along with it (`ActionRecord.ChannelledUntil`,
+    `ChannelTime`, in `GapRecord.Expected`), never before the recast. It ends on the first frame without the buff, and
+    goes on if the buff is back (the server may confirm it a moment later); or as anything else is used, whatever the
+    frames still show until the server's answer, unless the buff is still there 1 s later. On the timeline it is a cast,
+    but as the trailing GCD the instant it was used as; an oGCD that ends it is over weaving, as after a long cast. Of the
+    GCDs, the samurai's Meditate and the blue mage's Chelonian Gate channel too (the game's texts), but hurt nothing, so
+    with an enemy to attack the time in them is lost;
   - a cast GCD that is cancelled withdraws its gap and the gap before it stays open; an action during a cast, or a
     cancel signal before the cast's last 0.1 s, means cancelled (`ActionRecord.CancelledAt`, from 0.1.2.0); death
     resets the chain;
@@ -309,9 +319,9 @@ the game does.
     the seven ultimates and the Arcadion's twelve raids were gone through (public triggers, BossMod, guides). What a
     fight forces on a role is in the data above. What it doesn't, by role: a tank's swaps and mitigation are oGCDs, and
     baits far from the boss leave a ranged GCD; a melee out of reach has one too; heals to full are GCDs; every role's
-    limit break is downtime already; a cast that couldn't end before the boss leaves isn't counted (`CastNeeded`). Left to
-    the user, as no fight forces them: a Machinist's Flamethrower (7418: a GCD that channels for 10 s, so up to 7.5 s
-    late after it), more than 1 s to run back after downtime, the group holding damage.
+    limit break is downtime already; a cast that couldn't end before the boss leaves isn't counted (`CastNeeded`). It
+    also found Flamethrower counted as lost after its first 2.5 s, in any fight: the user had it measured by its buff
+    (above). Left to the user, as no fight forces them: more than 1 s to run back after downtime, the group holding damage.
   - *Another fight*: fill in its `Phases`, `Pointless`, `KeepAlive`, `Stops`, `MustCleanse` and `Notes` (a line each of
     the tab's (?), after the phases) in its tier's file. Testing builds log what that takes: every enemy cast with its
     ids, every enemy there with its base id
@@ -489,7 +499,8 @@ gaps cut by downtime and casts the downtime cancels.
 
 Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): all of 0.1.8.0's (the savage
 raids' phases, the tab's sections, enemies the player's own status keeps them from hurting, ones at 1 HP or that mustn't
-die yet, Ordained Motion and the like for healers and casters); from 0.1.6.0's Fight Aware,
+die yet, Ordained Motion and the like for healers and casters; Flamethrower's buff, "CHANNEL BUFF ON" and "GONE" in the
+testing builds' logs: when it comes and goes against the use, a move and a weave); from 0.1.6.0's Fight Aware,
 Pyretic, whether enemies were found immune by their hits, and its tab and flags in the report; all of 0.1.7.0's (the six
 other ultimates, the debuffs that punish acting as they end, enemies only others can hurt, the shrieks, whether the
 Fragment of Fate is hostile at all; a cast's target from the server's message and what it says of a cancel; the debug

@@ -89,7 +89,9 @@ without the plugin. The chat summary is only shown to you.
 ## How a late GCD is measured
 
 For two GCDs in a row, the **GCD delay** is the time between them, less the first one's recast (or its cast time
-plus the 0.1s caster tax, if longer). The GCD is **late** when the delay is over your role's margin.
+plus the 0.1s caster tax, if longer). The GCD is **late** when the delay is over your role's margin. Flamethrower counts
+as a cast for as long as its buff is on you: the next GCD is due when it ends, because you moved, used something else or
+it ran out.
 
 When you can't act (downtime), nothing is measured. A gap that downtime interrupts ends there: if the GCD had been ready
 long enough to cast one more and none came, that time is its delay (idle before downtime), with only the GCD before it

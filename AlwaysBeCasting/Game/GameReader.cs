@@ -121,6 +121,9 @@ internal readonly record struct GameSnapshot
     /// <summary>The player must keep moving (Freezing Up), and their role casts, so they can't act.</summary>
     public bool MustMove { get; init; }
 
+    /// <summary>The player has the buff of a GCD that channels (<see cref="Channels.IsBuff"/>), read every update.</summary>
+    public bool Channelling { get; init; }
+
     /// <summary>
     /// The player's debuff about to run out that punishes any action then (a Status row), 0 for none
     /// (<see cref="StatusRules.PunishesActingAtEnd"/>).
@@ -263,6 +266,7 @@ internal sealed unsafe class GameReader(GameData data)
             DebuffsLanded = debuffsLanded,
             Punished = punished,
             MustMove = mustMove,
+            Channelling = player is not null && HasStatus(player, Channels.IsBuff),
             StopDebuff = StatusRules.MustStop(time, stopDebuff?.Ends) ? stopDebuff!.Value.Status : 0,
         };
 
