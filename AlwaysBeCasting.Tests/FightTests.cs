@@ -187,6 +187,17 @@ public sealed class FightTests
     }
 
     [Fact]
+    public void OnlyThrottleMustBeCleansedAtOnce()
+    {
+        // The user: a GCD is held for it because people die otherwise, which "on other fights, is not necessarily true".
+        var state = State();
+        Assert.True(state.MustCleanse(700));
+        Assert.False(state.MustCleanse(17)); // paralysis
+        Assert.False(State(FuturesRewritten).MustCleanse(700));
+        Assert.All(Fights.All.Where(f => f.TerritoryId != Alexander), f => Assert.Empty(f.MustCleanse));
+    }
+
+    [Fact]
     public void ThePlayerMustStopAsOrdainedStillnessEnds()
     {
         var state = State();

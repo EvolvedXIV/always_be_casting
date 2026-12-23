@@ -478,7 +478,7 @@ internal sealed class FightRecorder : IDisposable
         if (snapshot.ScanAt != lastFightScan) {
             lastFightScan = snapshot.ScanAt;
             NoteEnemies(snapshot);
-            foreach (var status in snapshot.DebuffsLanded ?? []) {
+            foreach (var status in (snapshot.DebuffsLanded ?? []).Where(s => fightState?.MustCleanse(s) == true)) {
                 tracker?.DebuffLanded(snapshot.ScanAt, status);
             }
 

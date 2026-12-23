@@ -44,6 +44,9 @@ public sealed class FightState(Fight fight, double start)
     /// <summary>There is no point in attacking this enemy (BNpcBase row).</summary>
     public bool IsPointless(uint enemy) => pointless.Contains(enemy);
 
+    /// <summary>This debuff kills quickly unless it is cleansed (Status row).</summary>
+    public bool MustCleanse(uint status) => Fight.MustCleanse.Contains(status);
+
     /// <summary>A scan of the enemies: their casts in progress, and the ones there to fight (BNpcBase rows).</summary>
     /// <returns>The phase it starts; null when it starts none.</returns>
     public PhaseStart? Scanned(double time, IReadOnlyList<SeenCast> casts, IReadOnlyCollection<uint> enemies)

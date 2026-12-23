@@ -7,10 +7,10 @@ your GCDs in duties and against training dummies ("always be casting").
 
 - **A report after every fight**, in the style of XIVAnalysis's *Always Be Casting*: each late GCD with its time in
   the fight (and its phase, in the fights **Fight Aware** knows), the total GCD delay (in blue when only lag made it
-  late, in green when it isn't time lost: an enemy's look-away, or a GCD held for a cleanse), your part of it (the
+  late, in green when it isn't time lost: an enemy's look-away, or a cleanse that couldn't wait), your part of it (the
   player GCD delay: the total less the lag, yellow from 5 times your margin, red over 10 times) and the lag (coloured
   by the server's lag: the average lag of the actions up to the GCD ready, yellow from 50 ms, red over 150 ms), flags
-  for an enemy's look-away, a GCD held for a cleanse, out of range, a cancelled cast, an action the server refused,
+  for an enemy's look-away, a cleanse that couldn't wait, out of range, a cancelled cast, an action the server refused,
   late only because of lag, over weaving, and idle before or slow after downtime, the total time between the two GCDs,
   the GCDs and the oGCDs woven between them (drawn small and raised), and the buffs that changed their cast or recast
   (Swiftcast, Lightspeed, Presence of Mind, Ley Lines...). Hover an action for how long the server took to answer it,
@@ -53,15 +53,11 @@ your GCDs in duties and against training dummies ("always be casting").
   green and not counted in the time lost (nor in the overlay's counters or the chat summary). Any enemy counts,
   targetable or not. The overlay shows no look-aways. Not every look-away is caught: those the game marks as gazes or
   shrieks, and the others the plugin knows.
-- **GCDs held for a cleanse are forgiven**: a healer who sees debuffs coming and waits, to cleanse them as they land,
-  loses no time when no other GCD would have fit before them and the cleanse starts within a second. Nor does one whose
-  GCD came ready just after they landed, and who cleanses as quickly. The row is flagged, green, and not counted, like a
-  look-away's.
 - **Fight Aware** (its own tab in the settings): in the fights it knows, the plugin follows the phases and mechanics
   from what the bosses do, never from a clock, so a phase you cut short changes nothing. The report shows the phase of
   each GCD (P1, P2...), and the time a mechanic leaves you nothing to attack, or during which you must not act, isn't
-  counted. It knows every ultimate raid; the Arcadion's savage raids are listed, and come later. Each fight can be
-  turned off.
+  counted. Nor is a GCD a healer holds to cleanse debuffs that kill quickly (Throttle, in The Epic of Alexander). It
+  knows every ultimate raid; the Arcadion's savage raids are listed, and come later. Each fight can be turned off.
 - **A margin per role** (tank, healer, melee, physical ranged, magical ranged): a GCD counts as late when it's more than
   that late. Defaults: 50 ms, and 100 ms for healers and magical ranged.
 - **Practice on a training dummy**: outside a duty, a fight against a striking dummy is recorded too, from when you
@@ -104,9 +100,11 @@ Petrifaction, Demon Eye and some 230 others), or Kefka's statue's Ave Maria and 
 comes, or when its cast ends if no effect is seen. The row it goes off in is flagged, and when its delay is at most a GCD
 (the first GCD's recast) plus your margin it is green and lost no time: it stays in the report, but no total counts it.
 
-**A GCD held for a cleanse**: the next GCD is Esuna (or Exuviation), and it starts within a second of a debuff it can
-cleanse landing on the party. The row is flagged; when the debuff landed less than a GCD after the GCD was ready, so
-another one wouldn't have fit, or just before it was, it is green and lost no time.
+**A cleanse that couldn't wait**: some debuffs kill quickly, so a healer who sees them coming holds the GCD to cleanse
+them as they land. Where Fight Aware knows such a debuff (Throttle, in The Epic of Alexander), the row is flagged when
+the next GCD is Esuna (or Exuviation) and starts within a second of the debuff landing on the party. When the debuff
+landed less than a GCD after the GCD was ready, so another one wouldn't have fit, or just before it was, the row is green
+and lost no time. In any other fight, a GCD held for a cleanse is time lost.
 
 **An enemy you can't hurt** is no enemy to attack: one with a status that makes it take no damage (Invincibility and the
 like), or that everyone's attacks have done nothing to for over a second, until one hurts it again. With no other enemy

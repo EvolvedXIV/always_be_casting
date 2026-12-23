@@ -31,8 +31,8 @@ internal static class GapView
             "An enemy's look-away went off between the GCDs. When the delay is within a GCD plus your margin, it's green " +
             "and isn't counted in the time lost."),
         new(GapFlags.Cleanse, FontAwesomeIcon.HandSparkles, Widgets.ForgivenColor, "Cleanse",
-            "The GCD was a cleanse for debuffs that had just landed. When no other GCD would have fit before them, it's " +
-            "green and isn't counted in the time lost."),
+            "The GCD was a cleanse for debuffs that kill quickly and had just landed. When no other GCD would have fit " +
+            "before them, it's green and isn't counted in the time lost."),
         new(GapFlags.OutOfRange, FontAwesomeIcon.RulerHorizontal, ImGuiColors.DalamudOrange, "Out of range",
             "The game refused an action, or cancelled a cast, for range or line of sight."),
         new(GapFlags.LagOnly, FontAwesomeIcon.Wifi, Widgets.LagColor, "Server lag",

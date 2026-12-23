@@ -34,8 +34,8 @@ the game does.
 - Every text players see (windows, tooltips, chat) goes to the user for review before it goes to testing. Keep it
   short and plain, about what the player sees and does, not how the plugin works.
 - When the user asks whether something is possible, answer and ask what they want; don't build it yet.
-- Show a filter, a column or a help text only where it can apply: the cleanses' are in a healer's reports only (on a DPS
-  or a tank, the user: "unnecessary clutter").
+- Show a filter, a column or a help text only where it can apply: the cleanses' are only in a healer's reports of a fight
+  with debuffs to cleanse at once (on a DPS or a tank, the user: "unnecessary clutter").
 - Never copy code from another plugin or tool (the user's rule: "I don't want any code directly copied"). cactbot,
   BossMod, XIVAnalysis, DeathRecap and the like are sources of facts only: a fight's timings, the ids of actions,
   statuses and enemies, what a number in a message means. Write the code from scratch, and check a fact against the
@@ -231,14 +231,6 @@ the game does.
       since the last that hurt it, until one hurts it again. Nor is one only others can hurt (0.1.7.0): its status names
       the one a player needs (`StatusRules.HurtOnlyBy`: a duel's Epic Villain and Epic Hero), or the player's last two
       hits or more did nothing while others' hurt it, until one of theirs hurts it;
-    - a GCD held for a cleanse (`Cleansing`, `GcdTracker.FlagCleanse`, `GapRecord.CleanseForgiven`, tested; the user,
-      a healer, waits so that the first Esuna goes off as the debuffs land): the next GCD is a cleanse, and starts at
-      most 1 s after the first debuff it could take off (the Status sheet's `CanDispel`) was seen on the party, or before
-      it with the cast still going as it lands. It is forgiven like a look-away (`GapRecord.Forgiven`: green, no total
-      counts it) when the debuff came less than a GCD after the GCD was ready, so another one wouldn't have fit, or
-      before it was (0.1.7.0, the user agreed: the same reaction was forgiven with the GCD held and counted with the GCD
-      ready just after the debuffs); else only flagged, and it counts. A row that wasn't late isn't flagged unless the
-      GCD was held. The overlay shows no flag, as for look-aways;
     - Pyretic (`StatusRules.PunishesActing`) is downtime. So is the end of a debuff that punishes acting as it runs out
       (0.1.7.0, `StatusRules.PunishesActingAtEnd`: Acceleration Bomb, Extreme Caution, Boiling, which turns into Pyretic),
       from 1 s before, as for a fight's stops, until it is gone;
@@ -256,26 +248,42 @@ the game does.
     faster. A phase only gives way to a later one, but for a fight that sends the group back (`FightPhase.Again`). A
     later phase seen within 5 s of the pull is the one the pull started in (a checkpoint): the report has no earlier one.
     Each gap has the phase its first GCD was in (`GapRecord.Phase`), and the report the names (`FightReport.Phases`). A
-    fight can also name enemies that shouldn't be attacked, or that attacking does nothing to (`Pointless`), and
+    fight can also name enemies that shouldn't be attacked, or that attacking does nothing to (`Pointless`),
     mechanics during which any action is a mistake (`StopMechanic`: downtime from 1 s before the cast ends, the user's
-    choice, until its result goes off, or 1 s after the cast).
+    choice, until its result goes off, or 1 s after the cast), and debuffs to cleanse at once (`MustCleanse`).
+  - *A GCD held for a cleanse* (`Cleansing`, `GcdTracker.FlagCleanse`, `GapRecord.CleanseForgiven`, tested; the user, a
+    healer, waits so that the first Esuna goes off as the debuffs land), only for the debuffs a fight's `MustCleanse`
+    names (`FightRecorder` hands the tracker no other): the next GCD is a cleanse, and starts at most 1 s after the first
+    of them was seen on the party, or before it with the cast still going as it lands. It is forgiven like a look-away
+    (`GapRecord.Forgiven`: green, no total counts it) when the debuff came less than a GCD after the GCD was ready, so
+    another one wouldn't have fit, or before it was (0.1.7.0, the user agreed: the same reaction was forgiven with the
+    GCD held and counted with the GCD ready just after the debuffs); else only flagged, and it counts. A row that wasn't
+    late isn't flagged unless the GCD was held. The overlay shows no flag, as for look-aways.
+
+    0.1.6.0 and 0.1.7.0 did this for any debuff a cleanse takes off, in any fight. The user: "this rule is TEA specific,
+    the mechanic itself doesn't allow a lot of margin, otherwise people die. While on other fights, is not necessarily
+    true." So what one fight's mechanic excuses goes in that fight's data, even where the game's data would let it work
+    everywhere; only what holds whatever the fight (nothing to hurt, acting punished) is for every fight.
   - *The Epic of Alexander*: P1 the pull, P2 Limit Cut's first Hawk Blaster, P3 Temporal Stasis, P4 Perfect Alexander
     (or either boss of P2, Alexander Prime or The Final Word seen first). The True Heart, targetable for about 26 s of
-    Inception Formation while Alexander isn't, takes no damage; Ordained Stillness is a stop. The healers' Throttle
-    needs nothing of its own.
+    Inception Formation while Alexander isn't, takes no damage; Ordained Stillness is a stop; Throttle (700), three for
+    each healer in P1, must be cleansed at once.
   - *The other ultimates* (0.1.7.0, the user: "do the same for all other Ultimates"), from public timelines and
     BossMod's enemy lists, none played with it yet. The Unending Coil P1 to P5, the Weapon's Refrain P1 to P4 (P4 is
     everything after Titan; some guides call Lahabrea P4 and the Ultima Weapon P5), Dragonsong's Reprise P1 to P7 (after
     P1 a wipe restarts from P2; failing to save Haurchefant in P4 sends the group back to P2), the Omega Protocol P1 to
     P6, Futures Rewritten P1 to P5, Dancing Mad P1 to P5. Only Futures Rewritten has anything more: the Fragment of
     Fate, which the group must keep alive while both bosses are gone. A boss who comes back in a later phase (Twintania,
-    Ser Adelphel...) can't be a cue for either.
+    Ser Adelphel...) can't be a cue for either. None has a debuff healers must cleanse at once, by their public
+    timelines; the closest is Futures Rewritten's Quadruple Slap, whose first hit leaves a tank a Physical Vulnerability
+    Up (4162) that can be cleansed before the second, 4 s later, unless that one goes to the other tank.
   - Dancing Mad's names of actions and some statuses are hidden in the sheets (`_rsv_...` placeholders) until the
     server sends them to a player in the duty, so a look-away's name is kept in the report (`LookAwayFlag.Name`), and
     `GameData` doesn't keep a hidden name it looked up. The rules don't need any of the hidden statuses.
-  - *Another fight*: fill in its `Phases`, `Pointless`, `Stops` and `About` (the tab's (?)) in `Fights.cs`. Testing
-    builds log what that takes: every enemy cast with its ids, every enemy there with its base id and whether it
-    counts, the debuffs landing, the phases and stops, and every stretch of 4 s or more in which no player hurt an
+  - *Another fight*: fill in its `Phases`, `Pointless`, `Stops`, `MustCleanse` and `About` (the tab's (?)) in
+    `Fights.cs`. Testing builds log what that takes: every enemy cast with its ids, every enemy there with its base id
+    and whether it counts, any debuff a cleanse takes off (the Status sheet's `CanDispel`) landing on the party when the
+    player has a cleanse, the phases and stops, and every stretch of 4 s or more in which no player hurt an
     enemy (the whole group stopping may have a reason the plugin doesn't know). Checked on 14 of the user's pulls
     (0.1.5.0's logs fed back through `GcdTracker` in a scratch app, the True Heart and Throttle's landing worked out from
     the casts): each matches its report to 0.6 s with the rules off, and 905 s lost became 796 s with them on (0.1.6.0).
@@ -340,8 +348,9 @@ the game does.
   (`GapFilter`, tested): total GCD delay equal or above (the margin, for that look only: the only filter that changes
   what counts as late and the time lost), player GCD delay and lag equal or above (−/+ in 50 ms steps; the three reset
   when the window closes), the delay types, and the Info flags (`GapFlags`, with their icons, `GapView.FlagKinds`;
-  over weaving is a category; cleanses only where `FightReport.ShowsCleanses`, tested: a healer's report, or one with a
-  GCD held for one, as a blue mage's can have) that hide rows, then None (the user's request, 0.1.4.2:
+  over weaving is a category; cleanses only where `FightReport.ShowsCleanses`, tested: a healer's report of a followed
+  fight with a `MustCleanse`, or one with a GCD held for one, as a blue mage's can have) that hide rows, then None (the
+  user's request, 0.1.4.2:
   `GapFilter.ShowUnflagged`, unticked hides the rows with nothing in the Info column, `GapFilter.HasInfo`, tested
   against `GapRecord.InfoFlags`).
   The duty overview has the same header lines and Summary.

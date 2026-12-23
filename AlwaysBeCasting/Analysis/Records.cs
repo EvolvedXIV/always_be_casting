@@ -575,8 +575,9 @@ public sealed class GapRecord
 
     /// <summary>
     /// The next GCD was a cleanse, for debuffs that landed on the party just before it: the GCD was held for them, or came
-    /// ready as the player reacted to them (reports from 0.1.6.0 on; the latter from 0.1.7.0 on). Quick enough, it is
-    /// forgiven (<see cref="CleanseForgiven"/>).
+    /// ready as the player reacted to them (reports from 0.1.6.0 on; the latter from 0.1.7.0 on). Only debuffs that can't
+    /// wait (<see cref="Fight.MustCleanse"/>; before 0.1.7.1, any). Quick enough, it is forgiven
+    /// (<see cref="CleanseForgiven"/>).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CleanseFlag? Cleanse { get; set; }
@@ -1308,12 +1309,13 @@ public sealed class FightReport
     public List<ReachedPhase>? Phases { get; set; }
 
     /// <summary>
-    /// Whether the report has any use for the cleanses (their filter, and the help that mentions them): a healer's, or one
-    /// with a GCD held for one (the blue mage has a cleanse too). On any other job they'd be "unnecessary clutter" (the
-    /// user).
+    /// Whether the report has any use for the cleanses (their filter, and the help that mentions them): a healer's of a
+    /// fight with debuffs to cleanse at once (<see cref="Fight.MustCleanse"/>), followed by Fight Aware, or one with a GCD
+    /// held for one (the blue mage has a cleanse too). In any other they'd be "unnecessary clutter" (the user).
     /// </summary>
     [JsonIgnore]
-    public bool ShowsCleanses => Role == Role.Healer || Gaps.Exists(g => g.Cleanse is not null);
+    public bool ShowsCleanses => Gaps.Exists(g => g.Cleanse is not null)
+        || (Role == Role.Healer && Phases is not null && Fights.In(TerritoryId) is { MustCleanse.Count: > 0 });
 
     /// <summary>
     /// What the plugin saw during the fight, one line per event at its time in the fight (testing builds only; the
