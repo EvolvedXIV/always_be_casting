@@ -19,10 +19,12 @@ public static partial class Fights
         Alphascape4(),
     ];
 
+    /// <summary>Exdeath's Blizzard III after a Dualcast freezes whoever isn't moving. His Fire III then is Pyretic's.</summary>
     private static Fight Deltascape4()
     {
         const uint NeoExdeath = 6055;
         const uint Almagest = 0x2417;
+        const uint BlizzardIII = 0x23FC;
 
         return new Fight(698, FightGroup.Omega, "Deltascape V4.0 (Savage)")
         {
@@ -30,6 +32,12 @@ public static partial class Fights
             [
                 new(1, "Exdeath"),
                 new(2, "Neo Exdeath", Cue.Named(NeoExdeath), Cue.CastStarts(Almagest)) { OwnPull = true },
+            ],
+            Stops = [new("Blizzard III", BlizzardIII, BlizzardIII) { Moving = true }],
+            Notes =
+            [
+                "Healers and casters: the end of the Blizzard III that freezes you if you stand still isn't measured, since you " +
+                "must be moving.",
             ],
         };
     }

@@ -377,7 +377,7 @@ internal sealed class FightRecorder : IDisposable
     /// so it began after the last scan that saw the player able to act. Other downtime is seen on its frame.
     /// </summary>
     private static double? DowntimeSince(GameSnapshot before, GameSnapshot now) =>
-        before.Downtime == Downtime.None && (now.Downtime is Downtime.NoTarget or Downtime.CantAct || now.Punished)
+        before.Downtime == Downtime.None && (now.Downtime is Downtime.NoTarget or Downtime.CantAct || now.Punished || now.MustMove)
             ? Math.Max(now.UptimeScanAt, before.Time - 0.2)
             : null;
 
@@ -436,7 +436,7 @@ internal sealed class FightRecorder : IDisposable
         };
         tracker = new GcdTracker(snapshot.Time);
         fightState = Fights.In(snapshot.TerritoryId) is { } known && fightAware(known.TerritoryId)
-            ? new FightState(known, snapshot.Time)
+            ? new FightState(known, snapshot.Time, Categories.Casts(role))
             : null;
         reader.Fight = fightState;
         reader.Immunity.Clear();
@@ -801,6 +801,7 @@ internal sealed class FightRecorder : IDisposable
         snapshot.Downtime != Downtime.MustStop ? ""
         : snapshot.MustStop ? $" ({fightState?.MustStop(now)?.Name})"
         : snapshot.StopDebuff != 0 ? $" ({data.Status(snapshot.StopDebuff).Name} is about to run out)"
+        : snapshot.MustMove ? " (must keep moving)"
         : " (every action hurts)";
 
     /// <summary>A line each time the lag meter's window ends: what the server info bar shows (testing builds only).</summary>

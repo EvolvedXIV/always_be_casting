@@ -61,6 +61,13 @@ public static class StatusRules
     public static bool PunishesActing(string description) => Says(description, "damage is taken with every action");
 
     /// <summary>
+    /// Whoever has it must keep moving while it lasts (Freezing Up), so the roles that cast (<see cref="Categories.Casts"/>)
+    /// can't.
+    /// </summary>
+    public static bool MustMove(string description) =>
+        Says(description, "failure to continue moving until this effect expires");
+
+    /// <summary>
     /// Acting as it runs out is punished, so whoever has it stops just before (Acceleration Bomb, Extreme Caution, or Boiling,
     /// which turns into Pyretic).
     /// </summary>

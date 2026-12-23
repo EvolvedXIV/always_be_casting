@@ -32,7 +32,8 @@ public readonly record struct PhaseStart(double Time, FightPhase Phase, bool Wit
 /// died sooner, changes nothing; only a fight that sends the group back returns to one (<see cref="FightPhase.Again"/>).
 /// </summary>
 /// <param name="start">When the fight started (on the plugin's clock).</param>
-public sealed class FightState(Fight fight, double start)
+/// <param name="casts">The player's role casts (<see cref="Categories.Casts"/>): it can't act when it must be moving.</param>
+public sealed class FightState(Fight fight, double start, bool casts)
 {
     /// <summary>
     /// A later phase seen this soon after the pull is where the pull started (seconds): Dragonsong's Reprise has a checkpoint
@@ -50,6 +51,8 @@ public sealed class FightState(Fight fight, double start)
     private const double RepeatSeconds = 5.0;
 
     private readonly HashSet<uint> pointless = [.. fight.Pointless];
+
+    private readonly StopMechanic[] stops = [.. fight.Stops.Where(s => casts || !s.Moving)];
 
     /// <summary>When the last phase was seen to start: none was yet.</summary>
     private double phaseAt = double.NegativeInfinity;
@@ -92,7 +95,7 @@ public sealed class FightState(Fight fight, double start)
         PhaseStart? started = null;
         foreach (var cast in casts) {
             started = Follow(Cue.CastStarts(cast.Action), cast.Start) ?? started;
-            if (Fight.Stops.FirstOrDefault(s => s.Cast == cast.Action) is { } mechanic && !SameAsStop(cast)) {
+            if (Array.Find(stops, s => s.Cast == cast.Action) is { } mechanic && !SameAsStop(cast)) {
                 stop = (mechanic, cast);
                 stopOver = null;
             }
@@ -121,7 +124,7 @@ public sealed class FightState(Fight fight, double start)
         return Follow(Cue.GoesOff(action), time);
     }
 
-    /// <summary>The mechanic for which the player must not act now, if there is one.</summary>
+    /// <summary>The mechanic for which the player must not act now, or can't as they must be moving, if there is one.</summary>
     public StopMechanic? MustStop(double time) =>
         stop is { } current && time >= current.Cast.End - StopMechanic.Before
         && time < (stopOver ?? current.Cast.End + StopMechanic.After)

@@ -235,6 +235,9 @@ public static class Categories
         _ => Role.Unknown,
     };
 
+    /// <summary>The role casts most of its GCDs, so it can't use them while it moves: healers and magical ranged.</summary>
+    public static bool Casts(Role role) => role is Role.MagicalRanged or Role.Healer;
+
     public static string Name(Role role) => role switch
     {
         Role.Tank => "Tank",

@@ -85,6 +85,7 @@ internal sealed class GameData
     private readonly HashSet<uint> cleansableStatuses;
     private readonly HashSet<uint> immuneStatuses;
     private readonly HashSet<uint> punishingStatuses;
+    private readonly HashSet<uint> movingStatuses;
     private readonly HashSet<uint> stopStatuses;
 
     /// <summary>Statuses on an enemy that let only some players hurt it, with the statuses those players have.</summary>
@@ -107,6 +108,7 @@ internal sealed class GameData
         var texts = StatusTexts();
         immuneStatuses = Described(texts, StatusRules.MakesImmune);
         punishingStatuses = Described(texts, StatusRules.PunishesActing);
+        movingStatuses = Described(texts, StatusRules.MustMove);
         stopStatuses = Described(texts, StatusRules.PunishesActingAtEnd);
 
         // Statuses that stop the player acting: stun, sleep, petrification and the like by the sheet's marks, a few by what
@@ -138,6 +140,9 @@ internal sealed class GameData
 
     /// <summary>Every action hurts whoever has it (<see cref="StatusRules.PunishesActing"/>).</summary>
     public bool PunishesActing(uint statusId) => punishingStatuses.Contains(statusId);
+
+    /// <summary>Whoever has it must keep moving (<see cref="StatusRules.MustMove"/>).</summary>
+    public bool MustMove(uint statusId) => movingStatuses.Contains(statusId);
 
     /// <summary>Acting as it runs out is punished (<see cref="StatusRules.PunishesActingAtEnd"/>).</summary>
     public bool PunishesActingAtEnd(uint statusId) => stopStatuses.Contains(statusId);

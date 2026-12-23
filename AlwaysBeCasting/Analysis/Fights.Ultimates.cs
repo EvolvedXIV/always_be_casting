@@ -112,7 +112,10 @@ public static partial class Fights
         const uint TheFinalWord = 18557;
         const uint OrdainedStillness = 18559;
         const uint StoodStill = 19040;
-        const uint Moved = 18561;
+        const uint DidNotStandStill = 18561;
+        const uint OrdainedMotion = 18558;
+        const uint Moved = 19039;
+        const uint DidNotMove = 18560;
 
         const uint Throttle = 700;
 
@@ -127,7 +130,11 @@ public static partial class Fights
                 new(4, "Perfect Alexander", Cue.Appears(PerfectAlexander), Cue.CastStarts(TheFinalWord)),
             ],
             Pointless = [TrueHeart],
-            Stops = [new("Ordained Stillness", OrdainedStillness, StoodStill, Moved)],
+            Stops =
+            [
+                new("Ordained Stillness", OrdainedStillness, StoodStill, DidNotStandStill),
+                new("Ordained Motion", OrdainedMotion, Moved, DidNotMove) { Moving = true },
+            ],
             MustCleanse = [Throttle],
             Notes =
             [
@@ -135,6 +142,7 @@ public static partial class Fights
                 "you cleanse within a second.",
                 "The True Heart takes no damage, so it doesn't count as an enemy to attack.",
                 "The end of Ordained Stillness isn't measured, since you must not act.",
+                "Healers and casters: the end of Ordained Motion isn't measured, since you must be moving.",
             ],
         };
     }
@@ -276,7 +284,9 @@ public static partial class Fights
 
     /// <summary>
     /// Kefka is a different enemy in each of his phases. In the third the party is split into duels, each with an enemy only
-    /// its own players can hurt: <see cref="StatusRules.HurtOnlyBy"/> covers them in any fight.
+    /// its own players can hurt: <see cref="StatusRules.HurtOnlyBy"/> covers them in any fight. Near its end Exdeath's Blizzard
+    /// III freezes whoever isn't moving. The fourth's Acceleration Bombs may be a lie, for which the player must be moving
+    /// instead: their last second isn't measured either way.
     /// </summary>
     private static Fight DancingMad()
     {
@@ -294,6 +304,7 @@ public static partial class Fights
         // Kefka calls the third phase's bosses in, then drives them mad.
         const uint AeroAssault = 50167;
         const uint DefinitionOfInsanity = 47842;
+        const uint BlizzardIII = 47889;
         const uint KefkaSays = 49884;
         const uint UltimaRepeater = 47936;
 
@@ -308,6 +319,12 @@ public static partial class Fights
                 new(4, "Kefka, Chaos and Neo Exdeath",
                     Cue.CastStarts(KefkaSays), Cue.Appears(KefkaAgain), Cue.Appears(ChaosAgain), Cue.Appears(NeoExdeath)),
                 new(5, "Ultima Kefka", Cue.Appears(UltimaKefka), Cue.CastStarts(UltimaRepeater)),
+            ],
+            Stops = [new("Blizzard III", BlizzardIII, BlizzardIII) { Moving = true }],
+            Notes =
+            [
+                "Healers and casters: the end of the Blizzard III that freezes you if you stand still isn't measured, since you " +
+                "must be moving.",
             ],
         };
     }

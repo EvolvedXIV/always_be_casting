@@ -57,6 +57,15 @@ public sealed class EnemyTests
         Assert.Equal(needed, StatusRules.HurtOnlyBy(description));
 
     [Theory]
+    [InlineData("Growing colder by the moment. Failure to continue moving until this effect expires will result in Deep Freeze.", true)]
+    // Only what comes after it: it says when that starts.
+    [InlineData("Inundated with ice-aspected aether. Will trigger Freezing Up when this effect expires, resulting in Deep Freeze " +
+        "if not continuously in motion.", false)]
+    [InlineData("Unable to move.", false)]
+    public void HavingToKeepMovingIsReadFromTheStatus(string description, bool moves) =>
+        Assert.Equal(moves, StatusRules.MustMove(description));
+
+    [Theory]
     // M8S's wolves and Omega's filters: the other one is still theirs to attack.
     [InlineData("Bound by wind aether and unable to deal damage to the wolf of wind.", "wolf of wind", false)]
     [InlineData("Firewall is preventing the dealing of damage to Omega-M.", "Omega-M", false)]

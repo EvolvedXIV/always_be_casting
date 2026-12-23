@@ -14,9 +14,11 @@ public sealed class FightTests
     private const uint WeaponsRefrain = 777;
     private const uint Dragonsong = 968;
     private const uint FuturesRewritten = 1238;
+    private const uint DancingMad = 1363;
     private const uint SecondCoilTurn1 = 380;
     private const uint FourthGordias = 452;
     private const uint SecondCreator = 585;
+    private const uint FourthDeltascape = 698;
     private const uint TwelfthCircle = 1154;
     private const uint FourthCruiserweight = 1263;
     private const uint FirstHeavyweight = 1321;
@@ -35,7 +37,7 @@ public sealed class FightTests
     private const uint OrdainedStillness = 18559;
     private const uint StoodStill = 19040;
 
-    private static FightState State(uint fight = Alexander, double start = 0) => new(Fights.In(fight)!, start);
+    private static FightState State(uint fight = Alexander, double start = 0, bool casts = true) => new(Fights.In(fight)!, start, casts);
 
     private static (double, int)? Scan(FightState state, double time, uint[] enemies, params SeenCast[] casts) =>
         Told(state.Scanned(time, casts, [.. enemies.Select(e => new SeenEnemy(e, 0))]));
@@ -89,7 +91,7 @@ public sealed class FightTests
     {
         Assert.Equal("The report shows the phase of each GCD, P1 to P5.", Fights.In(UnendingCoil)!.About);
         Assert.Equal("The report shows the phase of each GCD, P1 and P2.", Fights.In(TwelfthCircle)!.About);
-        Assert.Equal(4, Fights.In(Alexander)!.About.Split('\n').Length); // the phases, then each of its rules
+        Assert.Equal(5, Fights.In(Alexander)!.About.Split('\n').Length); // the phases, then each of its rules
         Assert.All(Fights.All.Where(f => f.Phases.Count == 0), f => Assert.StartsWith("This fight has a single phase", f.About));
         Assert.All(Fights.All, f => Assert.All(f.Notes, n => Assert.EndsWith(".", n)));
     }
@@ -123,11 +125,11 @@ public sealed class FightTests
         foreach (var fight in Fights.All) {
             foreach (var phase in fight.Phases) {
                 foreach (var cue in phase.Starts) {
-                    var fromThePull = new FightState(fight, 0);
+                    var fromThePull = new FightState(fight, 0, casts: false);
                     Assert.Equal(phase, Show(fromThePull, cue, 100)?.Phase);
                     Assert.Null(Show(fromThePull, cue, 101)); // once
 
-                    var fromTheOneBefore = new FightState(fight, 0);
+                    var fromTheOneBefore = new FightState(fight, 0, casts: false);
                     foreach (var earlier in fight.Phases.TakeWhile(p => p != phase).Where(p => p.Starts.Length > 0)) {
                         Show(fromTheOneBefore, earlier.Starts[0], 50);
                     }
@@ -343,6 +345,34 @@ public sealed class FightTests
         state.WentOff(104.05, StoodStill);
         Assert.Null(state.MustStop(104.1));
     }
+
+    /// <summary>Everyone must be moving as Ordained Motion goes off: only those who cast can't act then.</summary>
+    [Theory]
+    [InlineData(Alexander, 18558, 19039)]
+    [InlineData(DancingMad, 47889, 47889)] // Exdeath's Blizzard III
+    [InlineData(FourthDeltascape, 0x23FC, 0x23FC)]
+    public void OnlyHealersAndCastersAreHeldByHavingToMove(uint fight, uint action, uint resolves)
+    {
+        var healer = State(fight, casts: true);
+        var tank = State(fight, casts: false);
+        foreach (var state in new[] { healer, tank }) {
+            Scan(state, 100.1, [], new SeenCast(3, action, 100, 103.7));
+        }
+
+        Assert.Null(healer.MustStop(102.6)); // time for a cast to end before
+        Assert.NotNull(healer.MustStop(102.8));
+        Assert.Null(tank.MustStop(102.8));
+        healer.WentOff(104.05, resolves);
+        Assert.Null(healer.MustStop(104.1));
+    }
+
+    [Theory]
+    [InlineData(Role.Healer, true)]
+    [InlineData(Role.MagicalRanged, true)]
+    [InlineData(Role.PhysicalRanged, false)]
+    [InlineData(Role.Melee, false)]
+    [InlineData(Role.Tank, false)]
+    public void HealersAndMagicalRangedCast(Role role, bool casts) => Assert.Equal(casts, Categories.Casts(role));
 
     /// <summary>The savage raids' two: the action that checks is the cast itself, going off.</summary>
     [Theory]

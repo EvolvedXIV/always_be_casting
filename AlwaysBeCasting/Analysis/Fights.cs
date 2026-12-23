@@ -76,8 +76,8 @@ public sealed record FightPhase(int Number, string Name, params Cue[] Starts)
 }
 
 /// <summary>
-/// A mechanic that punishes any action as its cast ends: the time around that isn't measured, as when the player can't
-/// act.
+/// A mechanic that punishes any action as its cast ends (or, <see cref="Moving"/>, standing still): the time around that isn't
+/// measured, as when the player can't act.
 /// </summary>
 /// <param name="Cast">The enemy's cast (Action row).</param>
 /// <param name="Resolves">The actions that go off when it has been checked (Action rows): the player may act again.</param>
@@ -88,6 +88,13 @@ public sealed record StopMechanic(string Name, uint Cast, params uint[] Resolves
 
     /// <summary>With no <see cref="Resolves"/> seen, it is over this long after the cast's end (seconds).</summary>
     public const double After = 1.0;
+
+    /// <summary>
+    /// It punishes standing still instead: the player must be moving then. Only for the roles that cast
+    /// (<see cref="Categories.Casts"/>): the others act as they move. In the user's logs a healer lost 2.6 s or more to
+    /// Ordained Motion in each of the six pulls that had one.
+    /// </summary>
+    public bool Moving { get; init; }
 }
 
 /// <summary>
