@@ -30,9 +30,9 @@ internal sealed class OverlayPainter : IDisposable
     /// <summary>The time lost on the Detailed overlay.</summary>
     private const float DelaySize = 24;
 
-    // On the Simplified one: what 0.1.10.1 drew, by as much as the user asked for on seeing it.
+    // On the Simplified one: what 0.1.10.1 drew (the game's fonts at 20, 14 and 18 pt), by as much as the user asked for.
     /// <summary>The time lost.</summary>
-    private const float HitSize = 1.4f * 30.67f;
+    private const float HitSize = 1.4f * 26.67f;
 
     /// <summary>The lag beside it.</summary>
     private const float HitLagSize = 1.2f * 18.67f;
