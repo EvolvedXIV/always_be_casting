@@ -104,7 +104,7 @@ internal sealed class OverlayWindow : Window, IDisposable
         }
 
         // Only the Detailed overlay's plain look is a window like any other: the others' backgrounds are drawn with them.
-        painter.Begin(Settings.Look, Settings.Scale);
+        painter.Begin(Settings.Mode, Settings.Look, Settings.Scale);
         Flags = DrawsBackground ? flags | ImGuiWindowFlags.NoBackground : flags;
         BgAlpha = Settings.BackgroundAlpha;
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, painter.Padding);
@@ -119,7 +119,7 @@ internal sealed class OverlayWindow : Window, IDisposable
     {
         var settings = Settings;
         if (DrawsBackground) {
-            painter.Background(settings.Mode, ImGui.GetWindowPos(), ImGui.GetWindowPos() + ImGui.GetWindowSize(),
+            painter.Background(ImGui.GetWindowPos(), ImGui.GetWindowPos() + ImGui.GetWindowSize(),
                 settings.Look == OverlayLook.PartyList ? settings.BandAlpha : settings.BackgroundAlpha);
         }
 
@@ -175,12 +175,10 @@ internal sealed class OverlayWindow : Window, IDisposable
             return;
         }
 
-        ImGui.SetWindowFontScale(Settings.Scale);
-        if (ImGui.Button("Report")) {
+        if (painter.Button("Report")) {
             openReport();
         }
 
-        ImGui.SetWindowFontScale(1);
         painter.TextBeside(text);
     }
 
