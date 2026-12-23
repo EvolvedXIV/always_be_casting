@@ -81,10 +81,7 @@ public static partial class Fights
                 new(4, "Lahabrea and the Ultima Weapon",
                     Cue.GoesOff(Freefire), Cue.Appears(MagitekBit), Cue.Appears(Lahabrea), Cue.Appears(UltimaWeapon)),
             ],
-            KeepAlive =
-            [
-                new(Garuda, LastHp) { Until = Woken }, new(Ifrit, LastHp) { Until = Woken }, new(Titan, LastHp) { Until = Woken },
-            ],
+            KeepAlive = [new(Garuda, LastHp, Woken), new(Ifrit, LastHp, Woken), new(Titan, LastHp, Woken)],
             Notes =
             [
                 "P4 is everything after Titan: Lahabrea and the Ultima Weapon.",

@@ -353,7 +353,7 @@ internal sealed unsafe class GameReader(GameData data)
                     var state = Fight is { } fight && fight.IsPointless(npc.BaseId) ? EnemyState.Pointless
                         : Immunity.IsImmune(npc.EntityId, immune) ? EnemyState.Immune
                         : Immunity.IsImmuneToPlayer(npc.EntityId) || IsSomeoneElses(npc, player) ? EnemyState.NotYours
-                        : Fight is { } known && known.MustLive(npc.BaseId, hpShare, id => HasStatus(npc, s => s == id), AnyPlayerHas)
+                        : Fight is { } known && known.MustLive(npc.BaseId, hpShare, id => HasStatus(npc, s => s == id))
                             ? EnemyState.MustLive
                         : EnemyState.Counts;
                     seen.Add(new EnemySeen(npc.EntityId, npc.BaseId, npc.NameId, state, hpShare));
@@ -433,18 +433,6 @@ internal sealed unsafe class GameReader(GameData data)
         }
 
         return data.EnglishEnemyName(enemy.NameId);
-    }
-
-    /// <summary>Any player there, dead or not, has a status.</summary>
-    private static bool AnyPlayerHas(uint statusId)
-    {
-        foreach (var obj in Service.ObjectTable) {
-            if (obj is IPlayerCharacter other && HasStatus(other, id => id == statusId)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>

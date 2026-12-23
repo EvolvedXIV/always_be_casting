@@ -108,12 +108,12 @@ internal static class Guides
     private static void FightAware()
     {
         TextPage.Paragraph(
-            "Follows the phases and mechanics of the fights it supports, so the time you couldn't attack or act isn't " +
-            "counted as lost. The Report also shows the phase of each GCD (P1, P2...).");
+            "Follows the phases and mechanics of every ultimate and savage raid, so the time you couldn't attack or act " +
+            "isn't counted as lost. The Report also shows the phase of each GCD (P1, P2...).");
         TextPage.Paragraph(
-            "Every supported fight is on at first; hover its (?) to see what's taken into account. Greyed-out fights " +
-            "aren't supported yet. A change applies from the next pull.");
-        TextPage.Paragraph("In every fight, supported or not:");
+            "Every fight is on at first; hover its (?) to see what's taken into account. A change applies from the next " +
+            "pull.");
+        TextPage.Paragraph("In any other fight too:");
         TextPage.Bullet("An enemy you can't hurt doesn't count as something to attack.");
         TextPage.Bullet(
             "Time when any action would hurt you isn't measured: Pyretic, or the last second of a debuff like " +

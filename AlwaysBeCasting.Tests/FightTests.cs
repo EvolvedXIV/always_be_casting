@@ -20,7 +20,6 @@ public sealed class FightTests
     private const uint SecondCreator = 585;
     private const uint FourthDeltascape = 698;
     private const uint TwelfthCircle = 1154;
-    private const uint FourthCruiserweight = 1263;
     private const uint FirstHeavyweight = 1321;
     private const uint ThirdHeavyweight = 1325;
 
@@ -82,7 +81,7 @@ public sealed class FightTests
             var wanted = fight.Phases.SelectMany(p => p.Starts.Concat(p.AfterPrevious).Concat(p.Again))
                 .Where(c => c.Kind == CueKind.GoesOff).Select(c => c.Id).Concat(fight.Stops.SelectMany(s => s.Resolves));
             Assert.Equal(wanted.ToHashSet(), fight.WatchedActions);
-            Assert.All(fight.KeepAlive, k => Assert.True(k is { Below: > 0 and < 1 } && k.Until is null == k.While.Count > 0));
+            Assert.All(fight.KeepAlive, k => Assert.InRange(k.Below, 0.01, 0.99));
         }
     }
 
@@ -300,22 +299,10 @@ public sealed class FightTests
         const uint Woken = 1529;
 
         var state = State(WeaponsRefrain);
-        Assert.False(state.MustLive(Garuda, 0.30, _ => false, _ => false)); // still a lot of her to go through
-        Assert.True(state.MustLive(Garuda, 0.04, _ => false, _ => false));
-        Assert.False(state.MustLive(Garuda, 0.04, s => s == Woken, _ => false));
-        Assert.False(state.MustLive(UltimaWeapon, 0.04, _ => false, _ => false)); // the last boss may die
-    }
-
-    [Fact]
-    public void AWolfMustNotDieWhileAPlayerNeedsItsFont()
-    {
-        const uint WolfOfWind = 0x472B;
-        const uint WindborneEnd = 4392;
-
-        var state = State(FourthCruiserweight);
-        Assert.False(state.MustLive(WolfOfWind, 0.40, _ => false, s => s == WindborneEnd));
-        Assert.True(state.MustLive(WolfOfWind, 0.20, _ => false, s => s == WindborneEnd));
-        Assert.False(state.MustLive(WolfOfWind, 0.20, _ => false, _ => false)); // everyone is rid of it: kill it
+        Assert.False(state.MustLive(Garuda, 0.30, _ => false)); // still a lot of her to go through
+        Assert.True(state.MustLive(Garuda, 0.04, _ => false));
+        Assert.False(state.MustLive(Garuda, 0.04, s => s == Woken));
+        Assert.False(state.MustLive(UltimaWeapon, 0.04, _ => false)); // the last boss may die
     }
 
     [Fact]

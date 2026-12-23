@@ -56,8 +56,10 @@ your GCDs in duties and against training dummies ("always be casting").
 - **Fight Aware** (its own tab in the settings): in the fights it knows, the plugin follows the phases and mechanics
   from what the bosses do, never from a clock, so a phase you cut short changes nothing. The report shows the phase of
   each GCD (P1, P2...), and the time a mechanic leaves you nothing to attack, or during which you must not act, isn't
-  counted. Nor is a GCD a healer holds to cleanse debuffs that kill quickly (Throttle, in The Epic of Alexander). It
-  knows every ultimate raid; the Arcadion's savage raids are listed, and come later. Each fight can be turned off.
+  counted. Nor is what a mechanic asks of one role: a GCD a healer holds to cleanse debuffs that kill quickly
+  (Throttle, in The Epic of Alexander), or the moment healers and casters must be moving (Ordained Motion, there too).
+  It knows every ultimate and every savage raid, from The Second Coil of Bahamut to The Arcadion. Each fight can be
+  turned off.
 - **A margin per role** (tank, healer, melee, physical ranged, magical ranged): a GCD counts as late when it's more than
   that late. Defaults: 50 ms, and 100 ms for healers and magical ranged.
 - **Practice on a training dummy**: outside a duty, a fight against a striking dummy is recorded too, from when you

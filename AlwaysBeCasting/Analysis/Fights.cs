@@ -99,18 +99,12 @@ public sealed record StopMechanic(string Name, uint Cast, params uint[] Resolves
 
 /// <summary>
 /// An enemy the group must not kill yet, so that it holds its attacks when little of the enemy is left: a primal that hasn't
-/// awakened, a wolf while the players still need its font.
+/// awakened.
 /// </summary>
 /// <param name="Enemy">BNpcBase row.</param>
 /// <param name="Below">The share of its HP below which not attacking it is right.</param>
-public sealed record KeepAlive(uint Enemy, double Below)
-{
-    /// <summary>It may die once it has this status (Status row).</summary>
-    public uint? Until { get; init; }
-
-    /// <summary>It may not while any player has one of these (Status rows).</summary>
-    public IReadOnlyList<uint> While { get; init; } = [];
-}
+/// <param name="Until">It may die once it has this status (Status row).</param>
+public sealed record KeepAlive(uint Enemy, double Below, uint Until);
 
 /// <summary>A fight the Fight Aware tab lists: its phases, and what is special about its mechanics.</summary>
 /// <param name="TerritoryId">The place (TerritoryType row); its name is the Duty Finder's.</param>

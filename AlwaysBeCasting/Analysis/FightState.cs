@@ -80,10 +80,8 @@ public sealed class FightState(Fight fight, double start, bool casts)
     /// <param name="enemy">BNpcBase row.</param>
     /// <param name="hpShare">The share of its HP it has left.</param>
     /// <param name="hasStatus">Whether the enemy has a status.</param>
-    /// <param name="playersHave">Whether any player has a status.</param>
-    public bool MustLive(uint enemy, double hpShare, Func<uint, bool> hasStatus, Func<uint, bool> playersHave) =>
-        Fight.KeepAlive.Any(k => k.Enemy == enemy && hpShare < k.Below
-            && (k.Until is { } until ? !hasStatus(until) : k.While.Any(playersHave)));
+    public bool MustLive(uint enemy, double hpShare, Func<uint, bool> hasStatus) =>
+        Fight.KeepAlive.Any(k => k.Enemy == enemy && hpShare < k.Below && !hasStatus(k.Until));
 
     /// <summary>This debuff kills quickly unless it is cleansed (Status row).</summary>
     public bool MustCleanse(uint status) => Fight.MustCleanse.Contains(status);
