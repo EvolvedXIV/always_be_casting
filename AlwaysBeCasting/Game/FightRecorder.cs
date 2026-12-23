@@ -33,6 +33,9 @@ internal sealed class LiveView
 
     public string Duty { get; init; } = "";
 
+    /// <summary>The kind of duty the fight is in (or a training dummy): the settings may leave the overlay or reports out there.</summary>
+    public DutyKind Kind { get; init; }
+
     /// <summary>The fight's duty run (<see cref="FightReport.RunId"/>).</summary>
     public string? RunId { get; init; }
 
@@ -102,8 +105,13 @@ internal sealed class FightRecorder : IDisposable
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly GameData data;
 
-    /// <summary>The settings: whether fights in a kind of duty (or at a training dummy) are tracked.</summary>
+    /// <summary>
+    /// The settings: whether fights in a kind of duty (or at a training dummy) are tracked, for a report, the overlay or both.
+    /// </summary>
     private readonly Func<DutyKind, bool> tracks;
+
+    /// <summary>The settings: whether such a fight gets a report, looked at as it ends.</summary>
+    private readonly Func<DutyKind, bool> reports;
 
     /// <summary>The settings: whether the server info bar's lag is measured everywhere, not only in tracked fights.</summary>
     private readonly Func<bool> lagEverywhere;
@@ -132,6 +140,9 @@ internal sealed class FightRecorder : IDisposable
 
     /// <summary>The fight in progress is against a training dummy, outside a duty.</summary>
     private bool dummyFight;
+
+    /// <summary>Where the fight in progress is.</summary>
+    private DutyKind fightKind;
 
     /// <summary>A dummy fight ended for lack of action: no other starts until the player acts again.</summary>
     private bool dummyIdle;
@@ -165,10 +176,12 @@ internal sealed class FightRecorder : IDisposable
     private volatile bool dutyCompleted;
 
     public FightRecorder(
-        GameData data, Func<DutyKind, bool> tracks, Func<bool> lagEverywhere, Func<uint, bool> fightAware)
+        GameData data, Func<DutyKind, bool> tracks, Func<DutyKind, bool> reports, Func<bool> lagEverywhere,
+        Func<uint, bool> fightAware)
     {
         this.data = data;
         this.tracks = tracks;
+        this.reports = reports;
         this.lagEverywhere = lagEverywhere;
         this.fightAware = fightAware;
         reader = new GameReader(data);
@@ -180,7 +193,7 @@ internal sealed class FightRecorder : IDisposable
         Service.DutyState.DutyCompleted += OnDutyCompleted;
     }
 
-    /// <summary>A fight with at least one gap between GCDs ended.</summary>
+    /// <summary>A fight with at least one gap between GCDs ended, where the settings want a report.</summary>
     public event Action<FightReport>? FightEnded;
 
     /// <summary>The latest view; replaced, never changed.</summary>
@@ -255,7 +268,7 @@ internal sealed class FightRecorder : IDisposable
             }
             else if (!untrackedNoted) {
                 untrackedNoted = true;
-                Note(now, $"NOT TRACKED: {KindOf(snapshot)} is turned off in the settings");
+                Note(now, $"NOT TRACKED: {KindOf(snapshot)} has neither a report nor the overlay in the settings");
             }
         }
 
@@ -368,7 +381,8 @@ internal sealed class FightRecorder : IDisposable
     /// </summary>
     /// <remarks>
     /// Only where the settings track it (<see cref="tracks"/>): checked when a fight would start, so turning a kind off
-    /// lets the fight in progress end as usual, and turning one on during a combat starts tracking it then.
+    /// lets the fight in progress go on, and turning one on during a combat starts tracking it then. Whether the overlay
+    /// shows it is looked at every frame, and whether it gets a report as it ends (<see cref="reports"/>).
     /// </remarks>
     private bool Fighting(GameSnapshot snapshot) =>
         snapshot.InCombat && !snapshot.PvP
@@ -427,6 +441,7 @@ internal sealed class FightRecorder : IDisposable
     {
         var (job, role) = GameData.Job(snapshot.ClassJobId);
         dummyFight = !snapshot.InDuty;
+        fightKind = KindOf(snapshot);
         var started = DateTime.UtcNow;
         fight = new FightReport
         {
@@ -544,11 +559,12 @@ internal sealed class FightRecorder : IDisposable
         report.DebugLog = fightLog?.Lines;
         fightLog = null;
 #endif
-        // The overlay's Report button opens the last fight that made a report.
-        if (report.Gaps.Count > 0) {
-            lastReportId = report.Id;
+        // The overlay's Report button opens the last fight that made a report: with none wanted here, there is none to open.
+        if (!reports(fightKind)) {
+            lastReportId = null;
         }
-        if (report.Gaps.Count > 0) {
+        else if (report.Gaps.Count > 0) {
+            lastReportId = report.Id;
             FightEnded?.Invoke(report);
         }
     }
@@ -952,6 +968,7 @@ internal sealed class FightRecorder : IDisposable
                 InDuty = inDuty,
                 StartedUtc = fight.StartedUtc,
                 Duty = fight.Duty,
+                Kind = fightKind,
                 RunId = fight.RunId,
                 Enemy = fight.Enemy,
                 Job = fight.Job,
@@ -977,6 +994,7 @@ internal sealed class FightRecorder : IDisposable
                 ReportId = lastReportId,
                 StartedUtc = Live.StartedUtc,
                 Duty = Live.Duty,
+                Kind = Live.Kind,
                 RunId = Live.RunId,
                 Enemy = Live.Enemy,
                 Job = Live.Job,

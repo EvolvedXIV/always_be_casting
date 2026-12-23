@@ -57,8 +57,8 @@ public sealed class OverlaySettings
     public bool ServerInfoLag;
 
     /// <summary>
-    /// Measure that lag everywhere the player uses actions, not only in the fights the Duties tab tracks (the user's
-    /// "ignore the Duties filter").
+    /// Measure that lag everywhere the player uses actions, not only in the fights the Duties tab has a tick for (the
+    /// user's "ignore the Duties filter").
     /// </summary>
     public bool ServerInfoLagEverywhere;
 
@@ -133,8 +133,9 @@ public sealed class ReportSettings
 }
 
 /// <summary>
-/// Where fights are tracked (the overlay and the reports), split like the Duty Finder into regular and high-end duty
-/// (the user's design); all on by default. PvP never is.
+/// The kinds of duty something is on for, split like the Duty Finder into regular and high-end duty (the user's design); all
+/// on by default. One for the reports and one for the overlay: the Duties tab's two columns (the user's, 0.1.9.0). A fight is
+/// tracked where either is on; PvP never is.
 /// </summary>
 [Serializable]
 public sealed class DutySettings
@@ -155,20 +156,27 @@ public sealed class DutySettings
     public bool UltimateRaids = true;
     public bool HighEndOtherDuties = true;
 
-    public bool Tracks(DutyKind kind) => kind switch
+    public bool IsOn(DutyKind kind) => Of(kind);
+
+    /// <summary>The kind's own setting, for its tick box.</summary>
+    public ref bool Of(DutyKind kind)
     {
-        DutyKind.TrainingDummy => TrainingDummies,
-        DutyKind.Dungeon => Dungeons,
-        DutyKind.Trial => Trials,
-        DutyKind.Raid => Raids,
-        DutyKind.AllianceRaid => AllianceRaids,
-        DutyKind.SavageRaid => SavageRaids,
-        DutyKind.HighEndTrial => HighEndTrials,
-        DutyKind.ChaoticAllianceRaid => ChaoticAllianceRaids,
-        DutyKind.Ultimate => UltimateRaids,
-        DutyKind.HighEndOther => HighEndOtherDuties,
-        _ => OtherDuties,
-    };
+        switch (kind) {
+            case DutyKind.TrainingDummy: return ref TrainingDummies;
+            case DutyKind.Dungeon: return ref Dungeons;
+            case DutyKind.Trial: return ref Trials;
+            case DutyKind.Raid: return ref Raids;
+            case DutyKind.AllianceRaid: return ref AllianceRaids;
+            case DutyKind.SavageRaid: return ref SavageRaids;
+            case DutyKind.HighEndTrial: return ref HighEndTrials;
+            case DutyKind.ChaoticAllianceRaid: return ref ChaoticAllianceRaids;
+            case DutyKind.Ultimate: return ref UltimateRaids;
+            case DutyKind.HighEndOther: return ref HighEndOtherDuties;
+            default: return ref OtherDuties;
+        }
+    }
+
+    public DutySettings Clone() => (DutySettings)MemberwiseClone();
 }
 
 /// <summary>

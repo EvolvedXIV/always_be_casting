@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -6,6 +7,7 @@ using AlwaysBeCasting.Configuration;
 using AlwaysBeCasting.Game;
 using AlwaysBeCasting.Reports;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 
@@ -17,6 +19,32 @@ namespace AlwaysBeCasting.Windows;
 /// </summary>
 internal sealed class ConfigWindow : Window
 {
+    /// <summary>
+    /// The Duties tab's rows, by section, in its order (the user's: training dummies first, then as in the Duty Finder).
+    /// </summary>
+    private static readonly (string Title, DutyRow[] Rows)[] DutySections =
+    [
+        ("", [new(DutyKind.TrainingDummy, "Training dummies", "Striking dummies outside duties.")]),
+        ("Regular Duty",
+        [
+            new(DutyKind.Dungeon, "Dungeons"),
+            new(DutyKind.Trial, "Trials", "Normal and hard."),
+            new(DutyKind.Raid, "Raids", "Normal raids."),
+            new(DutyKind.AllianceRaid, "Alliance raids"),
+            new(DutyKind.Other, "Other duties",
+                "Everything else, like guildhests, deep dungeons, variant and criterion dungeons (not savage), Eureka, " +
+                "Bozja, Occult Crescent, treasure dungeons, quest battles and the Masked Carnivale."),
+        ]),
+        ("High-end Duty",
+        [
+            new(DutyKind.SavageRaid, "Savage raids", "Every savage raid, the older ones too."),
+            new(DutyKind.HighEndTrial, "Trials", "Extreme and unreal."),
+            new(DutyKind.ChaoticAllianceRaid, "Chaotic alliance raids"),
+            new(DutyKind.Ultimate, "Ultimate raids"),
+            new(DutyKind.HighEndOther, "Other duties", "Savage criterion dungeons."),
+        ]),
+    ];
+
     private readonly Plugin plugin;
     private readonly PluginConfiguration config;
 
@@ -99,7 +127,9 @@ internal sealed class ConfigWindow : Window
     {
         var o = config.Overlay;
         var changed = ImGui.Checkbox("Show the overlay in duties", ref o.Enabled);
-        Widgets.HelpMarker("Live numbers for the fight in progress. While this window is open it shows a preview you can move.");
+        Widgets.HelpMarker(
+            "Live numbers for the fight in progress, in the duties you tick for it (Duties tab). While this window is open it " +
+            "shows a preview you can move.");
 
         using (ImRaii.Disabled(!o.Enabled)) {
             Widgets.SectionHeader("What it shows");
@@ -164,8 +194,8 @@ internal sealed class ConfigWindow : Window
         using (ImRaii.Disabled(!o.ServerInfoLag)) {
             changed |= ImGui.Checkbox("Ignore the Duties tab (measure everywhere)", ref o.ServerInfoLagEverywhere);
             Widgets.HelpMarker(
-                "Measures your lag everywhere you use actions: in the open world, in PvP, and in duty types turned off " +
-                "in the Duties tab. Otherwise, only in the fights you track.");
+                "Measures your lag everywhere you use actions: in the open world, in PvP, and in duty types with no tick " +
+                "in the Duties tab. Otherwise, only where Report or Overlay is ticked there.");
         }
 
         return changed;
@@ -219,46 +249,97 @@ internal sealed class ConfigWindow : Window
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
         ImGui.TextDisabled(
-            "A report is made after each fight you track (Duties tab), grouped by duty. The fights of the last " +
+            "A report is made after each fight in the duties you tick for it (Duties tab), grouped by duty. The fights of the last " +
             $"{ReportStore.RecentLimit} duties are kept; saved duties are kept until you delete them.");
         ImGui.PopTextWrapPos();
         return changed;
     }
 
+    /// <summary>
+    /// A table: a row for each kind of duty, with a tick box for its report and one for the overlay (the user's design,
+    /// 0.1.9.0; one for both before).
+    /// </summary>
     private bool DrawDutiesTab()
     {
-        var d = config.Duties;
-        var changed = ImGui.Checkbox("Training dummies", ref d.TrainingDummies);
-        Widgets.HelpMarker("Striking dummies outside duties.");
+        const ImGuiTableFlags Flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.BordersInnerH
+            | ImGuiTableFlags.NoHostExtendX | ImGuiTableFlags.NoSavedSettings;
+        var changed = false;
+        using (var table = ImRaii.Table("##duties", 3, Flags)) {
+            if (table) {
+                ImGui.TableSetupColumn("##duty", ImGuiTableColumnFlags.WidthFixed, 230 * Widgets.Scale, 0);
+                ImGui.TableSetupColumn("##report", ImGuiTableColumnFlags.WidthFixed, 80 * Widgets.Scale, 0);
+                ImGui.TableSetupColumn("##overlay", ImGuiTableColumnFlags.WidthFixed, 80 * Widgets.Scale, 0);
+                ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
+                ImGui.TableSetColumnIndex(1);
+                CenteredText("Report");
+                Widgets.Tooltip("A report after each fight, with its line in the chat log.");
+                ImGui.TableSetColumnIndex(2);
+                CenteredText("Overlay");
+                Widgets.Tooltip("The overlay during the fights and, after the duty, its summary.");
 
-        Widgets.SectionHeader("Regular Duty");
-        changed |= ImGui.Checkbox("Dungeons", ref d.Dungeons);
-        changed |= ImGui.Checkbox("Trials", ref d.Trials);
-        Widgets.HelpMarker("Normal and hard.");
-        changed |= ImGui.Checkbox("Raids", ref d.Raids);
-        Widgets.HelpMarker("Normal raids.");
-        changed |= ImGui.Checkbox("Alliance raids", ref d.AllianceRaids);
-        changed |= ImGui.Checkbox("Other duties", ref d.OtherDuties);
-        Widgets.HelpMarker(
-            "Everything else, like guildhests, deep dungeons, variant and criterion dungeons (not savage), Eureka, " +
-            "Bozja, Occult Crescent, treasure dungeons, quest battles and the Masked Carnivale.");
+                foreach (var (title, rows) in DutySections) {
+                    if (title.Length > 0) {
+                        ImGui.TableNextRow();
+                        ImGui.TableNextColumn();
+                        ImGui.Spacing();
+                        ImGui.TextColored(ImGuiColors.DalamudViolet, title);
+                    }
 
-        Widgets.SectionHeader("High-end Duty");
-        changed |= ImGui.Checkbox("Savage raids", ref d.SavageRaids);
-        Widgets.HelpMarker("Every savage raid, the older ones too.");
-        changed |= ImGui.Checkbox("Trials##highEnd", ref d.HighEndTrials);
-        Widgets.HelpMarker("Extreme and unreal.");
-        changed |= ImGui.Checkbox("Chaotic alliance raids", ref d.ChaoticAllianceRaids);
-        changed |= ImGui.Checkbox("Ultimate raids", ref d.UltimateRaids);
-        changed |= ImGui.Checkbox("Other duties##highEnd", ref d.HighEndOtherDuties);
-        Widgets.HelpMarker("Savage criterion dungeons.");
+                    foreach (var row in rows) {
+                        changed |= DrawDuty(row);
+                    }
+                }
+            }
+        }
 
         ImGui.Spacing();
-        ImGui.PushTextWrapPos(0);
-        ImGui.TextDisabled("Where a type is off, there's no overlay and no report. PvP is never tracked.");
-        ImGui.PopTextWrapPos();
+        if (!config.Overlay.Enabled) {
+            ImGui.TextDisabled("The overlay is turned off in the Overlay tab.");
+        }
+
+        ImGui.TextDisabled("PvP is never tracked.");
         return changed;
     }
+
+    /// <summary>A kind of duty: its name, and its two tick boxes.</summary>
+    private bool DrawDuty(DutyRow row)
+    {
+        using var id = ImRaii.PushId((int)row.Kind);
+        ImGui.TableNextRow();
+        ImGui.TableNextColumn();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(row.Name);
+        if (row.Help.Length > 0) {
+            Widgets.HelpMarker(row.Help);
+        }
+
+        ImGui.TableNextColumn();
+        var changed = CenteredCheckbox("##report", ref config.Duties.Of(row.Kind));
+
+        ImGui.TableNextColumn();
+        using (ImRaii.Disabled(!config.Overlay.Enabled)) {
+            changed |= CenteredCheckbox("##overlay", ref (config.OverlayDuties ??= config.Duties.Clone()).Of(row.Kind));
+        }
+
+        return changed;
+    }
+
+    /// <summary>Text in the middle of a table's cell.</summary>
+    private static void CenteredText(string text)
+    {
+        Center(ImGui.CalcTextSize(text).X);
+        ImGui.TextUnformatted(text);
+    }
+
+    /// <summary>A tick box in the middle of a table's cell.</summary>
+    private static bool CenteredCheckbox(string label, ref bool value)
+    {
+        Center(ImGui.GetFrameHeight());
+        return ImGui.Checkbox(label, ref value);
+    }
+
+    private static void Center(float width) =>
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, (ImGui.GetContentRegionAvail().X - width) / 2));
 
     /// <summary>
     /// A switch for everything, then one for each fight, in sections that open and close like the report's (the user's
@@ -320,4 +401,8 @@ internal sealed class ConfigWindow : Window
 
         return name;
     }
+
+    /// <summary>A row of the Duties tab.</summary>
+    /// <param name="Help">What its (?) says; empty for none.</param>
+    private sealed record DutyRow(DutyKind Kind, string Name, string Help = "");
 }

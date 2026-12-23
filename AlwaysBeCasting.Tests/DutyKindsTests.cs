@@ -67,10 +67,35 @@ public sealed class DutyKindsTests
     }
 
     [Fact]
-    public void EveryKindIsTrackedAtFirst()
+    public void EveryKindIsOnAtFirst()
     {
         var duties = new DutySettings();
-        Assert.All(Enum.GetValues<DutyKind>(), kind => Assert.True(duties.Tracks(kind)));
+        Assert.All(Enum.GetValues<DutyKind>(), kind => Assert.True(duties.IsOn(kind)));
+    }
+
+    [Fact]
+    public void ATickBoxChangesItsKindOnly()
+    {
+        // Through the reference the tab's tick box gets, one kind after the other.
+        foreach (var kind in Enum.GetValues<DutyKind>()) {
+            var duties = new DutySettings();
+            duties.Of(kind) = false;
+            Assert.Equal([kind], Enum.GetValues<DutyKind>().Where(k => !duties.IsOn(k)));
+        }
+    }
+
+    [Fact]
+    public void TheOverlaysChoicesStartAsTheReportsButAreItsOwn()
+    {
+        // What an update from 0.1.8.0 does: the one setting it had becomes both.
+        var reports = new DutySettings { Dungeons = false, UltimateRaids = false };
+        var overlay = reports.Clone();
+        Assert.Equal([DutyKind.Dungeon, DutyKind.Ultimate], Enum.GetValues<DutyKind>().Where(k => !overlay.IsOn(k)));
+
+        overlay.Of(DutyKind.Dungeon) = true;
+        reports.Of(DutyKind.Trial) = false;
+        Assert.False(reports.IsOn(DutyKind.Dungeon));
+        Assert.True(overlay.IsOn(DutyKind.Trial));
     }
 
     [Theory]
@@ -102,7 +127,7 @@ public sealed class DutyKindsTests
             case DutyKind.HighEndOther: duties.HighEndOtherDuties = false; break;
         }
 
-        Assert.False(duties.Tracks(off));
-        Assert.All(Enum.GetValues<DutyKind>().Where(k => k != off), kind => Assert.True(duties.Tracks(kind)));
+        Assert.False(duties.IsOn(off));
+        Assert.All(Enum.GetValues<DutyKind>().Where(k => k != off), kind => Assert.True(duties.IsOn(kind)));
     }
 }
