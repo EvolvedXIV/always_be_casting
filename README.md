@@ -71,12 +71,13 @@ your GCDs in duties and against training dummies ("always be casting").
   the dummies in one place are grouped the same way.
 - **The last 20 duties are kept**, across restarts; save a duty to keep it for good. The chat summary after each
   fight has a **[Report]** link that opens it.
-- **Choose where it tracks** (the settings' Duties tab), split like the Duty Finder: training dummies; Regular Duty
+- **Choose where you want what** (the settings' Duties tab): a table with a row for each type of duty, and a tick box for
+  its **Report** and one for the **Overlay**. The types are split like the Duty Finder: training dummies; Regular Duty
   (dungeons, normal and hard trials, normal raids, alliance raids, and other duties: guildhests, deep dungeons, variant
   and criterion dungeons that aren't savage, field operations, treasure dungeons, quest battles, the Masked
   Carnivale...); High-end Duty (every savage raid, the older ones too, extreme and unreal trials, chaotic alliance
-  raids, ultimate raids, and other duties: savage criterion dungeons). Each is on or off; all on at first. Where a type
-  is off there's no overlay and no report. PvP is never tracked.
+  raids, ultimate raids, and other duties: savage criterion dungeons). Everything is ticked at first. With only the
+  Overlay, nothing is kept and there's no line in the chat log. PvP is never tracked.
 - **A welcome window** the first time, with links to the settings and the reports, and a **?** at the top of the
   report and the settings that opens a guide to each.
 

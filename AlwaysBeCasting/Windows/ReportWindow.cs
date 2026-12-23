@@ -117,7 +117,12 @@ internal sealed class ReportWindow : Window
 
     public override void Draw()
     {
+        // The fight in progress, unless it won't have a report.
         var live = plugin.Recorder.Live;
+        if (!plugin.Configuration.ReportsIn(live.Kind)) {
+            live = Game.LiveView.Empty;
+        }
+
         var store = plugin.Reports.Store;
         var recent = store.Recent;
         var saved = store.Saved;

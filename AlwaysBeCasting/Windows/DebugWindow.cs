@@ -76,7 +76,7 @@ internal sealed class DebugWindow : Window
         var lag = plugin.Recorder.Lag;
         return string.Create(CultureInfo.InvariantCulture,
             $"""
-            Time {s.Time:0.000}  territory {s.TerritoryId} ({s.DutyKind}, {(plugin.Configuration.Duties.Tracks(s.DutyKind) ? "tracked" : "not tracked")})  job {s.ClassJobId}  entity {s.EntityId:X}
+            Time {s.Time:0.000}  territory {s.TerritoryId} ({s.DutyKind}, report {(plugin.Configuration.ReportsIn(s.DutyKind) ? "on" : "off")}, overlay {(plugin.Configuration.ShowsOverlayIn(s.DutyKind) ? "on" : "off")})  job {s.ClassJobId}  entity {s.EntityId:X}
             In duty {s.InDuty}  in combat {s.InCombat}  dummy {s.DummyFight}  PvP {s.PvP}  fight {(live.Fighting ? "running" : "none")}  gaps {live.Gaps.Count}  GCDs {live.GcdCount}
             Duty ended {(live.DutyEndedUtc is { } ended ? $"{(DateTime.UtcNow - ended).TotalSeconds:0}s ago" : "no")}  last report {live.ReportId ?? "-"}
             Downtime: {s.Downtime} (dead {s.Dead}, can't act {s.CantAct}, cutscene {s.Cutscene}, between areas {s.BetweenAreas}, limit break {s.LimitBreak}, enemies in combat {s.EnemiesInCombat})

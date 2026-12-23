@@ -50,8 +50,8 @@ internal static class Guides
     private static void Overlay()
     {
         TextPage.Bullet(Name("Show the overlay in duties"),
-            ": the live numbers during the fights you track (Duties tab). While the Settings are open, it shows a " +
-            "preview you can move.");
+            ": the live numbers during fights, in the duties you tick for it (Duties tab). While the Settings are open, it " +
+            "shows a preview you can move.");
         TextPage.Bullet(Name("The last late GCD"), ": your most recent late GCD, shown like a row of the Report.");
         TextPage.Bullet(Name("Counters"),
             ": the time lost and how many late GCDs, for each type: Pure (nothing woven between two GCDs), Single, " +
@@ -75,7 +75,7 @@ internal static class Guides
             $": your average lag over the last {LagMeter.WindowSeconds:0} s, in the bar at the top right of the screen. " +
             "Umbra can show it on its toolbar. Left click it for the Report, right click for the Settings.");
         TextPage.Bullet(Name("Ignore the Duties tab"),
-            ": measures your lag everywhere you use actions, not only in the fights you track.");
+            ": measures your lag everywhere you use actions, not only in the duties with a tick there.");
     }
 
     private static void Reports()
@@ -92,8 +92,10 @@ internal static class Guides
     private static void Duties()
     {
         TextPage.Paragraph(
-            "Choose where your fights are tracked. Where a type is off, there's no Overlay and no Report. All are on " +
+            "Choose, for each type of duty, whether you get a Report and whether the Overlay shows. Both are on everywhere " +
             "at first.");
+        TextPage.Bullet(Name("Report"), ": a report after each fight, with its line in the chat log.");
+        TextPage.Bullet(Name("Overlay"), ": the live numbers during the fights and, after the duty, their summary.");
         TextPage.Bullet(Name("Training dummies"), ": striking dummies outside duties.");
         TextPage.Bullet(Name("Regular Duty"),
             ": dungeons, normal and hard trials, normal raids, alliance raids, and ", Name("Other duties"),
@@ -225,8 +227,8 @@ internal static class Guides
             " in the Filters to see the others.");
         TextPage.Question("Why is a GCD listed that wasn't late?", "It was out of range: those are always listed.");
         TextPage.Question("Which fights get a report?",
-            "Every fight in a duty (dungeons, trials, raids...) and at training dummies, but not PvP. A dummy fight " +
-            "ends 10 seconds after your last action.");
+            "Every fight in a duty (dungeons, trials, raids...) and at training dummies, but not PvP. The Settings' Duties " +
+            "tab can turn them off for a type of duty. A dummy fight ends 10 seconds after your last action.");
         TextPage.Question("Does it check my rotation?",
             "No. It only measures the time between your GCDs; it doesn't know which skill was best.");
         TextPage.Question("Does it change anything in my game?",

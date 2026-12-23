@@ -208,8 +208,10 @@ the game does.
   (0.1.3.0, the user's Red Mage at a dummy, in range): 598 "Target out of range." twice with no press refused and no
   GCD late, which 0.1.3.0 flagged; likely the auto-attack's (not yet seen which). `FightRecorder` runs a tracker per
   fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count), only where the
-  settings' Duties tab tracks it (the user's request and layout, 0.1.4.1: the second tab; `DutySettings`, all on by
-  default): training dummies first, then Regular Duty (dungeons, trials, raids, alliance raids, other duties) and
+  settings' Duties tab has a tick for it, Report or Overlay (`PluginConfiguration.Tracks`). The tab (the second; the
+  user's request and layout, 0.1.4.1; a table with the two tick boxes a row since 0.1.9.0, "in the same order as now";
+  `DutySettings`, all on by default; before, one switch for both): training dummies first, then Regular Duty (dungeons,
+  trials, raids, alliance raids, other duties) and
   High-end Duty (savage raids, every one: the user didn't want only the Duty Finder's current tier; extreme and unreal
   trials; chaotic alliance raids; ultimate raids; other duties: the savage criterion dungeons, the user's choice,
   while Delubrum Reginae (Savage) and the Forked Tower stay regular), split like the Duty Finder. A place's kind
@@ -222,8 +224,13 @@ the game does.
   (expansion)" or "High-end Trials (expansion)" (checked against every row: 64 savage raids, all named "(Savage)"; 47
   extreme, unreal and Minstrel's Ballad trials, none left among the trials); a variant or criterion dungeon
   (ContentType 30) whose English name has "(Savage)" is High-end Other (three: they alone need a full party of four
-  with set roles); anything else is Other. It is checked when a fight would start, so turning a kind off lets the
-  fight in progress end as usual; between fights in a duty whose kind is off the overlay shows nothing. Dummy fights
+  with set roles); anything else is Other. Whether a fight is tracked is checked when it would start. *Report*
+  (`Duties`, the name the one switch had, so its choices are kept) is looked at as the fight ends: without it nothing is
+  saved, there is no line in the chat log, no Report button on the overlay (`lastReportId`), and the report window has no
+  current fight. *Overlay* (`OverlayDuties`, filled in from `Duties` in an older configuration by `Sanitize`; checked with
+  Dalamud's serializer settings in a scratch app) is looked at every frame (`OverlayWindow.HasNumbers`, by the fight's
+  `LiveView.Kind`); its column is greyed out while the overlay is off in the Overlay tab (`ShowsOverlayIn`). With the
+  settings open where it isn't ticked, the overlay shows its preview. Dummy fights
   (the user wants to test on them): a battle NPC named BNpcName 541 "striking dummy" or 13078 "timeworn striking
   dummy" (`GameData.DummyNameIds`, checked in the sheet), targetable and alive, on the player's enmity list
   (`UIState.Hater`) or with the `InCombat` flag, starts one outside a duty; it counts as an enemy, so no downtime
@@ -423,11 +430,11 @@ the game does.
   same rules as `GcdTracker`; `FightRecorder` feeds it every action and frame, in a fight or not). Coloured like the
   report's Lag column (`Severities.OfLag`) with UIColor rows 25 (yellow) and 17 (red), the closest to Dalamud's; grey
   (row 3) with the last value when nothing was measured in the last window, "Lag -- ms" before the first; no count of
-  actions (the user: just the value). It counts actions in the fights the Duties tab tracks, or everywhere with *Ignore
-  the Duties tab* (`OverlaySettings.ServerInfoLagEverywhere`: open world, PvP, duty types turned off); an action counts
-  when used, or its lag became known, while measuring (so the pull's). Off at first (`ServerInfoLag`). Left click opens
-  the report, right click the settings. The user chose this over a native Umbra plugin, which players must opt in to
-  and which Umbra refuses after each of its minor updates until rebuilt.
+  actions (the user: just the value). It counts actions in the fights tracked (Report or Overlay ticked), or everywhere
+  with *Ignore the Duties tab* (`OverlaySettings.ServerInfoLagEverywhere`: open world, PvP, duty types with no tick); an
+  action counts when used, or its lag became known, while measuring (so the pull's). Off at first (`ServerInfoLag`).
+  Left click opens the report, right click the settings. The user chose this over a native Umbra plugin, which players
+  must opt in to and which Umbra refuses after each of its minor updates until rebuilt.
 - **Welcome and guides** (0.1.3.8, the user's design): `WelcomeWindow`, in the user's words (grammar fixed), opens by
   itself once, in game and out of combat (`Plugin.ShowWelcomeOnce`), until it is closed
   (`PluginConfiguration.WelcomeShown`, set in `OnClose`, so players updating see it once too); `/abc welcome` opens it
@@ -497,7 +504,8 @@ Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is
 and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);
 gaps cut by downtime and casts the downtime cancels.
 
-Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): all of 0.1.8.0's (the savage
+Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): 0.1.9.0's Duties table (a duty
+with only the Report ticked, only the Overlay, neither; a tick changed during a fight); all of 0.1.8.0's (the savage
 raids' phases, the tab's sections, enemies the player's own status keeps them from hurting, ones at 1 HP or that mustn't
 die yet, Ordained Motion and the like for healers and casters; Flamethrower's buff, "CHANNEL BUFF ON" and "GONE" in the
 testing builds' logs: when it comes and goes against the use, a move and a weave); from 0.1.6.0's Fight Aware,
