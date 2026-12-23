@@ -435,7 +435,7 @@ internal sealed class FightRecorder : IDisposable
             Level = snapshot.Level,
         };
         tracker = new GcdTracker(snapshot.Time);
-        fightState = Fights.In(snapshot.TerritoryId) is { Supported: true } known && fightAware(known.TerritoryId)
+        fightState = Fights.In(snapshot.TerritoryId) is { } known && fightAware(known.TerritoryId)
             ? new FightState(known, snapshot.Time)
             : null;
         reader.Fight = fightState;
@@ -464,8 +464,8 @@ internal sealed class FightRecorder : IDisposable
         Note(snapshot.Time, $"FIGHT STARTED: {fight.Duty}, {fight.Job} ({role}) level {fight.Level}" +
             (dummyFight ? ", a training dummy outside a duty" : ""));
 
-        if (fightState is not null) {
-            StartPhase(new PhaseStart(snapshot.Time, fightState.Phase, WithPull: true));
+        if (fightState?.Phase is { } first) {
+            StartPhase(new PhaseStart(snapshot.Time, first, WithPull: true));
         }
     }
 
@@ -486,7 +486,7 @@ internal sealed class FightRecorder : IDisposable
                 StartPhase(fightState.Scanned(
                     snapshot.ScanAt,
                     [.. casts.Select(c => new SeenCast(c.EntityId, c.ActionId, c.Start, c.Start + c.Length))],
-                    [.. enemies.Select(e => e.BaseId)]));
+                    [.. enemies.Select(e => new SeenEnemy(e.BaseId, e.NameId))]));
             }
         }
 

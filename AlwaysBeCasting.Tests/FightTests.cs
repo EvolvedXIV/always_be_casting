@@ -13,6 +13,12 @@ public sealed class FightTests
     private const uint UnendingCoil = 733;
     private const uint Dragonsong = 968;
     private const uint FuturesRewritten = 1238;
+    private const uint SecondCoilTurn1 = 380;
+    private const uint FourthGordias = 452;
+    private const uint SecondCreator = 585;
+    private const uint TwelfthCircle = 1154;
+    private const uint FirstHeavyweight = 1321;
+    private const uint ThirdHeavyweight = 1325;
 
     // The Epic of Alexander's enemies and actions, as the test needs them.
     private const uint LivingLiquid = 0x2C47;
@@ -30,47 +36,65 @@ public sealed class FightTests
     private static FightState State(uint fight = Alexander, double start = 0) => new(Fights.In(fight)!, start);
 
     private static (double, int)? Scan(FightState state, double time, uint[] enemies, params SeenCast[] casts) =>
-        state.Scanned(time, casts, enemies) is { } started ? (started.Time, started.Phase.Number) : null;
+        Told(state.Scanned(time, casts, [.. enemies.Select(e => new SeenEnemy(e, 0))]));
+
+    private static (double, int)? ScanNames(FightState state, double time, uint[] names, params SeenCast[] casts) =>
+        Told(state.Scanned(time, casts, [.. names.Select(n => new SeenEnemy(0, n))]));
+
+    private static (double, int)? Told(PhaseStart? phase) => phase is { } p ? (p.Time, p.Phase.Number) : null;
 
     [Fact]
-    public void EveryUltimateAndArcadionSavageIsListed()
+    public void EveryUltimateAndSavageRaidIsListed()
     {
-        Assert.Equal(7, Fights.All.Count(f => f.Group == FightGroup.Ultimate));
-        foreach (var tier in new[] { FightGroup.Heavyweight, FightGroup.Cruiserweight, FightGroup.LightHeavyweight }) {
-            Assert.Equal(4, Fights.All.Count(f => f.Group == tier));
-        }
+        (FightGroup Group, int Count)[] sections =
+        [
+            (FightGroup.Ultimate, 7), (FightGroup.SecondCoil, 4), (FightGroup.Alexander, 12), (FightGroup.Omega, 12),
+            (FightGroup.Eden, 12), (FightGroup.Pandaemonium, 12), (FightGroup.Arcadion, 12),
+        ];
 
+        // The tab shows them in this order, each section's together.
+        Assert.Equal(sections.SelectMany(s => Enumerable.Repeat(s.Group, s.Count)), Fights.All.Select(f => f.Group));
+        Assert.All(Fights.All, f => Assert.Contains(f.Group == FightGroup.Ultimate ? "(Ultimate)" : "(Savage)", f.Name));
         Assert.Equal(Fights.All.Count, Fights.All.Select(f => f.TerritoryId).Distinct().Count());
+        Assert.Equal(Fights.All.Count, Fights.All.Select(f => f.Name).Distinct().Count());
         Assert.Null(Fights.In(129)); // Limsa
-
-        // The savage raids come later.
-        Assert.All(Fights.All, f => Assert.Equal(f.Group == FightGroup.Ultimate, f.Supported));
     }
 
     [Fact]
-    public void AKnownFightsDataHoldsTogether()
+    public void AFightsDataHoldsTogether()
     {
-        foreach (var fight in Fights.All.Where(f => f.Supported)) {
+        foreach (var fight in Fights.All) {
+            Assert.NotEqual(1, fight.Phases.Count); // a single phase isn't worth a number
             Assert.Equal(Enumerable.Range(1, fight.Phases.Count), fight.Phases.Select(p => p.Number));
-            Assert.Empty(fight.Phases[0].Starts); // the pull starts it
-            Assert.All(fight.Phases.Skip(1), p => Assert.NotEmpty(p.Starts));
             Assert.All(fight.Phases, p => Assert.NotEqual("", p.Name));
-            Assert.StartsWith($"The report shows the phase of each GCD, P1 to P{fight.Phases.Count}", fight.About);
+            Assert.All(fight.Phases.Skip(1), p => Assert.NotEmpty(p.Starts));
+            Assert.All(fight.Phases.Take(1), p => Assert.True(p is { AfterPrevious.Count: 0, OwnPull: false }));
 
             // A cue of two phases would only ever tell the later one.
             var starts = fight.Phases.SelectMany(p => p.Starts).ToList();
             Assert.Equal(starts.Count, starts.Distinct().Count());
-            var wanted = fight.Phases.SelectMany(p => p.Starts.Concat(p.Again)).Where(c => c.Kind == CueKind.GoesOff).Select(c => c.Id)
-                .Concat(fight.Stops.SelectMany(s => s.Resolves));
-            Assert.All(wanted, id => Assert.Contains(id, fight.WatchedActions));
+            Assert.All(fight.Phases, p => Assert.All(
+                p.AfterPrevious, c => Assert.DoesNotContain(fight.Phases, later => later.Number >= p.Number && later.Starts.Contains(c))));
+            var wanted = fight.Phases.SelectMany(p => p.Starts.Concat(p.AfterPrevious).Concat(p.Again))
+                .Where(c => c.Kind == CueKind.GoesOff).Select(c => c.Id).Concat(fight.Stops.SelectMany(s => s.Resolves));
+            Assert.Equal(wanted.ToHashSet(), fight.WatchedActions);
         }
+    }
+
+    [Fact]
+    public void TheHelpSaysWhatThePluginDoesInTheFight()
+    {
+        Assert.Equal("The report shows the phase of each GCD, P1 to P5.", Fights.In(UnendingCoil)!.About);
+        Assert.Equal(4, Fights.In(Alexander)!.About.Split('\n').Length); // the phases, then each of its rules
+        Assert.All(Fights.All.Where(f => f.Phases.Count == 0), f => Assert.StartsWith("This fight has a single phase", f.About));
+        Assert.All(Fights.All, f => Assert.All(f.Notes, n => Assert.EndsWith(".", n)));
     }
 
     [Fact]
     public void ThePhasesFollowWhatTheBossesDo()
     {
         var state = State();
-        Assert.Equal(1, state.Phase.Number);
+        Assert.Equal(1, state.Phase!.Number);
         Assert.Null(Scan(state, 14.4, [LivingLiquid], new SeenCast(1, Cascade, 14.3, 18.0)));
 
         // Living Liquid is dead: Limit Cut's first Hawk Blaster, with nothing to attack.
@@ -92,20 +116,20 @@ public sealed class FightTests
     [Fact]
     public void EveryCueStartsItsPhase()
     {
-        foreach (var fight in Fights.All.Where(f => f.Supported)) {
-            foreach (var phase in fight.Phases.Skip(1)) {
+        foreach (var fight in Fights.All) {
+            foreach (var phase in fight.Phases) {
                 foreach (var cue in phase.Starts) {
-                    var fromTheFirst = new FightState(fight, 0);
-                    Assert.Equal(phase, Show(fromTheFirst, cue, 100)?.Phase);
-                    Assert.Null(Show(fromTheFirst, cue, 101)); // once
+                    var fromThePull = new FightState(fight, 0);
+                    Assert.Equal(phase, Show(fromThePull, cue, 100)?.Phase);
+                    Assert.Null(Show(fromThePull, cue, 101)); // once
 
                     var fromTheOneBefore = new FightState(fight, 0);
-                    foreach (var earlier in fight.Phases.Skip(1).TakeWhile(p => p != phase)) {
+                    foreach (var earlier in fight.Phases.TakeWhile(p => p != phase).Where(p => p.Starts.Length > 0)) {
                         Show(fromTheOneBefore, earlier.Starts[0], 50);
                     }
 
-                    Assert.Equal(phase.Number - 1, fromTheOneBefore.Phase.Number);
-                    Assert.Equal(new PhaseStart(100, phase, WithPull: false), Show(fromTheOneBefore, cue, 100));
+                    Assert.Equal(phase.Number - 1, fromTheOneBefore.Phase?.Number ?? 0);
+                    Assert.Equal(new PhaseStart(phase.OwnPull ? 0 : 100, phase, phase.OwnPull), Show(fromTheOneBefore, cue, 100));
                 }
             }
         }
@@ -115,8 +139,84 @@ public sealed class FightTests
     {
         CueKind.GoesOff => state.WentOff(time, cue.Id),
         CueKind.CastStarts => state.Scanned(time, [new SeenCast(9, cue.Id, time, time + 5)], []),
-        _ => state.Scanned(time, [], [cue.Id]),
+        CueKind.Appears => state.Scanned(time, [], [new SeenEnemy(cue.Id, 0)]),
+        _ => state.Scanned(time, [], [new SeenEnemy(0, cue.Id)]),
     };
+
+    [Fact]
+    public void AFightWithASinglePhaseHasNone()
+    {
+        var state = State(ThirdHeavyweight);
+        Assert.Null(state.Phase);
+        Assert.Null(Scan(state, 5, [0x4AEC], new SeenCast(1, 0xB406, 5, 10)));
+        Assert.Null(state.WentOff(10, 0xB406));
+        Assert.Null(state.Phase);
+    }
+
+    [Fact]
+    public void ThereIsNoPhaseBeforeTheBossWhenOtherEnemiesComeFirst()
+    {
+        // The Second Coil's first turn: a few enemies on the way, then Rafflesia, in the same fight.
+        const uint rafflesia = 2609, someEnemy = 2614;
+        var state = State(SecondCoilTurn1, start: 10);
+        Assert.Null(state.Phase);
+        Assert.Null(ScanNames(state, 11, [someEnemy]));
+        Assert.Equal((95.0, 1), ScanNames(state, 95, [rafflesia]));
+        Assert.Equal((300.0, 2), ScanNames(state, 300.05, [rafflesia], new SeenCast(1, 0x9BD, 300, 304)));
+
+        // Pulled at once, she has it from the pull.
+        state = State(SecondCoilTurn1, start: 10);
+        Assert.Equal(new PhaseStart(10, state.Fight.Phases[0], WithPull: true), state.Scanned(10.2, [], [new SeenEnemy(1, rafflesia)]));
+    }
+
+    [Fact]
+    public void TheSameCastCanStartOnePhaseAfterAnother()
+    {
+        // The Manipulator's Mortal Revolution, as each of its legs breaks.
+        const uint manipulator = 3772, mortalRevolution = 0x13E7, judgmentNisi = 0xF64;
+        var state = State(FourthGordias);
+        Assert.Equal((100.0, 2), ScanNames(state, 100.05, [], new SeenCast(1, mortalRevolution, 100, 106)));
+        Assert.Null(ScanNames(state, 100.15, [], new SeenCast(1, mortalRevolution, 100, 106))); // the same one, scan after scan
+        Assert.Null(ScanNames(state, 105.95, [], new SeenCast(1, mortalRevolution, 100.01, 106)));
+        Assert.Null(ScanNames(state, 108, [manipulator]));
+        Assert.Equal((250.0, 3), ScanNames(state, 250.05, [], new SeenCast(1, mortalRevolution, 250, 256)));
+
+        // One missed: the fourth leg's own action tells it all the same.
+        Assert.Equal((480.0, 4), ScanNames(state, 480.05, [manipulator], new SeenCast(1, judgmentNisi, 480, 483)));
+        Assert.Equal((600.0, 5), ScanNames(state, 600.05, [], new SeenCast(1, mortalRevolution, 600, 606)));
+
+        // In the last phase it is the enrage.
+        Assert.Null(ScanNames(state, 900, [manipulator], new SeenCast(1, mortalRevolution, 900, 906)));
+        Assert.Equal(5, state.Phase!.Number);
+    }
+
+    [Fact]
+    public void ABossWhoLeavesAndComesBackStartsTheNextPhase()
+    {
+        const uint vampFatale = 0x4ADF, coffinmaker = 0x4AE0;
+        var state = State(FirstHeavyweight);
+        Assert.Null(Scan(state, 60, [vampFatale]));
+        Assert.Null(Scan(state, 67.5, [])); // gone, but the second phase hasn't started yet
+
+        // The scans could still see her as it starts.
+        Assert.Equal((67.7, 2), Scan(state, 67.7, [vampFatale, coffinmaker]));
+        Assert.Null(Scan(state, 67.8, [vampFatale, coffinmaker]));
+        Assert.Null(Scan(state, 67.9, [coffinmaker]));
+        Assert.Equal((120.1, 3), Scan(state, 120.1, [vampFatale, coffinmaker]));
+        Assert.Null(Scan(state, 121, []));
+        Assert.Null(Scan(state, 130, [vampFatale]));
+    }
+
+    [Fact]
+    public void AFightOfItsOwnIsAllInItsPhase()
+    {
+        // Pallas Athena, pulled once Athena is dead, however late she is told.
+        const uint pallasAthena = 0x3F35, ultima = 0x8682;
+        var state = State(TwelfthCircle, start: 40);
+        Assert.Equal(1, state.Phase!.Number);
+        Assert.Equal(new PhaseStart(40, state.Fight.Phases[1], WithPull: true), state.Scanned(47.1, [new SeenCast(1, ultima, 47, 52)], []));
+        Assert.Null(Scan(state, 48, [pallasAthena]));
+    }
 
     [Fact]
     public void ABossWhoComesBackLaterDoesNotTellThePhase()
@@ -137,12 +237,12 @@ public sealed class FightTests
     {
         const uint serAdelphel = 0x3139, kingThordan = 0x313C;
         var state = State(Dragonsong, start: 200);
-        Assert.Equal(new PhaseStart(200, state.Fight.Phases[1], WithPull: true), state.Scanned(200.1, [], [kingThordan]));
+        Assert.Equal(new PhaseStart(200, state.Fight.Phases[1], WithPull: true), state.Scanned(200.1, [], [new SeenEnemy(kingThordan, 0)]));
 
         // From the start, he comes after minutes.
         state = State(Dragonsong, start: 200);
-        Assert.Null(state.Scanned(200.1, [], [serAdelphel]));
-        Assert.Equal(new PhaseStart(340, state.Fight.Phases[1], WithPull: false), state.Scanned(340, [], [kingThordan]));
+        Assert.Null(state.Scanned(200.1, [], [new SeenEnemy(serAdelphel, 0)]));
+        Assert.Equal(new PhaseStart(340, state.Fight.Phases[1], WithPull: false), state.Scanned(340, [], [new SeenEnemy(kingThordan, 0)]));
     }
 
     [Fact]
@@ -167,7 +267,7 @@ public sealed class FightTests
         var state = State();
         Assert.Equal((60.0, 3), Scan(state, 60.0, [AlexanderPrime]));
         Assert.Null(state.WentOff(61, HawkBlaster)); // never back
-        Assert.Equal(3, state.Phase.Number);
+        Assert.Equal(3, state.Phase!.Number);
     }
 
     [Fact]
@@ -212,6 +312,23 @@ public sealed class FightTests
         Assert.NotNull(state.MustStop(103.9));
         state.WentOff(104.05, StoodStill);
         Assert.Null(state.MustStop(104.1));
+    }
+
+    /// <summary>The savage raids' two: the action that checks is the cast itself, going off.</summary>
+    [Theory]
+    [InlineData(SecondCoilTurn1, 0x9BD, 4.0)] // Blighted Bouquet
+    [InlineData(SecondCoilTurn1, 0x79D, 4.0)]
+    [InlineData(SecondCreator, 0x1AA4, 5.0)] // Gobsnick Leghops
+    public void ThePlayerMustStopAsTheCastEnds(uint fight, uint action, double length)
+    {
+        var state = State(fight);
+        Scan(state, 100.1, [], new SeenCast(3, action, 100, 100 + length));
+        Assert.Null(state.MustStop(100 + length - 1.1));
+        Assert.NotNull(state.MustStop(100 + length - 0.9));
+        Scan(state, 100 + length + 0.05, []);
+        Assert.NotNull(state.MustStop(100 + length + 0.1));
+        state.WentOff(100 + length + 0.35, action);
+        Assert.Null(state.MustStop(100 + length + 0.4));
     }
 
     [Fact]

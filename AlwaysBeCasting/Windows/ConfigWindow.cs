@@ -261,8 +261,8 @@ internal sealed class ConfigWindow : Window
     }
 
     /// <summary>
-    /// A switch for everything, then one for each fight (the user's design, 0.1.6.0): on at first, and greyed out where
-    /// the plugin doesn't know the fight yet.
+    /// A switch for everything, then one for each fight, in sections that open and close like the report's (the user's
+    /// design, 0.1.8.0, and the sections' titles).
     /// </summary>
     private bool DrawFightAwareTab()
     {
@@ -271,35 +271,44 @@ internal sealed class ConfigWindow : Window
         Widgets.HelpMarker(
             "Follows the phases and mechanics of the fights below, so the time you couldn't attack or act isn't counted " +
             "as lost.");
-        ImGui.PushTextWrapPos(0);
-        ImGui.TextDisabled("Greyed-out fights aren't supported yet. A change applies from the next pull.");
-        ImGui.PopTextWrapPos();
+        ImGui.TextDisabled("A change applies from the next pull.");
+        ImGui.Spacing();
 
         foreach (var group in Fights.All.GroupBy(x => x.Group)) {
-            Widgets.SectionHeader(group.Key switch
-            {
-                FightGroup.Ultimate => "Ultimate Raids",
-                FightGroup.Heavyweight => "Savage Raids: AAC Heavyweight",
-                FightGroup.Cruiserweight => "Savage Raids: AAC Cruiserweight",
-                _ => "Savage Raids: AAC Light-heavyweight",
-            });
+            var open = group.Key == FightGroup.Ultimate ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None;
+            if (!ImGui.CollapsingHeader(GroupName(group.Key), open)) {
+                continue;
+            }
+
             foreach (var fight in group) {
-                using (ImRaii.Disabled(!f.Enabled || !fight.Supported)) {
-                    var on = fight.Supported && !f.Off.Contains(fight.TerritoryId);
+                using (ImRaii.Disabled(!f.Enabled)) {
+                    var on = !f.Off.Contains(fight.TerritoryId);
                     if (ImGui.Checkbox($"{FightName(fight)}##{fight.TerritoryId}", ref on)) {
                         f.Set(fight.TerritoryId, on);
                         changed = true;
                     }
                 }
 
-                if (fight.Supported) {
-                    Widgets.HelpMarker(fight.About);
-                }
+                Widgets.HelpMarker(fight.About);
             }
+
+            ImGui.Spacing();
         }
 
         return changed;
     }
+
+    private static string GroupName(FightGroup group) => group switch
+    {
+        FightGroup.Ultimate => "Ultimates",
+        FightGroup.SecondCoil => "Lv 50 - The Second Coil of Bahamut (Savage)",
+        FightGroup.Alexander => "Lv 60 - Alexander (Savage)",
+        FightGroup.Omega => "Lv 70 - Omega (Savage)",
+        FightGroup.Eden => "Lv 80 - Eden (Savage)",
+        FightGroup.Pandaemonium => "Lv 90 - Pandæmonium (Savage)",
+        FightGroup.Arcadion => "Lv 100 - The Arcadion (Savage)",
+        _ => "",
+    };
 
     /// <summary>The fight's name as the Duty Finder has it.</summary>
     private string FightName(Fight fight)
