@@ -949,17 +949,14 @@ public sealed class GapRecord
     /// <summary>The icons of the report's Info column at <paramref name="margin"/>, in its order.</summary>
     /// <param name="timerRestart">A GCD timer the server restarted is flagged too (the debug window's option).</param>
     /// <param name="stepMargin">The margin from the settings, for <see cref="LateOnlyFromLag"/>.</param>
-    /// <param name="mechanics">
-    /// What the fight explains is flagged: look-aways and cleanses (not on the overlay: the user's choice).
-    /// </param>
-    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false, double? stepMargin = null, bool mechanics = true)
+    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false, double? stepMargin = null)
     {
         var flags = new List<InfoFlag>();
-        if (mechanics && LookAways.Count > 0) {
+        if (LookAways.Count > 0) {
             flags.Add(InfoFlag.LookAway);
         }
 
-        if (mechanics && ShowsCleanse(margin)) {
+        if (ShowsCleanse(margin)) {
             flags.Add(InfoFlag.Cleanse);
         }
 

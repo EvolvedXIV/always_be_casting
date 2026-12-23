@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using AlwaysBeCasting.Analysis;
 using AlwaysBeCasting.Game;
+using AlwaysBeCasting.Overlay;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Colors;
@@ -60,33 +61,19 @@ internal static class GapView
     /// </summary>
     public static void Actions(GapRecord gap, GameData data, float size)
     {
-        var small = size * 0.72f;
-        var spacing = 3 * Widgets.Scale;
-        var width = gap.Actions.Sum(a => a.Gcd ? size : small) + spacing * (gap.Actions.Count - 1);
-
+        var (icons, width, _) = IconRow.Place(gap.Actions.Select(a => a.Gcd).ToList(), size, 3 * Widgets.Scale);
         var start = ImGui.GetCursorScreenPos();
-        ImGui.Dummy(new Vector2(width, ActionsHeight(size)));
+        ImGui.Dummy(new Vector2(width, IconRow.Height(size)));
         var drawList = ImGui.GetWindowDrawList();
-
-        var x = start.X;
-        foreach (var action in gap.Actions) {
-            var side = action.Gcd ? size : small;
-            var min = new Vector2(x, action.Gcd ? start.Y + Raise(size) : start.Y);
-            var max = min + new Vector2(side, side);
-            ActionIcon(drawList, action, data, min, max);
+        for (var i = 0; i < icons.Count; i++) {
+            var min = start + new Vector2(icons[i].X, icons[i].Y);
+            var max = min + new Vector2(icons[i].Side);
+            ActionIcon(drawList, gap.Actions[i], data, min, max);
             if (ImGui.IsMouseHoveringRect(min, max)) {
-                ActionTooltip(gap, action, data);
+                ActionTooltip(gap, gap.Actions[i], data);
             }
-
-            x += side + spacing;
         }
     }
-
-    /// <summary>The height <see cref="Actions"/> takes for icons of <paramref name="size"/>.</summary>
-    public static float ActionsHeight(float size) => size + Raise(size);
-
-    /// <summary>How much higher the oGCDs are drawn than the GCDs.</summary>
-    private static float Raise(float size) => size * 0.3f;
 
     /// <summary>
     /// An action's icon; a cancelled cast's faded and crossed out: in red when the player cancelled it, in yellow when
@@ -323,29 +310,6 @@ internal static class GapView
         }
     }
 
-    /// <summary>
-    /// "3.44s between GCDs" (or until or after downtime) and the gap's flags, on one line (the overlay's row: no look-aways
-    /// or cleanses, the user's choice).
-    /// </summary>
-    public static void Info(GapRecord gap, GameData data, double margin)
-    {
-        ImGui.TextUnformatted(BetweenText(gap));
-        Flags(gap, data, margin, sameLine: true, mechanics: false);
-    }
-
-    /// <summary>The gap's length in words: between two GCDs, or up to or from downtime.</summary>
-    public static string BetweenText(GapRecord gap)
-    {
-        var between = Widgets.Seconds(gap.Between);
-        return (gap.AfterDowntime, gap.BeforeDowntime) switch
-        {
-            (false, false) => $"{between} between GCDs",
-            (false, true) => $"{between} until downtime",
-            (true, false) => $"{between} after downtime",
-            _ => $"{between} between downtimes",
-        };
-    }
-
     /// <summary>The time between the two GCDs, or up to or from downtime (the report's Total column).</summary>
     public static void Total(GapRecord gap)
     {
@@ -386,13 +350,10 @@ internal static class GapView
     /// </summary>
     /// <param name="timerRestart">Also flag a GCD timer the server restarted (the debug window's option).</param>
     /// <param name="stepMargin">The margin from the settings, for late only because of lag (the margin when null).</param>
-    /// <param name="mechanics">Flag what the fight explains: look-aways and cleanses (not on the overlay).</param>
-    public static void Flags(
-        GapRecord gap, GameData data, double margin, bool sameLine = false, bool timerRestart = false, double? stepMargin = null,
-        bool mechanics = true)
+    public static void Flags(GapRecord gap, GameData data, double margin, bool timerRestart = false, double? stepMargin = null)
     {
-        var first = !sameLine;
-        foreach (var flag in gap.InfoFlags(margin, timerRestart, stepMargin, mechanics)) {
+        var first = true;
+        foreach (var flag in gap.InfoFlags(margin, timerRestart, stepMargin)) {
             var (icon, color, tooltip) = Look(flag, gap, data, margin, stepMargin);
             Flag(ref first, icon, color, tooltip);
         }

@@ -424,12 +424,11 @@ public class RulesTests
     }
 
     [Fact]
-    public void ALookAwayIsFlaggedFirstButNotOnTheOverlay()
+    public void ALookAwayIsFlaggedFirst()
     {
         var gazed = Lagged(0.12, 0.07); // late only because of lag at 100 ms
         gazed.LookAways.Add(new LookAwayFlag { Time = 1.5, ActionId = 500 });
         Assert.Equal([InfoFlag.LookAway, InfoFlag.LagOnly], gazed.InfoFlags(0.1));
-        Assert.Equal([InfoFlag.LagOnly], gazed.InfoFlags(0.1, mechanics: false));
         Assert.Equal(GapFlags.LookAway | GapFlags.LagOnly, gazed.FlagsAt(0.1));
 
         Assert.True(new GapFilter(0.1).Shows(gazed));

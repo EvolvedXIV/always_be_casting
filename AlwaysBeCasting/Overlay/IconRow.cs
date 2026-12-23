@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace AlwaysBeCasting.Overlay;
 
 /// <summary>
-/// Where a gap's icons go in a row: the GCDs at full size, the oGCDs smaller and higher up. A row wider than its room is
-/// drawn smaller, so what stands beside it never moves.
+/// Where a gap's icons go in a row, on the overlay and in the report: the GCDs at full size, the oGCDs smaller and higher
+/// up. A row wider than its room is drawn smaller, so what stands beside it on the overlay never moves.
 /// </summary>
 public static class IconRow
 {
