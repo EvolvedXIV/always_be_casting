@@ -21,7 +21,7 @@ public enum TimelineKind : byte
 
     /// <summary>
     /// Free to act, and the GCD not ready yet: its timer still running, longer when the server restarted it
-    /// (<see cref="GapRecord.RecastRestart"/>).
+    /// (<see cref="GapRecord.RecastRestart"/>), or running for a cancelled GCD (<see cref="ActionRecord.RecastRanUntil"/>).
     /// </summary>
     Waiting,
 
@@ -71,12 +71,15 @@ public sealed class Timeline
     /// <summary>Before downtime: from then on, the last GCD's cast couldn't have finished before it.</summary>
     private readonly double noTimeToCastFrom;
 
+    /// <summary>When a GCD can go again: the GCD ready, and later after a cancelled one whose recast went on.</summary>
+    private double recastEnd;
+
     private Timeline(GapRecord gap)
     {
         AfterDowntime = gap.AfterDowntime;
         BeforeDowntime = gap.BeforeDowntime;
         GapEnd = Math.Max(0, gap.Between);
-        Ready = Math.Max(0, gap.Expected);
+        Ready = recastEnd = Math.Max(0, gap.Expected);
         lateFrom = gap.Delay > Epsilon ? Ready : double.PositiveInfinity;
         noTimeToCastFrom = gap.BeforeDowntime ? Math.Max(Ready, GapEnd - gap.CastNeeded) : double.PositiveInfinity;
     }
@@ -141,6 +144,10 @@ public sealed class Timeline
             Idle(cursor, start);
             var limit = k + 1 < order.Length ? Math.Max(start, starts[k + 1]) : last;
             cursor = Activity(order[k], gap.Actions[order[k]], start, limit, gap.Time);
+            if (gap.Actions[order[k]].RecastRanUntil is { } until) {
+                recastEnd = Math.Max(recastEnd, until - gap.Time);
+            }
+
             slots.Add(new TimelineSlot(order[k], start, k + 1 < order.Length ? limit : cursor));
         }
 
@@ -224,8 +231,8 @@ public sealed class Timeline
             return;
         }
 
-        Piece(TimelineKind.Waiting, from, Math.Min(to, Ready));
-        var ready = Math.Max(from, Ready);
+        Piece(TimelineKind.Waiting, from, Math.Min(to, recastEnd));
+        var ready = Math.Max(from, recastEnd);
         Piece(lateFrom <= Ready ? TimelineKind.Delay : TimelineKind.Waiting, ready, Math.Min(to, noTimeToCastFrom));
         Piece(TimelineKind.NoTimeToCast, Math.Max(ready, noTimeToCastFrom), to);
     }

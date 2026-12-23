@@ -31,8 +31,8 @@ internal static class GapView
             "An enemy's look-away went off between the GCDs. When the delay is within a GCD plus your margin, it's green " +
             "and isn't counted in the time lost."),
         new(GapFlags.Cleanse, FontAwesomeIcon.HandSparkles, Widgets.ForgivenColor, "Cleanse",
-            "You held the GCD for debuffs to cleanse. When no other GCD would have fit before them, it's green and isn't " +
-            "counted in the time lost."),
+            "The GCD was a cleanse for debuffs that had just landed. When no other GCD would have fit before them, it's " +
+            "green and isn't counted in the time lost."),
         new(GapFlags.OutOfRange, FontAwesomeIcon.RulerHorizontal, ImGuiColors.DalamudOrange, "Out of range",
             "The game refused an action, or cancelled a cast, for range or line of sight."),
         new(GapFlags.LagOnly, FontAwesomeIcon.Wifi, Widgets.LagColor, "Server lag",
@@ -90,7 +90,8 @@ internal static class GapView
 
     /// <summary>
     /// An action's icon; a cancelled cast's faded and crossed out: in red when the player cancelled it, in yellow when
-    /// the fight did, with the Stun status's icon in the corner for a knockback, draw-in, interrupt or stun.
+    /// the fight did, with the Stun status's icon in the corner when it forced the player: a knockback, draw-in,
+    /// interrupt or stun.
     /// </summary>
     public static void ActionIcon(ImDrawListPtr drawList, ActionRecord action, GameData data, Vector2 min, Vector2 max)
     {
@@ -113,7 +114,8 @@ internal static class GapView
         drawList.AddLine(new Vector2(min.X, max.Y), new Vector2(max.X, min.Y), cross, 2 * Widgets.Scale);
 
         // Forced by the fight: the Stun status's icon (3:4), small, in the bottom right corner.
-        if (action.CancelledByFight && action.CancelCause != CancelCause.Downtime
+        if (action.CancelledByFight
+            && action.CancelCause is CancelCause.Knockback or CancelCause.DrawIn or CancelCause.Interrupt or CancelCause.Stun
             && data.Status(GameData.StunStatus).Icon is var stunIcon and not 0) {
             var height = (max.Y - min.Y) * 0.55f;
             var badgeMin = new Vector2(max.X - height * 0.75f, max.Y - height);
@@ -130,8 +132,13 @@ internal static class GapView
         CancelCause.Interrupt => "interrupted",
         CancelCause.Stun => "stunned",
         CancelCause.Downtime => "downtime (the target went away)",
+        CancelCause.TargetDied => "the target died",
+        CancelCause.TargetLeft => "the target went away",
         _ => null,
     };
+
+    /// <summary>What <see cref="ActionRecord.CastByServerOnly"/> is, for the player.</summary>
+    public const string ServerCastText = "You saw an instant, but the buff for it had just run out: the server cast it.";
 
     /// <summary>
     /// An action's name, then everything seen of it from the press on (<see cref="ActionTrace"/>), each moment to the
@@ -164,6 +171,10 @@ internal static class GapView
                     ImGui.TextUnformatted(text);
                 }
             }
+        }
+
+        if (action.CastByServerOnly) {
+            ImGui.TextDisabled(ServerCastText);
         }
 
         // Reports from before 0.1.2.0 kept only how long after its end a cast was answered.
@@ -211,11 +222,13 @@ internal static class GapView
             case TraceKind.Used:
                 var pressedNow = action is { Press: PressKind.Direct, PressedAt: { } pressed } && action.Time - pressed < 0.0005;
                 var used = pressedNow ? "Pressed and used" : "Used";
-                return action.CastTime > 0
+                return action is { CastTime: > 0, CastByServerOnly: false }
                     ? $"{used}: the {Widgets.Seconds(action.CastTime)} cast starts, the request goes to the server"
                     : $"{used}: the request goes to the server";
             case TraceKind.CastConfirmed:
-                return $"The server replied that the cast started ({Ms(sinceUse)} round trip)";
+                return action.CastByServerOnly
+                    ? $"The server replied that it's a {Widgets.Seconds(action.CastTime)} cast ({Ms(sinceUse)} round trip)"
+                    : $"The server replied that the cast started ({Ms(sinceUse)} round trip)";
             case TraceKind.Answered:
                 var lockText = action.Lock is { } animationLock ? $", animation lock {Ms(animationLock)}" : "";
                 if (action.CastTime <= 0) {
@@ -223,7 +236,8 @@ internal static class GapView
                 }
 
                 var afterCast = moment.Time - action.WaitStart;
-                return (afterCast >= 0
+                return (action.CastByServerOnly ? $"The cast's result came, {Ms(sinceUse)} after the use"
+                    : afterCast >= 0
                     ? $"The cast's result came, {Ms(afterCast)} after the cast bar ended"
                     : $"The cast's result came, {Ms(-afterCast)} before the cast bar ended") + lockText;
             case TraceKind.CastEnded:
@@ -483,7 +497,8 @@ internal static class GapView
             !gap.IsMiss(margin) ? $"The GCD isn't late: its total is within the {Widgets.Milliseconds(margin)} margin."
             : gap.LookAwayForgiven(margin) ? "Not counted in the time lost: an enemy's look-away went off, and the delay " +
                 $"is within a GCD plus your {Widgets.Milliseconds(margin)} margin."
-            : gap.CleanseForgiven(margin) ? "Not counted in the time lost: you held the GCD for a cleanse."
+            : gap.CleanseForgiven(margin) ? "Not counted in the time lost: you " +
+                (gap.HeldForCleanse > 0 ? "held the GCD for a cleanse." : "cleansed right after the debuffs landed.")
             : gap.PlayerDelay > margin + 1e-9 ? $"Over the {Widgets.Milliseconds(margin)} margin even without the lag."
             : gap.LateOnlyFromLag(margin, stepMargin) ? $"Within the {Widgets.Milliseconds(margin)} margin: the GCD is late only because of lag."
             : $"Within the {Widgets.Milliseconds(margin)} margin, but you could have acted sooner: not put down to lag (hover the " +
@@ -583,7 +598,7 @@ internal static class GapView
     public static string LookAwayText(GapRecord gap, GameData data, double margin)
     {
         var names = string.Join("\n", gap.LookAways.Select(l =>
-            $"{data.Action(GameData.KindAction, l.ActionId).Name} ({Widgets.Clock(l.Time)}, +{Widgets.Seconds(l.Time - gap.Time)})"));
+            $"{l.Name ?? data.EnemyActionName(l.ActionId) ?? "Unnamed mechanic"} ({Widgets.Clock(l.Time)}, +{Widgets.Seconds(l.Time - gap.Time)})"));
         var allowed = $"a GCD ({Widgets.Seconds(gap.GcdRecast ?? GcdTracker.DefaultRecast)}) plus your " +
             $"{Widgets.Milliseconds(margin)} margin";
         var verdict = !gap.IsMiss(margin) ? ""
@@ -593,8 +608,8 @@ internal static class GapView
     }
 
     /// <summary>
-    /// The debuffs the GCD was held for, and whether that forgives its delay (green, and no time lost: no other GCD would
-    /// have fit before them).
+    /// The debuffs the GCD was held for, or that landed just before it was ready, and whether that forgives its delay (green,
+    /// and no time lost: no other GCD would have fit before them).
     /// </summary>
     public static string CleanseText(GapRecord gap, GameData data, double margin)
     {
@@ -603,6 +618,13 @@ internal static class GapView
         }
 
         var after = gap.Time + gap.Between - cleanse.Time;
+        if (gap.HeldForCleanse <= 0) {
+            var before = Widgets.Seconds(gap.Time + gap.Expected - cleanse.Time);
+            return $"You cleansed right away: {data.Status(cleanse.StatusId).Name} landed {before} before the GCD was ready, " +
+                $"and your cleanse came {Widgets.Seconds(after)} after it." +
+                (gap.CleanseForgiven(margin) ? "\nThat's quick enough: it's green, and not counted in the time lost." : "");
+        }
+
         var recast = Widgets.Seconds(gap.GcdRecast ?? GcdTracker.DefaultRecast);
         var verdict = !gap.IsMiss(margin) ? ""
             : gap.CleanseForgiven(margin) ? $"\nAnother GCD ({recast}) wouldn't have fit before it: it's green, and not counted in the time lost."

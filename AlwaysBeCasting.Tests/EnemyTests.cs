@@ -30,6 +30,43 @@ public sealed class EnemyTests
     public void PyreticIsReadFromItsDescription(string description, bool punishes) =>
         Assert.Equal(punishes, StatusRules.PunishesActing(description));
 
+    [Theory]
+    [InlineData("Any movement when effect wears off will result in detonation.", true)] // Acceleration Bomb
+    [InlineData("Body is slowly heating up. Will become Pyretic when this effect expires.", true)] // Boiling
+    [InlineData("Any action, auto-attack, or movement taken after status ends will result in severe injury.", true)]
+    [InlineData("Fire-aspected damage is taken with every action.", false)] // Pyretic: all of it, not its end
+    [InlineData("Taking damage over time.", false)]
+    public void AStopAtADebuffsEndIsReadFromItsDescription(string description, bool stop) =>
+        Assert.Equal(stop, StatusRules.PunishesActingAtEnd(description));
+
+    [Theory]
+    [InlineData("Unable to act and taking increased damage.", true)] // a stun without the sheet's marks
+    [InlineData("Unable to execute actions.", true)]
+    [InlineData("Deadened nerves are sometimes preventing the execution of actions.", false)] // Paralysis
+    [InlineData("A stack of 4 will render you unable to act.", false)]
+    [InlineData("Poison is causing you to periodically become unable to move or execute actions.", false)]
+    [InlineData("Unable to cast spells.", false)] // Silence: weapon skills and abilities still go
+    public void BeingUnableToActIsReadFromTheStatusesDescription(string description, bool stopped) =>
+        Assert.Equal(stopped, StatusRules.StopsActing(description));
+
+    [Theory]
+    [InlineData("Damage from those who have not been dubbed Epic Hero is nullified.", "Epic Hero")]
+    [InlineData("Engaged in a duel. Damage from those who have not been dubbed Fated Hero is nullified.", "Fated Hero")]
+    [InlineData("Invulnerable to all damage.", null)]
+    public void WhoCanHurtADuelsEnemyIsReadFromItsStatus(string description, string? needed) =>
+        Assert.Equal(needed, StatusRules.HurtOnlyBy(description));
+
+    [Fact]
+    public void ThePlayerStopsJustBeforeADebuffThatPunishesActingRunsOut()
+    {
+        Assert.False(StatusRules.MustStop(98.9, 100)); // still time for a GCD
+        Assert.True(StatusRules.MustStop(99.1, 100));
+        Assert.True(StatusRules.MustStop(100.3, 100)); // the server hasn't taken it off yet
+        Assert.False(StatusRules.MustStop(101.1, 100));
+        Assert.False(StatusRules.MustStop(100, null));
+        Assert.False(StatusRules.MustStop(100, double.PositiveInfinity)); // it doesn't run out
+    }
+
     [Fact]
     public void AnEffectSaysWhetherItHurt()
     {
@@ -100,5 +137,50 @@ public sealed class EnemyTests
 
         immunity.Clear();
         Assert.False(immunity.IsImmune(Boss, false));
+    }
+
+    [Fact]
+    public void AnEnemyOnlyOthersCanHurtIsImmuneToThePlayer()
+    {
+        var immunity = new EnemyImmunity();
+        immunity.Hit(10.0, Boss, true);
+        immunity.Hit(10.6, Boss, true, own: true);
+
+        // One hit that does nothing could be a cast that went off as it became immune.
+        immunity.Hit(12.0, Boss, false, own: true);
+        immunity.Hit(12.4, Boss, true);
+        Assert.False(immunity.IsImmuneToPlayer(Boss));
+
+        immunity.Hit(14.5, Boss, false, own: true);
+        immunity.Hit(14.9, Boss, true);
+        Assert.True(immunity.IsImmuneToPlayer(Boss));
+        Assert.False(immunity.IsImmune(Boss, false)); // others hurt it
+        Assert.False(immunity.IsImmuneToPlayer(Boss + 1));
+
+        immunity.Hit(17.0, Boss, true, own: true);
+        Assert.False(immunity.IsImmuneToPlayer(Boss));
+    }
+
+    [Fact]
+    public void WhatHitsDidWhileNothingCouldHurtItSaysNothingAboutThePlayer()
+    {
+        var immunity = new EnemyImmunity();
+        immunity.Hit(10.0, Boss, true, own: true);
+        immunity.Hit(20.0, Boss, false, own: true);
+        immunity.Hit(21.0, Boss, false);
+        immunity.Hit(22.5, Boss, false, own: true);
+        Assert.True(immunity.IsImmune(Boss, false));
+
+        // Someone hurts it again: it is everyone's to attack.
+        immunity.Hit(25.0, Boss, true);
+        Assert.False(immunity.IsImmune(Boss, false));
+        Assert.False(immunity.IsImmuneToPlayer(Boss));
+
+        // The same with a status to show for it.
+        Assert.True(immunity.IsImmune(Boss, true));
+        immunity.Hit(30.0, Boss, false, own: true);
+        immunity.Hit(32.5, Boss, false, own: true);
+        Assert.False(immunity.IsImmune(Boss, false));
+        Assert.False(immunity.IsImmuneToPlayer(Boss));
     }
 }

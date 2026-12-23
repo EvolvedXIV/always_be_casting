@@ -16,14 +16,14 @@ your GCDs in duties and against training dummies ("always be casting").
   (Swiftcast, Lightspeed, Presence of Mind, Ley Lines...). Hover an action for how long the server took to answer it,
   then everything that happened to it, to the millisecond: when you pressed it (and how long it waited in the queue),
   when the game used it and sent it to the server, the server's reply, its cast and result, and when you could act
-  again. A cancelled cast is crossed out: in red when you cancelled it, in yellow when the fight did, with a small
-  stun icon in the corner when a knockback, draw-in, interrupt or stun did it. The header has the duty, the fight,
-  your job, level and GCD recast, the date, and the time lost: in total, yours (the lag left out), and the lag. Open
-  the **Summary** for a table per weave category (total delay, your part, the lag, and how many) and the time you
-  couldn't act or were out of range; open the **Filters** to try another margin, show only rows with at least some
-  player delay or lag (− and + change them by 50 ms), or hide delay types and flags (or the rows with no flag),
-  without touching the settings. Click a column's header to sort by it (Info and Buffs put the rows with the same
-  flags or buffs together). **Click a row for its timeline**, opened under it: each action's icon over its stretch,
+  again. A cancelled cast is crossed out: in red when you cancelled it, in yellow when the fight did (its target died,
+  for one), with a small stun icon in the corner when a knockback, draw-in, interrupt or stun did it. The header has
+  the duty, the fight, your job, level and GCD recast, the date, and the time lost: in total, yours (the lag left out),
+  and the lag. Open the **Summary** for a table per weave category (total delay, your part, the lag, and how many) and
+  the time you couldn't act or were out of range; open the **Filters** to try another margin, show only rows with at
+  least some player delay or lag (− and + change them by 50 ms), or hide delay types and flags (or the rows with no
+  flag), without touching the settings. Click a column's header to sort by it (Info and Buffs put the rows with the
+  same flags or buffs together). **Click a row for its timeline**, opened under it: each action's icon over its stretch,
   then a bar with its cast, animation lock and lag in order, the wait for the GCD's cooldown, the moment the GCD was
   ready and the delay after it, with the times in milliseconds. Hover any part to see how long it took.
 - **Weave categories**: *Pure* (two GCDs with nothing between), *single*, *double* and *multi* (three or more) weaves,
@@ -44,22 +44,24 @@ your GCDs in duties and against training dummies ("always be casting").
   measured since. It's measured in the fights you track, or everywhere you use actions if you choose. Umbra can show it
   on its toolbar (its *Single Server Info Bar Entry* widget). Left click opens the report, right click the settings.
 - **Downtime isn't measured**: time when there's no enemy you can target and hurt, you're dead or stunned, in a
-  cutscene or a limit break, or must not act (Pyretic). Waiting before it (the GCD was ready, and none came before it)
-  and after it (more than a second to target and start a GCD) is. Actions the game refused because the target was out
-  of range or line of sight, and casts it cancelled for range, are flagged in the report.
+  cutscene or a limit break, or must not act (Pyretic, or the last second of a debuff like Acceleration Bomb). Waiting
+  before it (the GCD was ready, and none came before it) and after it (more than a second to target and start a GCD)
+  is. Actions the game refused because the target was out of range or line of sight, and casts it cancelled for range,
+  are flagged in the report.
 - **Look-aways are forgiven**: when an enemy's look-away mechanic (a gaze, or Kefka's statue's look at it or look away)
   goes off between two GCDs, the report flags the row, and when its delay is no more than one GCD plus your margin it is
   green and not counted in the time lost (nor in the overlay's counters or the chat summary). Any enemy counts,
-  targetable or not. The overlay shows no look-aways. Not every look-away is caught: those the game marks as gazes, and
-  Kefka's statue's.
+  targetable or not. The overlay shows no look-aways. Not every look-away is caught: those the game marks as gazes or
+  shrieks, and the others the plugin knows.
 - **GCDs held for a cleanse are forgiven**: a healer who sees debuffs coming and waits, to cleanse them as they land,
-  loses no time when no other GCD would have fit before them and the cleanse starts within a second. The row is
-  flagged, green, and not counted, like a look-away's.
+  loses no time when no other GCD would have fit before them and the cleanse starts within a second. Nor does one whose
+  GCD came ready just after they landed, and who cleanses as quickly. The row is flagged, green, and not counted, like a
+  look-away's.
 - **Fight Aware** (its own tab in the settings): in the fights it knows, the plugin follows the phases and mechanics
   from what the bosses do, never from a clock, so a phase you cut short changes nothing. The report shows the phase of
   each GCD (P1, P2...), and the time a mechanic leaves you nothing to attack, or during which you must not act, isn't
-  counted. It knows The Epic of Alexander (Ultimate); the other ultimate raids and the Arcadion's savage raids are
-  listed, and come later. Each fight can be turned off.
+  counted. It knows every ultimate raid; the Arcadion's savage raids are listed, and come later. Each fight can be
+  turned off.
 - **A margin per role** (tank, healer, melee, physical ranged, magical ranged): a GCD counts as late when it's more than
   that late. Defaults: 50 ms, and 100 ms for healers and magical ranged.
 - **Practice on a training dummy**: outside a duty, a fight against a striking dummy is recorded too, from when you
@@ -102,9 +104,9 @@ Petrifaction, Demon Eye and some 230 others), or Kefka's statue's Ave Maria and 
 comes, or when its cast ends if no effect is seen. The row it goes off in is flagged, and when its delay is at most a GCD
 (the first GCD's recast) plus your margin it is green and lost no time: it stays in the report, but no total counts it.
 
-**A GCD held for a cleanse**: the next GCD is Esuna (or Exuviation), it starts within a second of a debuff it can cleanse
-landing on the party, and the debuff landed after the GCD was ready. The row is flagged; when the debuff landed less than
-a GCD after that, so another one wouldn't have fit, it is green and lost no time.
+**A GCD held for a cleanse**: the next GCD is Esuna (or Exuviation), and it starts within a second of a debuff it can
+cleanse landing on the party. The row is flagged; when the debuff landed less than a GCD after the GCD was ready, so
+another one wouldn't have fit, or just before it was, it is green and lost no time.
 
 **An enemy you can't hurt** is no enemy to attack: one with a status that makes it take no damage (Invincibility and the
 like), or that everyone's attacks have done nothing to for over a second, until one hurts it again. With no other enemy
@@ -135,6 +137,9 @@ the GCD ready line to the next GCD is the GCD delay, edged in red.
 until its result comes back; for a cast, until the server's reply that the cast started. It never counts the cast. The
 times are taken where the game handles them, so they include up to a frame of the game's own work. An action the server
 refuses didn't happen: the game takes it back, and the report marks it.
+
+**When Lightspeed or Swiftcast runs out as you use a GCD**, the game can show an instant that the server casts. The report
+then shows the cast. Moving cancels it, and the game doesn't give that GCD back, so its time is lost.
 
 ## Installing
 

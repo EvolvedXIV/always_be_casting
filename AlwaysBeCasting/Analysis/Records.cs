@@ -284,6 +284,27 @@ public enum CancelCause : byte
 
     /// <summary>Downtime: the target went away (untargetable, gone).</summary>
     Downtime,
+
+    /// <summary>The cast's target died, with other enemies left to fight (reports from 0.1.7.0 on).</summary>
+    TargetDied,
+
+    /// <summary>The cast's target went away, with other enemies left to fight (reports from 0.1.7.0 on).</summary>
+    TargetLeft,
+}
+
+/// <summary>What a cancelled cast's target says about why it was cancelled.</summary>
+public static class CastTarget
+{
+    /// <summary>
+    /// The server cancels a cast whose target has died or gone, as late as when the cast would have gone off (seen in the
+    /// user's logs: 1.0 to 1.07 s into a 1.44 s cast). Its message is the same as when the player moves, so only the target
+    /// tells them apart; moving off a target that is gone cost nothing more either.
+    /// </summary>
+    /// <param name="there">The target is still in the game's list of objects.</param>
+    public static CancelCause Cause(bool there, bool dead, bool targetable) =>
+        there && dead ? CancelCause.TargetDied
+        : !there || !targetable ? CancelCause.TargetLeft
+        : CancelCause.None;
 }
 
 /// <summary>One action the player used, as kept in a gap.</summary>
@@ -310,6 +331,14 @@ public sealed class ActionRecord
 
     /// <summary>Cast time in seconds, 0 for an instant action.</summary>
     public double CastTime { get; set; }
+
+    /// <summary>
+    /// The game used it as an instant, but the server cast it: what made it instant (Lightspeed) ran out on the way.
+    /// <see cref="CastTime"/> is then the server's. The game doesn't know it is casting: it lets the player move, which
+    /// cancels the cast, and doesn't give the GCD back then (seen in the user's logs; reports from 0.1.7.0 on).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CastByServerOnly { get; set; }
 
     /// <summary>
     /// How long the player waited on the server's answer (seconds), once it came: from the use, or from the end of the
@@ -371,9 +400,16 @@ public sealed class ActionRecord
     /// <summary>For a cancelled cast: what in the fight cancelled it, if something did (reports from 0.1.3.0 on).</summary>
     public CancelCause CancelCause { get; set; }
 
-    /// <summary>A cast the fight cancelled (knockback, stun, downtime...), not the player.</summary>
+    /// <summary>A cast the fight cancelled (knockback, stun, downtime, its target dead...), not the player.</summary>
     [JsonIgnore]
     public bool CancelledByFight => Cancelled && RejectedAt is null && CancelCause != CancelCause.None;
+
+    /// <summary>
+    /// For a cancelled GCD whose recast went on (<see cref="CastByServerOnly"/>): when the next GCD could go, in seconds from
+    /// the fight's start. Null for any other: the game gives a cancelled cast's GCD back.
+    /// </summary>
+    [JsonIgnore]
+    public double? RecastRanUntil => this is { Cancelled: true, CastByServerOnly: true, Recast: { } recast } ? Time + recast : null;
 
     /// <summary>
     /// How long the server took to reply to the request sent when the action was used (seconds): its result for an
@@ -429,14 +465,14 @@ public sealed class ActionRecord
 /// gap.
 /// </param>
 /// <param name="Wait">
-/// How long the player could act before it (seconds); before the trailing GCD or the downtime, the time after both the
-/// GCD ready and the player being free.
+/// How long the player could act before it (seconds); before a GCD or the downtime, the time after both the GCD ready and
+/// the player being free.
 /// </param>
 /// <param name="PastReady">
-/// Before an action ahead of the trailing GCD: how long after the GCD ready it and the ones after it would end, each with
-/// its usual animation lock and the row's average lag.
+/// Before an oGCD: how long after the GCD ready it and the ones after it would end, each with its usual animation lock and
+/// the row's average lag.
 /// </param>
-/// <param name="ActionCount">How many actions that is, it included; 0 before the trailing GCD or the downtime.</param>
+/// <param name="ActionCount">How many actions that is, it included; 0 before a GCD or the downtime.</param>
 public readonly record struct SlowStep(int Action, double Wait, double PastReady = 0, int ActionCount = 0);
 
 /// <summary>
@@ -450,6 +486,12 @@ public sealed class LookAwayFlag
 
     /// <summary>The enemy's action (Action row).</summary>
     public uint ActionId { get; set; }
+
+    /// <summary>
+    /// The action's name as the game had it then: the newest ultimate's are hidden until the player is in the duty, so a
+    /// report read later couldn't look them up. Null when the game had none, and in reports from before 0.1.7.0.
+    /// </summary>
+    public string? Name { get; set; }
 }
 
 /// <summary>A message the game showed when it refused an action for range or line of sight.</summary>
@@ -532,8 +574,9 @@ public sealed class GapRecord
     public List<LookAwayFlag> LookAways { get; set; } = [];
 
     /// <summary>
-    /// The GCD was held for a cleanse: debuffs landed on the party after it was ready, and the next GCD was the cleanse
-    /// (reports from 0.1.6.0 on). Short enough, it is forgiven (<see cref="CleanseForgiven"/>).
+    /// The next GCD was a cleanse, for debuffs that landed on the party just before it: the GCD was held for them, or came
+    /// ready as the player reacted to them (reports from 0.1.6.0 on; the latter from 0.1.7.0 on). Quick enough, it is
+    /// forgiven (<see cref="CleanseForgiven"/>).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CleanseFlag? Cleanse { get; set; }
@@ -595,8 +638,9 @@ public sealed class GapRecord
     public double HeldForCleanse => Cleanse is { } cleanse ? Math.Max(0, cleanse.Time - Time - Expected) : 0;
 
     /// <summary>
-    /// A GCD held for a cleanse, forgiven (the user's rule, 0.1.6.0): no whole GCD would have fit before the debuffs landed,
-    /// and the cleanse started within <see cref="Cleansing.ReactionSeconds"/> of them. No time lost, as for a look-away.
+    /// A cleanse in time, forgiven (the user's rule, 0.1.6.0): no whole GCD would have fit before the debuffs landed, and the
+    /// cleanse started within <see cref="Cleansing.ReactionSeconds"/> of them, whether the GCD was held for them or came ready
+    /// just after (0.1.7.0). No time lost, as for a look-away.
     /// </summary>
     public bool CleanseForgiven(double margin) =>
         Cleanse is { } cleanse && IsMiss(margin) && HeldForCleanse < (GcdRecast ?? GcdTracker.DefaultRecast)
@@ -604,6 +648,12 @@ public sealed class GapRecord
 
     /// <summary>A late GCD the fight explains, so no time was lost: a look-away, or a cleanse it was held for.</summary>
     public bool Forgiven(double margin) => LookAwayForgiven(margin) || CleanseForgiven(margin);
+
+    /// <summary>
+    /// The cleanse is worth a flag: the GCD was held for it, or it is late. One on time, for debuffs that landed before the
+    /// GCD was ready, has nothing to explain.
+    /// </summary>
+    private bool ShowsCleanse(double margin) => Cleanse is not null && (HeldForCleanse > 0 || IsMiss(margin));
 
     /// <summary>Where the actions between the GCDs start and end (exclusive) in <see cref="Actions"/>.</summary>
     private (int Start, int End) Middle
@@ -754,10 +804,10 @@ public sealed class GapRecord
 
     /// <summary>
     /// The times the player could act and didn't, for longer than <paramref name="margin"/>, in a way that made the GCD
-    /// later, in time order (the user's rule for when lag alone is to blame, 0.1.3.7). Before an action ahead of the
-    /// trailing GCD (an oGCD, most often): when it and the ones after it, each with its cast, its usual animation lock
-    /// and the row's <see cref="AverageLag"/>, would end more than the margin after the GCD ready (waiting for the GCD
-    /// is fine when they still fit). Before the trailing GCD, or the downtime that ended the gap: the time after both the
+    /// later, in time order (the user's rule for when lag alone is to blame, 0.1.3.7). Before an oGCD: when it and the ones
+    /// after it, up to the next GCD, each with its cast, its usual animation lock and the row's <see cref="AverageLag"/>,
+    /// would end more than the margin after the GCD ready (waiting for the GCD is fine when they still fit). Before a GCD
+    /// (the trailing one, or one that was cancelled or refused), or the downtime that ended the gap: the time after both the
     /// GCD ready and the player being free, when it's over the margin. Times are the timeline's (<see cref="Timeline"/>).
     /// </summary>
     public List<SlowStep> SlowSteps(double margin)
@@ -790,7 +840,8 @@ public sealed class GapRecord
         var averageLag = AverageLag?.Average ?? 0;
         SlowStep? first = null;
 
-        // When the player could act: the gap's start, then after each action (its cast, lock and lag).
+        // When the player could act: the gap's start, then after each action (its cast, lock and lag). And when a GCD could go:
+        // later after one that was lost and whose recast went on.
         var free = 0.0;
         var previous = 0.0;
         for (var k = 0; k < count; k++) {
@@ -800,7 +851,7 @@ public sealed class GapRecord
             var wait = start - free;
             if (wait > margin + 1e-9 && (index != 0 || AfterDowntime)) {
                 SlowStep? step = null;
-                if (index == trailing) {
+                if (index == trailing || action.Gcd) {
                     // Waiting for the GCD is fine: only what came after it was ready, and the player free, counts.
                     var late = start - Math.Max(ready, free);
                     if (late > margin + 1e-9) {
@@ -809,11 +860,10 @@ public sealed class GapRecord
                 }
                 else {
                     // Fine if this action and the ones after it, each right after the other with its usual lock and the
-                    // row's average lag, still end by the GCD ready plus the margin. A cancelled or refused one takes
-                    // what it took.
+                    // row's average lag, still end by the GCD ready plus the margin. A refused one takes what it took.
                     var finish = start;
                     var actions = 0;
-                    for (var n = k; n < count && order[n] != trailing; n++) {
+                    for (var n = k; n < count && order[n] != trailing && !Actions[order[n]].Gcd; n++) {
                         var next = Actions[order[n]];
                         if (next.Cancelled || next.RejectedAt is not null) {
                             var from = Math.Max(start, Math.Clamp(next.Time - Time, 0, last));
@@ -843,6 +893,9 @@ public sealed class GapRecord
 
             free = Math.Max(start, Timeline.FreeAfter(action, start, Time));
             previous = start;
+            if (action.RecastRanUntil is { } recastEnd) {
+                ready = Math.Max(ready, recastEnd - Time);
+            }
         }
 
         if (BeforeDowntime) {
@@ -874,7 +927,7 @@ public sealed class GapRecord
             flags.Add(InfoFlag.LookAway);
         }
 
-        if (mechanics && Cleanse is not null) {
+        if (mechanics && ShowsCleanse(margin)) {
             flags.Add(InfoFlag.Cleanse);
         }
 
@@ -959,7 +1012,7 @@ public sealed class GapRecord
             flags |= GapFlags.LookAway;
         }
 
-        if (Cleanse is not null) {
+        if (ShowsCleanse(margin)) {
             flags |= GapFlags.Cleanse;
         }
 
@@ -974,7 +1027,7 @@ public sealed class GapRecord
         var copy = (GapRecord)MemberwiseClone();
         copy.Actions = Actions.Select(a => a.Clone()).ToList();
         copy.RangeFlags = RangeFlags.Select(f => new RangeFlag { Time = f.Time, MessageId = f.MessageId }).ToList();
-        copy.LookAways = LookAways.Select(f => new LookAwayFlag { Time = f.Time, ActionId = f.ActionId }).ToList();
+        copy.LookAways = LookAways.Select(f => new LookAwayFlag { Time = f.Time, ActionId = f.ActionId, Name = f.Name }).ToList();
         copy.Cleanse = Cleanse is { } c ? new CleanseFlag { Time = c.Time, StatusId = c.StatusId } : null;
         return copy;
     }

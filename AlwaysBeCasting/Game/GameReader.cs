@@ -22,7 +22,10 @@ internal enum Downtime
     NoTarget,
     LimitBreak,
 
-    /// <summary>Any action would be a mistake: Pyretic, or a mechanic of a fight the plugin knows (<see cref="StopMechanic"/>).</summary>
+    /// <summary>
+    /// Any action would be a mistake: Pyretic, a debuff that punishes it as it runs out (Acceleration Bomb), or a mechanic of
+    /// a fight the plugin knows (<see cref="StopMechanic"/>).
+    /// </summary>
     MustStop,
 }
 
@@ -34,8 +37,11 @@ internal enum EnemyState
     /// <summary>Nothing hurts it now (<see cref="EnemyImmunity"/>).</summary>
     Immune,
 
-    /// <summary>The fight's data says attacking it does nothing (<see cref="Fight.Pointless"/>).</summary>
+    /// <summary>The fight's data says there is no point in attacking it (<see cref="Fight.Pointless"/>).</summary>
     Pointless,
+
+    /// <summary>The player can't hurt it, though others may: a duel, or a pack to each group.</summary>
+    NotYours,
 }
 
 /// <summary>An enemy a scan found there to fight: targetable, hostile and in combat.</summary>
@@ -107,6 +113,12 @@ internal readonly record struct GameSnapshot
     /// <summary>Every action hurts the player (Pyretic).</summary>
     public bool Punished { get; init; }
 
+    /// <summary>
+    /// The player's debuff about to run out that punishes any action then (a Status row), 0 for none
+    /// (<see cref="StatusRules.PunishesActingAtEnd"/>).
+    /// </summary>
+    public uint StopDebuff { get; init; }
+
     /// <summary>The fight punishes any action now (<see cref="FightState.MustStop"/>).</summary>
     public bool MustStop { get; init; }
 
@@ -132,7 +144,7 @@ internal readonly record struct GameSnapshot
         : Cutscene ? Downtime.Cutscene
         : CantAct ? Downtime.CantAct
         : LimitBreak ? Downtime.LimitBreak
-        : Punished || MustStop ? Downtime.MustStop
+        : Punished || StopDebuff != 0 || MustStop ? Downtime.MustStop
         : InCombat && EnemiesInCombat == 0 ? Downtime.NoTarget
         : Downtime.None;
 }
@@ -158,6 +170,11 @@ internal sealed unsafe class GameReader(GameData data)
 
     private bool cantAct;
     private bool punished;
+
+    /// <summary>
+    /// The first of the player's debuffs that punish acting as they run out to do so, at the last scan, and when.
+    /// </summary>
+    private (uint Status, double Ends)? stopDebuff;
     private float lastCastElapsed;
     private double limitBreakSince = double.NaN;
     private uint kindTerritory = uint.MaxValue;
@@ -185,7 +202,7 @@ internal sealed unsafe class GameReader(GameData data)
             casts = [];
             seen = [];
             debuffsLanded = [];
-            enemies = inCombat ? ScanEnemies(time) : default;
+            enemies = inCombat ? ScanEnemies(time, player) : default;
             if (inCombat && player is not null && Cleansing.CanCleanse(player.ClassJob.RowId)) {
                 ScanPartyDebuffs(player.EntityId);
             }
@@ -195,6 +212,7 @@ internal sealed unsafe class GameReader(GameData data)
 
             cantAct = player is not null && HasStatus(player, data.IsLockingStatus);
             punished = player is not null && HasStatus(player, data.PunishesActing);
+            stopDebuff = player is null ? null : FindStopDebuff(player, time);
             if ((enemies.Count > 0 || !inCombat) && !cantAct && !punished) {
                 lastUptimeScan = time;
             }
@@ -233,6 +251,7 @@ internal sealed unsafe class GameReader(GameData data)
             Enemies = seen,
             DebuffsLanded = debuffsLanded,
             Punished = punished,
+            StopDebuff = StatusRules.MustStop(time, stopDebuff?.Ends) ? stopDebuff!.Value.Status : 0,
         };
 
         var manager = ActionManager.Instance();
@@ -280,13 +299,13 @@ internal sealed unsafe class GameReader(GameData data)
     private static readonly HashSet<uint> Haters = [];
 
     /// <summary>
-    /// Enemies there to attack: they can be targeted, are fighting, and take damage. And whether one is a training dummy: a
-    /// dummy fights the player while it is on their enmity list (seen in game by the user: attacking one puts it there and
-    /// the player in combat, until it is reset from its menu), or has the in-combat flag. Also every enemy there to fight,
-    /// counted or not, into <see cref="seen"/>, and every enemy's cast into <see cref="casts"/>, targetable or not (the user:
-    /// Kefka's look-aways come from a statue in the back).
+    /// Enemies there to attack: they can be targeted, are fighting, and the player can hurt them. And whether one is a
+    /// training dummy: a dummy fights the player while it is on their enmity list (seen in game by the user: attacking one
+    /// puts it there and the player in combat, until it is reset from its menu), or has the in-combat flag. Also every enemy
+    /// there to fight, counted or not, into <see cref="seen"/>, and every enemy's cast into <see cref="casts"/>, targetable
+    /// or not (the user: Kefka's look-aways come from a statue in the back).
     /// </summary>
-    private EnemyScan ScanEnemies(double time)
+    private EnemyScan ScanEnemies(double time, IBattleChara? player)
     {
         ReadEnmityList();
         var count = 0;
@@ -319,6 +338,7 @@ internal sealed unsafe class GameReader(GameData data)
                 if (counts) {
                     var state = Fight is { } fight && fight.IsPointless(npc.BaseId) ? EnemyState.Pointless
                         : Immunity.IsImmune(npc.EntityId, HasStatus(npc, data.IsImmunity)) ? EnemyState.Immune
+                        : Immunity.IsImmuneToPlayer(npc.EntityId) || IsSomeoneElses(npc, player) ? EnemyState.NotYours
                         : EnemyState.Counts;
                     seen.Add(new EnemySeen(npc.EntityId, npc.BaseId, npc.NameId, state));
                     counts = state == EnemyState.Counts;
@@ -360,6 +380,47 @@ internal sealed unsafe class GameReader(GameData data)
         }
 
         partyDebuffs = found;
+    }
+
+    /// <summary>The enemy's status lets only those with another one hurt it (a duel), and the player has none.</summary>
+    private bool IsSomeoneElses(IBattleChara enemy, IBattleChara? player)
+    {
+        if (player is null) {
+            return false;
+        }
+
+        foreach (ref readonly var status in Statuses(enemy)) {
+            if (status.StatusId != 0 && data.HurtOnlyBy(status.StatusId) is { Count: > 0 } needed && !HasStatus(player, needed.Contains)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The first of the player's debuffs to run out that punish acting as they do, and when that is. One whose time is up is
+    /// there until the server takes it off; one that never had a time doesn't run out.
+    /// </summary>
+    private (uint Status, double Ends)? FindStopDebuff(IBattleChara player, double time)
+    {
+        (uint Status, double Ends)? first = null;
+        foreach (ref readonly var status in Statuses(player)) {
+            if (status.StatusId == 0 || !data.PunishesActingAtEnd(status.StatusId)) {
+                continue;
+            }
+
+            // A time below 0 is one the server hasn't confirmed yet (a fact from BossMod).
+            var left = Math.Abs(status.RemainingTime);
+            var ends = left > 0 ? time + left
+                : stopDebuff is { } last && last.Status == status.StatusId ? last.Ends
+                : double.PositiveInfinity;
+            if (ends < (first?.Ends ?? double.PositiveInfinity)) {
+                first = (status.StatusId, ends);
+            }
+        }
+
+        return first;
     }
 
     private static bool HasStatus(IBattleChara chara, Func<uint, bool> rule)

@@ -118,6 +118,9 @@ internal static class Guides
         TextPage.Bullet(
             "A GCD held for debuffs to cleanse isn't counted as lost, if no other GCD would have fit before them and you " +
             "cleanse within a second.");
+        TextPage.Bullet(
+            "Time when any action would hurt you isn't measured: Pyretic, or the last second of a debuff like " +
+            "Acceleration Bomb.");
     }
 
     private static void Delay()

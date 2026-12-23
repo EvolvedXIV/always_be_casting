@@ -118,6 +118,54 @@ public sealed class LagMeterTests
     }
 
     [Fact]
+    public void AnInstantTheServerCastHasNoLag()
+    {
+        // The user's log, as Lightspeed ran out: an instant for the game, answered a second later, at the end of the server's
+        // cast. Without the server's word that it was one, that second would be lag.
+        var meter = Play(confirmed: true);
+        Assert.Equal((1, 0.0), (meter.WindowCount, meter.Lag!.Value));
+        Assert.Equal(1.022, Play(confirmed: false).Lag!.Value, 0.02);
+
+        static LagMeter Play(bool confirmed)
+        {
+            var meter = new LagMeter();
+            meter.ActionUsed(1, 16555, 680, 0, true);
+            for (var t = 1.0; t < LagMeter.WindowSeconds + 1.1; t += 0.016) {
+                if (confirmed && t is >= 1.12 and < 1.136) {
+                    meter.CastConfirmed(t, 16555, 16555, 1.437);
+                }
+
+                if (t is >= 2.022 and < 2.038) {
+                    meter.Answered(t, 680, 0.1, 16555);
+                }
+
+                var lockEnd = t < 2.022 ? 1.5 : 2.122;
+                meter.Frame(t, System.Math.Max(0, lockEnd - t), true);
+            }
+
+            return meter;
+        }
+    }
+
+    [Fact]
+    public void ACastOnlyTheServerKnewOfCanBeCancelled()
+    {
+        var meter = new LagMeter();
+        meter.Frame(0, 0, true);
+        meter.ActionUsed(1, 16555, 1, 0, true);
+        meter.CastConfirmed(1.12, 16555, 16555, 1.437);
+        meter.ActionUsed(1.7, 7439, 2, 0, true); // the game lets the player weave during it: that alone cancels nothing
+        meter.Answered(1.8, 2, 0.6, 7439);
+        meter.ServerCancelledCast(2, 16555);
+        for (var t = 2.0; t < LagMeter.WindowSeconds + 0.1; t += 0.016) {
+            meter.Frame(t, System.Math.Max(0, 2.4 - t), true);
+        }
+
+        Assert.Equal(1, meter.WindowCount);
+        Assert.Equal(0.1, meter.Lag!.Value, 0.001);
+    }
+
+    [Fact]
     public void RefusedCancelledAndUnansweredActionsHaveNoLag()
     {
         var sim = Sim(rtt: 0.1);

@@ -412,14 +412,16 @@ public class GcdTrackerTests
         // From its cast's end and from its effect, or cast by two enemies at once.
         var sim = new TrackerSim();
         sim.Gcd(0, id: 1);
-        sim.Tracker.LookAway(2.0, 500);
+        sim.Tracker.LookAway(2.0, 500, "Death Shriek");
         sim.Tracker.LookAway(2.3, 500);
         sim.Tracker.LookAway(2.3, 501);
         sim.Tracker.LookAway(6.0, 500); // the next one
         sim.Gcd(7.0, id: 2);
 
-        Assert.Equal([(2.0, 500u), (2.3, 501u), (6.0, 500u)],
-            Assert.Single(sim.Tracker.Gaps).LookAways.Select(l => (l.Time, l.ActionId)));
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal([(2.0, 500u), (2.3, 501u), (6.0, 500u)], gap.LookAways.Select(l => (l.Time, l.ActionId)));
+        Assert.Equal("Death Shriek", gap.LookAways[0].Name);
+        Assert.Equal("Death Shriek", gap.Clone().LookAways[0].Name);
     }
 
     [Fact]
@@ -1053,6 +1055,209 @@ public class GcdTrackerTests
         sim.Gcd(3.5);
         Assert.Single(sim.Tracker.Gaps);
     }
+
+    /// <summary>
+    /// The user's log (Lightspeed running out): the game uses Malefic IV as an instant, 2.399 s after the one before, and
+    /// the server's message says it is a 1.437 s cast.
+    /// </summary>
+    private static (TrackerSim Sim, ActionRecord First, ActionRecord Malefic) InstantTheServerCasts(bool answer)
+    {
+        var sim = new TrackerSim(rtt: 0.138);
+        var first = sim.Gcd(0, recast: 2.395, cast: 1.437, id: 16555);
+        var malefic = sim.Use(2.399, 16555, true, 2.395, 0, answer: false);
+        sim.Advance(2.537);
+        Assert.Same(malefic, sim.Tracker.CastConfirmed(2.537, 16555, 16555, 1.437));
+        if (answer) {
+            sim.Advance(3.421);
+            sim.Tracker.Answered(3.421, 2, 0.1);
+        }
+
+        return (sim, first, malefic);
+    }
+
+    [Fact]
+    public void AnInstantTheServerCastsIsACastFromThenOn()
+    {
+        var (sim, _, malefic) = InstantTheServerCasts(answer: true);
+        malefic.LockedUntil = 3.528; // the game's lock, from the server's answer: over before the cast
+        sim.Gcd(4.8, recast: 2.395, cast: 1.437, id: 16555);
+
+        Assert.Equal((1.437, true, false), (malefic.CastTime, malefic.CastByServerOnly, malefic.Cancelled));
+        Assert.Equal(0.138, malefic.RoundTrip!.Value, 6);
+
+        // The answer came with the end of the cast, a second after the use: no lag.
+        Assert.Equal(0, malefic.LagEffect!.Value);
+        Assert.Equal(0, malefic.Response!.Value);
+        Assert.Equal(0, sim.Tracker.Gaps[1].AverageLag!.Value.Average);
+        Assert.Equal(0.1, malefic.LockOrDefault);
+        Assert.Equal(0.006, sim.Tracker.Gaps[1].Delay, 6);
+
+        // The one before was a cast for both, and any other action's message is not theirs.
+        Assert.Null(sim.Tracker.CastConfirmed(4.93, 16555, 16555, 1.437));
+        Assert.Null(sim.Tracker.CastConfirmed(4.94, 16555, 16555, 1.437));
+    }
+
+    [Fact]
+    public void AnInstantTheServerCastCanBeCancelledByTheServer()
+    {
+        // The player moved, as one can after an instant: the server cancelled the cast a second after its use. The game
+        // didn't give the GCD back: the next one had to wait for its recast.
+        var (sim, first, malefic) = InstantTheServerCasts(answer: false);
+        sim.Advance(3.4);
+        sim.Tracker.GcdRecast(3.39, 0.991, 2.395);
+        sim.Tracker.ServerCancelledCast(3.4, 16555);
+        Assert.True(malefic.Cancelled);
+        Assert.Equal(CancelCause.None, malefic.CancelCause);
+        Assert.Empty(sim.Tracker.Gaps);
+        Assert.Equal(1, sim.Tracker.GcdCount);
+
+        // The recast that goes on is the cancelled one's, not the first's started again by the server.
+        Assert.Equal(0, sim.Tracker.GcdRecast(3.41, 1.011, 2.395));
+        Assert.Equal(0, sim.Tracker.GcdRecast(4.7, 2.301, 2.395));
+        var draw = sim.Ogcd(3.764, 37017);
+        sim.Gcd(4.797, recast: 2.395, cast: 1.437, id: 16555);
+
+        // Its time is lost: the whole GCD.
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal([first, malefic, draw], gap.Actions.Take(3));
+        Assert.Equal((2.395, 2.402), (Math.Round(gap.Expected, 6), Math.Round(gap.Delay, 6)));
+        Assert.Equal(0, gap.RecastLag);
+        Assert.Equal([InfoFlag.Cancelled], gap.InfoFlags(0.1));
+        Assert.Equal(WeaveCategory.Single, gap.Category);
+
+        // The next GCD went off as soon as it could, so nothing says the player could have acted sooner.
+        Assert.Equal(4.794, malefic.RecastRanUntil!.Value, 6);
+        Assert.Empty(gap.SlowSteps(0.1));
+    }
+
+    [Fact]
+    public void AfterDowntimeACancelledGcdWhoseRecastWentOnIsStillWaitedFor()
+    {
+        var (sim, _, _) = InstantTheServerCasts(answer: false);
+        sim.Advance(3.0);
+        sim.Tracker.ServerCancelledCast(3.0, 16555);
+        sim.Downtime(3.2, 3.5);
+        sim.Gcd(4.8);
+        var gap = sim.Tracker.Gaps[^1];
+        Assert.True(gap.AfterDowntime);
+        Assert.Equal(4.794 - 3.5, gap.Expected, 0.02); // the recast from 2.399, not a second after the downtime
+        Assert.Equal(0, gap.Delay, 0.02);
+    }
+
+    [Fact]
+    public void WeavingDuringACastOnlyTheServerKnowsOfCancelsNothing()
+    {
+        // The game lets the player act; whether the cast goes on is the server's word.
+        var (sim, _, malefic) = InstantTheServerCasts(answer: false);
+        sim.Ogcd(3.1);
+        Assert.False(malefic.Cancelled);
+        sim.Advance(3.45);
+        sim.Tracker.Answered(3.45, 2, 0.1);
+        Assert.NotNull(malefic.AnsweredAt);
+    }
+
+    [Fact]
+    public void ALongCastOnlyTheServerKnowsOfHoldsTheNextGcd()
+    {
+        // Swiftcast gone just before a raise: the server casts it, for longer than the GCD's recast.
+        var sim = new TrackerSim();
+        sim.Gcd(0);
+        var raise = sim.Use(2.5, 3603, true, 2.5, 0, answer: false);
+        sim.Advance(2.6);
+        sim.Tracker.CastConfirmed(2.6, 3603, 3603, 7.664);
+        sim.Advance(10.1);
+        sim.Tracker.Answered(10.1, 2, 0.1);
+        sim.Gcd(10.3);
+        var gap = sim.Tracker.Gaps[1];
+        Assert.Same(raise, gap.Leading);
+        Assert.Equal(7.764, gap.Expected, 6);
+        Assert.Equal(0.036, gap.Delay, 6);
+    }
+
+    [Fact]
+    public void ACastLostWithItsTargetIsTheFights()
+    {
+        // The server cancels it when it would have gone off, a second into its 1.44 s.
+        var sim = new TrackerSim();
+        sim.Gcd(0);
+        var cast = sim.Use(2.5, 2, true, 2.5, 1.437, answer: false);
+        sim.Advance(3.53);
+        sim.Tracker.ServerCancelledCast(3.53, 2, CancelCause.TargetDied);
+        Assert.Equal((true, CancelCause.TargetDied), (cast.CancelledByFight, cast.CancelCause));
+
+        // Its time still counts, as for a knockback.
+        sim.Gcd(3.6, cast: 1.437);
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.Equal(1.1, gap.Delay, 6);
+        Assert.Equal([InfoFlag.CancelledByFight], gap.InfoFlags(0.1));
+    }
+
+    [Theory]
+    [InlineData(CancelCause.TargetDied, true)]
+    [InlineData(CancelCause.TargetLeft, true)]
+    [InlineData(CancelCause.None, false)] // whoever cancelled it that late, the downtime didn't
+    public void ACastWhoseTargetWentWithTheLastEnemyIsCancelledUntilItsEnd(CancelCause cause, bool cancelled)
+    {
+        // The user's log: Malefic used 2.35 s late, the last enemy gone 0.3 s in, the server's cancel 1 s in, 0.7 s after the
+        // downtime.
+        var sim = new TrackerSim();
+        sim.Gcd(0, recast: 2.4, cast: 1.437);
+        var lost = sim.Use(4.75, 2, true, 2.4, 1.437, answer: false);
+        sim.Downtime(5.05, 8);
+        sim.Advance(5.75);
+        sim.Tracker.CastCancelled(5.75); // the game's own signal says nothing about whose doing it was
+        Assert.False(lost.Cancelled);
+        sim.Tracker.ServerCancelledCast(5.75, 2, cause);
+        Assert.Equal((cancelled, cause), (lost.Cancelled, lost.CancelCause));
+        if (!cancelled) {
+            Assert.Equal(2.35, sim.Tracker.Gaps[0].Delay, 6);
+            return;
+        }
+
+        // It never went off: the time lost is until its cast no longer fit before the downtime.
+        var gap = Assert.Single(sim.Tracker.Gaps);
+        Assert.True(gap.BeforeDowntime);
+        Assert.Equal(5.05 - 1.437 - 2.4, gap.Delay, 0.02);
+        Assert.Equal(1, sim.Tracker.GcdCount);
+    }
+
+    [Fact]
+    public void WhatForcedThePlayerComesBeforeTheTarget()
+    {
+        // Knocked back, and the target died.
+        var sim = new TrackerSim();
+        sim.Gcd(0);
+        var pushed = sim.Use(2.5, 2, true, 2.5, 2.0, answer: false);
+        sim.Advance(3);
+        sim.Tracker.Forced(3, CancelCause.Knockback);
+        sim.Tracker.ServerCancelledCast(3.05, 2, CancelCause.TargetDied);
+        Assert.Equal(CancelCause.Knockback, pushed.CancelCause);
+
+        // The game's own signal first, then the server's message, which says why.
+        var lost = sim.Use(6, 2, true, 2.5, 2.0, answer: false);
+        sim.Advance(7);
+        sim.Tracker.CastCancelled(7);
+        Assert.Equal(CancelCause.None, lost.CancelCause);
+        sim.Tracker.ServerCancelledCast(7.02, 2, CancelCause.TargetLeft);
+        Assert.Equal(CancelCause.TargetLeft, lost.CancelCause);
+    }
+
+    [Theory]
+    [InlineData(true, true, true, CancelCause.TargetDied)]
+    [InlineData(true, true, false, CancelCause.TargetDied)]
+    [InlineData(true, false, false, CancelCause.TargetLeft)] // jumped away
+    [InlineData(false, false, false, CancelCause.TargetLeft)] // not there any more
+    [InlineData(true, false, true, CancelCause.None)] // there, and alive: the player cancelled it
+    public void TheTargetSaysWhyACastWasCancelled(bool there, bool dead, bool targetable, CancelCause cause) =>
+        Assert.Equal(cause, CastTarget.Cause(there, dead, targetable));
+
+    [Fact]
+    public void CancelCausesKeepTheirNumbers() => // reports store them
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], new[]
+        {
+            CancelCause.None, CancelCause.Knockback, CancelCause.DrawIn, CancelCause.Interrupt, CancelCause.Stun, CancelCause.Downtime,
+            CancelCause.TargetDied, CancelCause.TargetLeft,
+        }.Select(c => (int)c));
 
     [Fact]
     public void ThePressIsKeptWithTheAction()

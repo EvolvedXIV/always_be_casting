@@ -33,6 +33,21 @@ public class ActionTraceTests
     }
 
     [Fact]
+    public void ACastOnlyTheServerKnewOfHasNoCastBar()
+    {
+        // As in the user's logs: used as an instant, a cast for the server, which answered 0.4 s before its end.
+        var cast = new ActionRecord
+        {
+            Gcd = true, Time = 10, CastTime = 1.437, CastByServerOnly = true, CastConfirmedAt = 10.12, AnsweredAt = 11.022,
+            Response = 0, Lock = 0.1, LockedUntil = 11.129,
+        };
+
+        Assert.Equal([Used, CastConfirmed, Answered, Unlocked], Kinds(cast));
+        Assert.Equal(0.12, cast.RoundTrip!.Value, 6);
+        Assert.Equal(0, cast.LagEffect!.Value);
+    }
+
+    [Fact]
     public void AnInstantAction()
     {
         var weave = new ActionRecord { Time = 3, PressedAt = 3, Press = PressKind.Direct, AnsweredAt = 3.06, Lock = 0.6, LockedUntil = 3.66 };

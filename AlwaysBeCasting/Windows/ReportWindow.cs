@@ -644,10 +644,9 @@ internal sealed class ReportWindow : Window
     private static string CleanseHelp(CategoryTotals totals) => totals.CleanseCount switch
     {
         0 => "",
-        1 => $"\n1 more GCD was late ({Widgets.Seconds(totals.CleanseTime)}) because you held it for a cleanse: it's green, " +
-            "and isn't counted.",
-        var n => $"\n{n} more GCDs were late ({Widgets.Seconds(totals.CleanseTime)}) because you held them for a cleanse: " +
-            "they're green, and aren't counted.",
+        1 => $"\n1 more GCD was late ({Widgets.Seconds(totals.CleanseTime)}) for a cleanse: it's green, and isn't counted.",
+        var n => $"\n{n} more GCDs were late ({Widgets.Seconds(totals.CleanseTime)}) for a cleanse: they're green, and " +
+            "aren't counted.",
     };
 
     private static string LookAwayHelp(CategoryTotals totals) => totals.LookAwayCount switch

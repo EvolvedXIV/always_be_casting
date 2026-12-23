@@ -373,6 +373,35 @@ public class RulesTests
     }
 
     [Fact]
+    public void ACancelledCastStartedAsTheGcdWasReadyIsNotSlow()
+    {
+        // The user's log: Malefic queued for the GCD ready at 2.395, cancelled 0.43 s in, then Lady of Crowns, then Malefic.
+        ActionRecord Malefic(double time) => new() { Id = 16555, Gcd = true, Time = time, CastTime = 1.437, Recast = 2.395, Lock = 0.1, Response = 0 };
+        var cancelled = Malefic(2.399);
+        cancelled.Cancelled = true;
+        cancelled.CancelledAt = 2.829;
+        var gap = new GapRecord { Expected = 2.395, Between = 3.52, Delay = 1.125 };
+        gap.Actions.AddRange([Malefic(0), cancelled,
+            new ActionRecord { Id = 7445, Time = 2.864, Lock = 0.6, Response = 0.05 }, Malefic(3.52)]);
+
+        // A GCD can't come before it is ready: the 0.86 s the player waited for it aren't theirs, nor the next one's.
+        Assert.Empty(gap.SlowSteps(0.1));
+
+        // Started late, it is.
+        cancelled.Time = 2.6;
+        var step = Assert.Single(gap.SlowSteps(0.1));
+        Assert.Equal((1, 0), (step.Action, step.ActionCount));
+        Assert.Equal(0.205, step.Wait, 6);
+
+        // A weave ahead of it only had to fit before the GCD was ready, whatever came of the cast.
+        cancelled.Time = 2.399;
+        gap.Actions.Insert(1, new ActionRecord { Id = 3614, Time = 1.7, Lock = 0.6, Response = 0.05 });
+        Assert.Empty(gap.SlowSteps(0.1));
+        gap.Actions[1].Time = 1.95; // 0.41 s after the player was free, and over 0.21 s after the GCD was ready
+        Assert.Equal((1, 1), (gap.SlowSteps(0.1)[0].Action, gap.SlowSteps(0.1)[0].ActionCount));
+    }
+
+    [Fact]
     public void AfterDowntimeTheFirstGcdIsCheckedToo()
     {
         // A second to target and start, and the GCD 0.1 s after that.

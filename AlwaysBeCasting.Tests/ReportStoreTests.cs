@@ -75,6 +75,7 @@ public sealed class ReportStoreTests : IDisposable
         report.Gaps[0].Actions[1].RejectedAt = 12.9;
         report.Gaps[0].Actions[1].ServerCancelledAt = 12.95;
         report.Gaps[0].Actions[1].CancelCause = CancelCause.Knockback;
+        report.Gaps[0].Actions[1].CastByServerOnly = true;
         report.DebugLog = ["0:12.000  USE Glare III", "0:12.050  ANSWER Glare III"];
         report.RunId = "20261207-100000-abcdef";
         report.Enemy = "Scathach";
@@ -112,6 +113,8 @@ public sealed class ReportStoreTests : IDisposable
         Assert.Equal(PressKind.None, gap.Actions[1].Press);
         Assert.Equal(CancelCause.Knockback, gap.Actions[1].CancelCause);
         Assert.Equal(CancelCause.None, gap.Actions[0].CancelCause);
+        Assert.True(gap.Actions[1].CastByServerOnly);
+        Assert.False(gap.Actions[0].CastByServerOnly);
         Assert.Equal("20261207-100000-abcdef", saved.RunId);
         Assert.Equal("Scathach", saved.Enemy);
 
@@ -136,7 +139,7 @@ public sealed class ReportStoreTests : IDisposable
         cut.BeforeDowntime = true;
         cut.Actions[0].Lock = 0.6;
         cut.Actions[0].Recast = 2.41;
-        cut.LookAways.Add(new LookAwayFlag { Time = 1.25, ActionId = 49434 });
+        cut.LookAways.Add(new LookAwayFlag { Time = 1.25, ActionId = 49434, Name = "Death Shriek" });
         report.Gaps.Add(cut);
         var after = RulesTests.Gap(delay: 0.3, weaves: 0, time: 30, expected: 1.0);
         after.Actions.RemoveAt(0);
@@ -165,7 +168,7 @@ public sealed class ReportStoreTests : IDisposable
         Assert.True(gap.BeforeDowntime);
         Assert.Equal(0.6, gap.Actions[0].Lock!.Value, 9);
         Assert.Equal(2.41, gap.Actions[0].Recast!.Value, 9);
-        Assert.Equal((1.25, 49434u), (Assert.Single(gap.LookAways).Time, gap.LookAways[0].ActionId));
+        Assert.Equal((1.25, 49434u, "Death Shriek"), (Assert.Single(gap.LookAways).Time, gap.LookAways[0].ActionId, gap.LookAways[0].Name));
         Assert.Equal(0, gap.ReturnGrace);
         Assert.Equal(1.0, mine.Gaps[1].ReturnGrace, 9);
 

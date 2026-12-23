@@ -7,13 +7,25 @@ namespace AlwaysBeCasting.Analysis;
 /// <summary>An enemy's cast in progress, as a scan of the enemies saw it (times on the plugin's clock).</summary>
 public readonly record struct SeenCast(uint Caster, uint Action, double Start, double End);
 
+/// <summary>A phase starting.</summary>
+/// <param name="Time">When (on the plugin's clock).</param>
+/// <param name="WithPull">The pull started in it: there was no earlier phase.</param>
+public readonly record struct PhaseStart(double Time, FightPhase Phase, bool WithPull);
+
 /// <summary>
 /// Where a known fight is (<see cref="Fight"/>), followed from what its enemies do: its phase, and the mechanics during
-/// which the player can't act. A phase only ever gives way to a later one, so one that is skipped, or cut short because
-/// the boss died sooner, changes nothing.
+/// which the player can't act. A phase gives way to a later one, so one that is skipped, or cut short because the boss
+/// died sooner, changes nothing; only a fight that sends the group back returns to one (<see cref="FightPhase.Again"/>).
 /// </summary>
-public sealed class FightState(Fight fight)
+/// <param name="start">When the fight started (on the plugin's clock).</param>
+public sealed class FightState(Fight fight, double start)
 {
+    /// <summary>
+    /// A later phase seen this soon after the pull is where the pull started (seconds): Dragonsong's Reprise has a checkpoint
+    /// after its first phase.
+    /// </summary>
+    public const double PullSeconds = 5.0;
+
     /// <summary>A cast gone from the scans this long before its end stopped: it won't go off (seconds).</summary>
     private const double StoppedSlack = 0.3;
 
@@ -29,14 +41,14 @@ public sealed class FightState(Fight fight)
 
     public FightPhase Phase { get; private set; } = fight.Phases[0];
 
-    /// <summary>Attacking this enemy does nothing (BNpcBase row).</summary>
+    /// <summary>There is no point in attacking this enemy (BNpcBase row).</summary>
     public bool IsPointless(uint enemy) => pointless.Contains(enemy);
 
     /// <summary>A scan of the enemies: their casts in progress, and the ones there to fight (BNpcBase rows).</summary>
-    /// <returns>The phase it starts, with when; null when it starts none.</returns>
-    public (double Time, FightPhase Phase)? Scanned(double time, IReadOnlyList<SeenCast> casts, IReadOnlyCollection<uint> enemies)
+    /// <returns>The phase it starts; null when it starts none.</returns>
+    public PhaseStart? Scanned(double time, IReadOnlyList<SeenCast> casts, IReadOnlyCollection<uint> enemies)
     {
-        (double, FightPhase)? started = null;
+        PhaseStart? started = null;
         foreach (var cast in casts) {
             started = Follow(Cue.CastStarts(cast.Action), cast.Start) ?? started;
             if (Fight.Stops.FirstOrDefault(s => s.Cast == cast.Action) is { } mechanic && !SameAsStop(cast)) {
@@ -58,8 +70,8 @@ public sealed class FightState(Fight fight)
     }
 
     /// <summary>An enemy's action went off (one of the fight's <see cref="Fight.WatchedActions"/>).</summary>
-    /// <returns>The phase it starts, with when; null when it starts none.</returns>
-    public (double Time, FightPhase Phase)? WentOff(double time, uint action)
+    /// <returns>The phase it starts; null when it starts none.</returns>
+    public PhaseStart? WentOff(double time, uint action)
     {
         if (stop is { } current && time >= current.Cast.End - StoppedSlack && Array.IndexOf(current.Mechanic.Resolves, action) >= 0) {
             stopOver ??= time;
@@ -75,14 +87,17 @@ public sealed class FightState(Fight fight)
             ? current.Mechanic
             : null;
 
-    private (double Time, FightPhase Phase)? Follow(Cue cue, double time)
+    private PhaseStart? Follow(Cue cue, double time)
     {
-        if (Fight.Phases.LastOrDefault(p => p.Number > Phase.Number && Array.IndexOf(p.Starts, cue) >= 0) is not { } next) {
+        var next = Fight.Phases.LastOrDefault(p => p.Number > Phase.Number && Array.IndexOf(p.Starts, cue) >= 0)
+            ?? Fight.Phases.FirstOrDefault(p => p.Number < Phase.Number && p.Again.Contains(cue));
+        if (next is null) {
             return null;
         }
 
+        var withPull = Phase == Fight.Phases[0] && time < start + PullSeconds;
         Phase = next;
-        return (time, next);
+        return new PhaseStart(withPull ? start : time, next, withPull);
     }
 
     private bool SameAsStop(SeenCast cast) =>

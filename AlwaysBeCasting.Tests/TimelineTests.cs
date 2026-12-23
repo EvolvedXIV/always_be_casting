@@ -393,6 +393,44 @@ public class TimelineTests
     }
 
     [Fact]
+    public void AfterACancelledGcdWhoseRecastWentOnTheGcdIsWaitedFor()
+    {
+        // An instant for the game, a cast for the server, cancelled as the player moved: its recast went on until 4.79.
+        var lost = Gcd(2.395, 1.437, recast: 2.395);
+        lost.CastByServerOnly = true;
+        lost.Cancelled = true;
+        lost.CancelledAt = 3.4;
+        var gap = new GapRecord
+        {
+            Time = 0, Between = 4.9, Expected = 2.395, Delay = 2.505,
+            Actions = [Gcd(0, 1.437, 0.1, 0, 2.395), lost, Ogcd(3.764, 0.6, 0.05), Gcd(4.9, 1.437, 0.1, 0, 2.395)],
+        };
+
+        Expect(Timeline.Of(gap),
+            (TimelineKind.Cast, 0, 1.437),
+            (TimelineKind.AnimationLock, 1.437, 1.537),
+            (TimelineKind.Waiting, 1.537, 2.395),
+            (TimelineKind.CancelledCast, 2.395, 3.4),
+            (TimelineKind.Waiting, 3.4, 3.764),
+            (TimelineKind.AnimationLock, 3.764, 4.364),
+            (TimelineKind.Lag, 4.364, 4.414),
+            (TimelineKind.Waiting, 4.414, 4.79),
+            (TimelineKind.Delay, 4.79, 4.9),
+            (TimelineKind.Cast, 4.9, 6.337),
+            (TimelineKind.AnimationLock, 6.337, 6.437));
+
+        // The delay is still the whole of it, and the last 0.1 s the player's to save.
+        Assert.Equal((2.395, 4.9), (Timeline.Of(gap).DelayStart, Timeline.Of(gap).DelayEnd));
+        var step = Assert.Single(gap.SlowSteps(0.1));
+        Assert.Equal((3, 0), (step.Action, step.ActionCount));
+        Assert.Equal(0.11, step.Wait, Digits);
+
+        // The game gives any other cancelled cast's GCD back.
+        lost.CastByServerOnly = false;
+        Assert.Contains(Timeline.Of(gap).Segments, s => s.Kind == TimelineKind.Delay && s.Start == 3.4);
+    }
+
+    [Fact]
     public void AnActionThatCancelledACastStopsIt()
     {
         var sim = new TrackerSim();
