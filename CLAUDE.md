@@ -432,13 +432,26 @@ the game does.
     time pops in like a hit (`HitPop`, tested: grows past its size, flashes white, settles; dims after 4 s), in the colours
     of the report's Player GCD Delay, and only when a new one comes (`LateGcdWatch`, tested): not one that was there when the
     overlay came up, nor the one before when a cancelled cast withdraws the last.
+
+    Both have the actions at the same size, 42 (the user, on 0.1.10.0, where the Simplified one had them at 28: "match the
+    skill size on the Simplified and scale the rest around it to their respective proportions"; 0.1.10.1). `SimplifiedZoom`
+    does that to all of it but the lines below (the preview's, the Report button's), which are the size of any text.
   - *Two looks* (`OverlayLook`). The party list's, the default: the game's text (Axis) with its blue glow, on a dark band
     that fades out at the sides (85% black, as in the user's screenshot; its own Background setting, `BandAlpha`). Plain:
     Dalamud's text on a flat window, the look up to 0.1.9.1.
-  - `GameFont` has Dalamud make a font of the game's at the size it is drawn at, again once the size has settled: Axis for
-    the text, MiedingerMid for the heading, JupiterNumeric for the big time. That one may have digits only: any character it
-    lacks comes from Jupiter, matched by the height of a zero (`OverlayPainter.Pieces`). Text is placed by its zero too, as
-    each font has its digits elsewhere in its line.
+  - *Fonts*: `SharpFont` has Dalamud make each text's font at the size it is drawn at, again once the size has settled: Axis
+    (or Dalamud's own) for the text, MiedingerMid for the heading, JupiterNumeric for the big time. That one may have digits
+    only: any character it lacks comes from Jupiter, matched by the height of a zero (`OverlayPainter.BigTime`). Text is
+    placed by its zero too, as each font has its digits elsewhere in its line.
+    - The game's fonts are pictures made at a few sizes, and Dalamud stretches one to any other size: "scaling outside of
+      1.00x is causing blurry text in general" (the user, on 0.1.10.0). So text is drawn at the closest size its font has
+      when that is within 15% (`FontSizes`, tested): it grows in steps while the icons grow with the slider. Further off, a
+      bigger one is shrunk, which hardly shows. Each text needs a `SharpFont` of its own: one can only be made at one size.
+    - Their characters' boxes are as high as the line, the digits about half of that. 0.1.10.0 took the box for the digit, so
+      the big time was drawn at half the size of the preview the user had approved, and the total at 60%. Where the digits are
+      in the boxes (`SharpFont.DigitPlace`) was measured in the user's screenshots.
+  - ImGui cuts what a window draws at half its padding on the left and the right, which cut the band off before it had faded
+    out (seen in the same screenshots): `Background` draws it with a clip rectangle of its own.
   - With the settings open it is a preview: the drawing's numbers, or for the Simplified one a new sample every 3 s.
 
   After a duty ends
@@ -527,9 +540,12 @@ Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is
 and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);
 gaps cut by downtime and casts the downtime cancels.
 
-Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): 0.1.10.0's overlay (the game's
-fonts: whether they load, their sizes, which characters the damage numbers' font has; the band and the glow against the real
-party list; the number popping in, and staying still when a cast is cancelled); 0.1.9's Duties table (a duty
+Seen in game (0.1.10.0, the user's screenshots of both previews): the game's fonts load and draw every character the overlay
+uses (the damage numbers' font has the "+", the "." and the "s", or Jupiter lends them), the glow, the band, the icons.
+
+Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): 0.1.10.1's sizes, its text at
+other sizes than 1.00x, and the band's sides; from 0.1.10.0, the number popping in during a fight, and staying still when a
+cast is cancelled; 0.1.9's Duties table (a duty
 with only the Report ticked, only the Overlay, neither; a tick changed during a fight); all of 0.1.8.0's (the savage
 raids' phases, the tab's sections, enemies the player's own status keeps them from hurting, ones at 1 HP or that mustn't
 die yet, Ordained Motion and the like for healers and casters; Flamethrower's buff, "CHANNEL BUFF ON" and "GONE" in the
