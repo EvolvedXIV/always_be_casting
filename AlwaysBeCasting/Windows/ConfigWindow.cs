@@ -7,7 +7,6 @@ using AlwaysBeCasting.Configuration;
 using AlwaysBeCasting.Game;
 using AlwaysBeCasting.Reports;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 
@@ -257,18 +256,29 @@ internal sealed class ConfigWindow : Window
 
     /// <summary>
     /// A table: a row for each kind of duty, with a tick box for its report and one for the overlay (the user's design,
-    /// 0.1.9.0; one for both before).
+    /// 0.1.9.0; one for both before). A line under each section's title and none between the rows, with some room above the
+    /// titles (the user, 0.1.9.1).
     /// </summary>
     private bool DrawDutiesTab()
     {
-        const ImGuiTableFlags Flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.BordersInnerH
-            | ImGuiTableFlags.NoHostExtendX | ImGuiTableFlags.NoSavedSettings;
         var changed = false;
-        using (var table = ImRaii.Table("##duties", 3, Flags)) {
-            if (table) {
-                ImGui.TableSetupColumn("##duty", ImGuiTableColumnFlags.WidthFixed, 230 * Widgets.Scale, 0);
-                ImGui.TableSetupColumn("##report", ImGuiTableColumnFlags.WidthFixed, 80 * Widgets.Scale, 0);
-                ImGui.TableSetupColumn("##overlay", ImGuiTableColumnFlags.WidthFixed, 80 * Widgets.Scale, 0);
+        foreach (var (title, rows) in DutySections) {
+            if (title.Length > 0) {
+                ImGui.Dummy(new Vector2(0, 6 * Widgets.Scale));
+                Widgets.SectionHeader(title);
+            }
+
+            // A table a section, so that the line under its title goes across the window; the columns are the same, so the
+            // boxes line up.
+            using var table = ImRaii.Table("##duties" + title, 3, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoSavedSettings);
+            if (!table) {
+                continue;
+            }
+
+            ImGui.TableSetupColumn("##duty", ImGuiTableColumnFlags.WidthFixed, 230 * Widgets.Scale, 0);
+            ImGui.TableSetupColumn("##report", ImGuiTableColumnFlags.WidthFixed, 80 * Widgets.Scale, 0);
+            ImGui.TableSetupColumn("##overlay", ImGuiTableColumnFlags.WidthFixed, 80 * Widgets.Scale, 0);
+            if (title.Length == 0) {
                 ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
                 ImGui.TableSetColumnIndex(1);
                 CenteredText("Report");
@@ -276,19 +286,10 @@ internal sealed class ConfigWindow : Window
                 ImGui.TableSetColumnIndex(2);
                 CenteredText("Overlay");
                 Widgets.Tooltip("The overlay during the fights and, after the duty, its summary.");
+            }
 
-                foreach (var (title, rows) in DutySections) {
-                    if (title.Length > 0) {
-                        ImGui.TableNextRow();
-                        ImGui.TableNextColumn();
-                        ImGui.Spacing();
-                        ImGui.TextColored(ImGuiColors.DalamudViolet, title);
-                    }
-
-                    foreach (var row in rows) {
-                        changed |= DrawDuty(row);
-                    }
-                }
+            foreach (var row in rows) {
+                changed |= DrawDuty(row);
             }
         }
 

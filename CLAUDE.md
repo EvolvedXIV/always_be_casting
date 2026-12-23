@@ -209,8 +209,9 @@ the game does.
   GCD late, which 0.1.3.0 flagged; likely the auto-attack's (not yet seen which). `FightRecorder` runs a tracker per
   fight (in combat, not PvP, in a duty or against a training dummy; actions from 5 s before count), only where the
   settings' Duties tab has a tick for it, Report or Overlay (`PluginConfiguration.Tracks`). The tab (the second; the
-  user's request and layout, 0.1.4.1; a table with the two tick boxes a row since 0.1.9.0, "in the same order as now";
-  `DutySettings`, all on by default; before, one switch for both): training dummies first, then Regular Duty (dungeons,
+  user's request and layout, 0.1.4.1; a table with the two tick boxes a row since 0.1.9.0, "in the same order as now",
+  with a line under each section's title and none between the rows, the user's correction, 0.1.9.1; `DutySettings`, all on
+  by default; before, one switch for both): training dummies first, then Regular Duty (dungeons,
   trials, raids, alliance raids, other duties) and
   High-end Duty (savage raids, every one: the user didn't want only the Duty Finder's current tier; extreme and unreal
   trials; chaotic alliance raids; ultimate raids; other duties: the savage criterion dungeons, the user's choice,
@@ -504,7 +505,7 @@ Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is
 and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);
 gaps cut by downtime and casts the downtime cancels.
 
-Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): 0.1.9.0's Duties table (a duty
+Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): 0.1.9's Duties table (a duty
 with only the Report ticked, only the Overlay, neither; a tick changed during a fight); all of 0.1.8.0's (the savage
 raids' phases, the tab's sections, enemies the player's own status keeps them from hurting, ones at 1 HP or that mustn't
 die yet, Ordained Motion and the like for healers and casters; Flamethrower's buff, "CHANNEL BUFF ON" and "GONE" in the
