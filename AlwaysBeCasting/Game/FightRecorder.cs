@@ -757,9 +757,11 @@ internal sealed class FightRecorder : IDisposable
                 EnemyState.Immune => "immune: doesn't count",
                 EnemyState.Pointless => "no point in attacking it in this fight: doesn't count",
                 EnemyState.NotYours => "only others can hurt it: doesn't count",
+                EnemyState.MustLive => "must not die yet: doesn't count",
                 _ => "counts",
             };
-            Note(snapshot.ScanAt, $"ENEMY {(known == default ? "THERE" : "NOW")} {name} ({enemy.EntityId:X}, base {enemy.BaseId}, name {enemy.NameId}) | {what}");
+            Note(snapshot.ScanAt, string.Create(CultureInfo.InvariantCulture,
+                $"ENEMY {(known == default ? "THERE" : "NOW")} {name} ({enemy.EntityId:X}, base {enemy.BaseId}, name {enemy.NameId}), {enemy.HpShare * 100:0.0}% HP | {what}"));
             loggedEnemies[enemy.EntityId] = enemy;
         }
 

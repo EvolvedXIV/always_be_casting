@@ -4,6 +4,7 @@ using System.Linq;
 using AlwaysBeCasting.Analysis;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
@@ -42,12 +43,16 @@ internal enum EnemyState
 
     /// <summary>The player can't hurt it, though others may: a duel, or a pack to each group.</summary>
     NotYours,
+
+    /// <summary>The group must not kill it yet, and little of it is left (<see cref="Fight.KeepAlive"/>).</summary>
+    MustLive,
 }
 
 /// <summary>An enemy a scan found there to fight: targetable, hostile and in combat.</summary>
 /// <param name="BaseId">What it is (BNpcBase row).</param>
 /// <param name="NameId">Its name (BNpcName row).</param>
-internal readonly record struct EnemySeen(uint EntityId, uint BaseId, uint NameId, EnemyState State);
+/// <param name="HpShare">The share of its HP it has left.</param>
+internal readonly record struct EnemySeen(uint EntityId, uint BaseId, uint NameId, EnemyState State, float HpShare);
 
 /// <summary>An enemy's cast in progress, as a scan saw it.</summary>
 /// <param name="EntityId">The caster.</param>
@@ -336,11 +341,15 @@ internal sealed unsafe class GameReader(GameData data)
                 counts = npc.BattleNpcKind is BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart
                     && fighting && (npc.StatusFlags & StatusFlags.Hostile) != 0;
                 if (counts) {
+                    var hpShare = npc.MaxHp > 0 ? (float)npc.CurrentHp / npc.MaxHp : 1;
+                    var immune = EnemyImmunity.HasNothingToLose(npc.CurrentHp, npc.MaxHp) || HasStatus(npc, data.IsImmunity);
                     var state = Fight is { } fight && fight.IsPointless(npc.BaseId) ? EnemyState.Pointless
-                        : Immunity.IsImmune(npc.EntityId, HasStatus(npc, data.IsImmunity)) ? EnemyState.Immune
+                        : Immunity.IsImmune(npc.EntityId, immune) ? EnemyState.Immune
                         : Immunity.IsImmuneToPlayer(npc.EntityId) || IsSomeoneElses(npc, player) ? EnemyState.NotYours
+                        : Fight is { } known && known.MustLive(npc.BaseId, hpShare, id => HasStatus(npc, s => s == id), AnyPlayerHas)
+                            ? EnemyState.MustLive
                         : EnemyState.Counts;
-                    seen.Add(new EnemySeen(npc.EntityId, npc.BaseId, npc.NameId, state));
+                    seen.Add(new EnemySeen(npc.EntityId, npc.BaseId, npc.NameId, state, hpShare));
                     counts = state == EnemyState.Counts;
                 }
             }
@@ -382,8 +391,11 @@ internal sealed unsafe class GameReader(GameData data)
         partyDebuffs = found;
     }
 
-    /// <summary>The enemy's status lets only those with another one hurt it (a duel), and the player has none.</summary>
-    private bool IsSomeoneElses(IBattleChara enemy, IBattleChara? player)
+    /// <summary>
+    /// The enemy's status lets only those with another one hurt it (a duel), and the player has none; or the player's own
+    /// keeps them from hurting it (a pack to each group).
+    /// </summary>
+    private bool IsSomeoneElses(IBattleNpc enemy, IBattleChara? player)
     {
         if (player is null) {
             return false;
@@ -391,6 +403,36 @@ internal sealed unsafe class GameReader(GameData data)
 
         foreach (ref readonly var status in Statuses(enemy)) {
             if (status.StatusId != 0 && data.HurtOnlyBy(status.StatusId) is { Count: > 0 } needed && !HasStatus(player, needed.Contains)) {
+                return true;
+            }
+        }
+
+        foreach (ref readonly var status in Statuses(player)) {
+            if (status.StatusId != 0 && data.LimitOf(status.StatusId) is { } limit && limit.Stops(EnglishName(enemy))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>What an enemy is called, in English: the form its status says it has taken, or its own name.</summary>
+    private string EnglishName(IBattleNpc enemy)
+    {
+        foreach (ref readonly var status in Statuses(enemy)) {
+            if (status.StatusId != 0 && data.FormOf(status.StatusId) is { } form) {
+                return form;
+            }
+        }
+
+        return data.EnglishEnemyName(enemy.NameId);
+    }
+
+    /// <summary>Any player there, dead or not, has a status.</summary>
+    private static bool AnyPlayerHas(uint statusId)
+    {
+        foreach (var obj in Service.ObjectTable) {
+            if (obj is IPlayerCharacter other && HasStatus(other, id => id == statusId)) {
                 return true;
             }
         }

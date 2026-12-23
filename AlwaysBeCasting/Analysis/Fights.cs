@@ -90,6 +90,21 @@ public sealed record StopMechanic(string Name, uint Cast, params uint[] Resolves
     public const double After = 1.0;
 }
 
+/// <summary>
+/// An enemy the group must not kill yet, so that it holds its attacks when little of the enemy is left: a primal that hasn't
+/// awakened, a wolf while the players still need its font.
+/// </summary>
+/// <param name="Enemy">BNpcBase row.</param>
+/// <param name="Below">The share of its HP below which not attacking it is right.</param>
+public sealed record KeepAlive(uint Enemy, double Below)
+{
+    /// <summary>It may die once it has this status (Status row).</summary>
+    public uint? Until { get; init; }
+
+    /// <summary>It may not while any player has one of these (Status rows).</summary>
+    public IReadOnlyList<uint> While { get; init; } = [];
+}
+
 /// <summary>A fight the Fight Aware tab lists: its phases, and what is special about its mechanics.</summary>
 /// <param name="TerritoryId">The place (TerritoryType row); its name is the Duty Finder's.</param>
 /// <param name="Name">The English name, for when the game's isn't found.</param>
@@ -104,6 +119,9 @@ public sealed record Fight(uint TerritoryId, FightGroup Group, string Name)
     /// </summary>
     public IReadOnlyList<uint> Pointless { get; init; } = [];
 
+    /// <summary>Enemies that count as ones to attack only until little of them is left, as they must not die yet.</summary>
+    public IReadOnlyList<KeepAlive> KeepAlive { get; init; } = [];
+
     public IReadOnlyList<StopMechanic> Stops { get; init; } = [];
 
     /// <summary>
@@ -117,7 +135,7 @@ public sealed record Fight(uint TerritoryId, FightGroup Group, string Name)
 
     /// <summary>The tab's (?).</summary>
     public string About => string.Join('\n', Notes.Prepend(
-        Phases.Count > 0 ? $"The report shows the phase of each GCD, P1 to P{Phases.Count}."
+        Phases.Count > 0 ? $"The report shows the phase of each GCD, P1 {(Phases.Count > 2 ? "to" : "and")} P{Phases.Count}."
         : Notes.Count > 0 ? "This fight has a single phase, so the report shows none."
         : "This fight has a single phase and no mechanic that needs a rule of its own."));
 

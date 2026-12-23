@@ -52,10 +52,12 @@ public static partial class Fights
 
     /// <summary>
     /// The fourth phase is everything after Titan: Lahabrea and his Magitek Bits, then the Ultima Weapon (guides number them
-    /// four and five, or both four).
+    /// four and five, or both four). Each primal must awaken before it dies, or the group has no limit break for the Ultima
+    /// Weapon's attacks: a strong group has to stop at Garuda's last HP until her Mesohigh, near the end of the phase.
     /// </summary>
     private static Fight TheWeaponsRefrain()
     {
+        const uint Garuda = 0x2212;
         const uint Ifrit = 0x221A;
         const uint Titan = 0x2217;
         const uint Lahabrea = 0x221C;
@@ -65,6 +67,9 @@ public static partial class Fights
         const uint CrimsonCyclone = 11103;
         const uint Geocrush = 11517;
         const uint Freefire = 11509;
+
+        const uint Woken = 1529;
+        const double LastHp = 0.05;
 
         return new Fight(777, FightGroup.Ultimate, "The Weapon's Refrain (Ultimate)")
         {
@@ -76,7 +81,15 @@ public static partial class Fights
                 new(4, "Lahabrea and the Ultima Weapon",
                     Cue.GoesOff(Freefire), Cue.Appears(MagitekBit), Cue.Appears(Lahabrea), Cue.Appears(UltimaWeapon)),
             ],
-            Notes = ["P4 is everything after Titan: Lahabrea and the Ultima Weapon."],
+            KeepAlive =
+            [
+                new(Garuda, LastHp) { Until = Woken }, new(Ifrit, LastHp) { Until = Woken }, new(Titan, LastHp) { Until = Woken },
+            ],
+            Notes =
+            [
+                "P4 is everything after Titan: Lahabrea and the Ultima Weapon.",
+                "A primal under 5% HP that hasn't awakened doesn't count as an enemy to attack, since it must awaken before it dies.",
+            ],
         };
     }
 

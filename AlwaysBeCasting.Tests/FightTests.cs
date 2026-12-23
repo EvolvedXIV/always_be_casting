@@ -11,12 +11,14 @@ public sealed class FightTests
 {
     private const uint Alexander = 887;
     private const uint UnendingCoil = 733;
+    private const uint WeaponsRefrain = 777;
     private const uint Dragonsong = 968;
     private const uint FuturesRewritten = 1238;
     private const uint SecondCoilTurn1 = 380;
     private const uint FourthGordias = 452;
     private const uint SecondCreator = 585;
     private const uint TwelfthCircle = 1154;
+    private const uint FourthCruiserweight = 1263;
     private const uint FirstHeavyweight = 1321;
     private const uint ThirdHeavyweight = 1325;
 
@@ -78,6 +80,7 @@ public sealed class FightTests
             var wanted = fight.Phases.SelectMany(p => p.Starts.Concat(p.AfterPrevious).Concat(p.Again))
                 .Where(c => c.Kind == CueKind.GoesOff).Select(c => c.Id).Concat(fight.Stops.SelectMany(s => s.Resolves));
             Assert.Equal(wanted.ToHashSet(), fight.WatchedActions);
+            Assert.All(fight.KeepAlive, k => Assert.True(k is { Below: > 0 and < 1 } && k.Until is null == k.While.Count > 0));
         }
     }
 
@@ -85,6 +88,7 @@ public sealed class FightTests
     public void TheHelpSaysWhatThePluginDoesInTheFight()
     {
         Assert.Equal("The report shows the phase of each GCD, P1 to P5.", Fights.In(UnendingCoil)!.About);
+        Assert.Equal("The report shows the phase of each GCD, P1 and P2.", Fights.In(TwelfthCircle)!.About);
         Assert.Equal(4, Fights.In(Alexander)!.About.Split('\n').Length); // the phases, then each of its rules
         Assert.All(Fights.All.Where(f => f.Phases.Count == 0), f => Assert.StartsWith("This fight has a single phase", f.About));
         Assert.All(Fights.All, f => Assert.All(f.Notes, n => Assert.EndsWith(".", n)));
@@ -284,6 +288,32 @@ public sealed class FightTests
         var state = State(FuturesRewritten);
         Assert.True(state.IsPointless(0x45B1));
         Assert.False(state.IsPointless(0x45A9)); // the Usurper of Frost
+    }
+
+    [Fact]
+    public void APrimalMustNotDieBeforeItHasAwakened()
+    {
+        const uint Garuda = 0x2212;
+        const uint UltimaWeapon = 0x221E;
+        const uint Woken = 1529;
+
+        var state = State(WeaponsRefrain);
+        Assert.False(state.MustLive(Garuda, 0.30, _ => false, _ => false)); // still a lot of her to go through
+        Assert.True(state.MustLive(Garuda, 0.04, _ => false, _ => false));
+        Assert.False(state.MustLive(Garuda, 0.04, s => s == Woken, _ => false));
+        Assert.False(state.MustLive(UltimaWeapon, 0.04, _ => false, _ => false)); // the last boss may die
+    }
+
+    [Fact]
+    public void AWolfMustNotDieWhileAPlayerNeedsItsFont()
+    {
+        const uint WolfOfWind = 0x472B;
+        const uint WindborneEnd = 4392;
+
+        var state = State(FourthCruiserweight);
+        Assert.False(state.MustLive(WolfOfWind, 0.40, _ => false, s => s == WindborneEnd));
+        Assert.True(state.MustLive(WolfOfWind, 0.20, _ => false, s => s == WindborneEnd));
+        Assert.False(state.MustLive(WolfOfWind, 0.20, _ => false, _ => false)); // everyone is rid of it: kill it
     }
 
     [Fact]

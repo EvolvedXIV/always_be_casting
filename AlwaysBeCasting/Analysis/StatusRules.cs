@@ -2,6 +2,15 @@ using System;
 
 namespace AlwaysBeCasting.Analysis;
 
+/// <summary>An enemy a player's own status keeps them from hurting, or the only one it lets them hurt.</summary>
+/// <param name="Enemy">Its English name, as the status's description has it.</param>
+/// <param name="Only">It is the only one they can hurt; else the one they can't.</param>
+public readonly record struct HurtLimit(string Enemy, bool Only)
+{
+    /// <summary>The player can't hurt an enemy with this (English) name.</summary>
+    public bool Stops(string name) => name.Equals(Enemy, StringComparison.OrdinalIgnoreCase) != Only;
+}
+
 /// <summary>
 /// What a status means for the GCDs, from its description in the game's own Status sheet (in English, whatever the
 /// game's language): a status a patch adds is understood without an update.
@@ -68,18 +77,24 @@ public static class StatusRules
     /// The name of the status that lets a player hurt whoever has this one, where the rest can't ("Damage from those who have
     /// not been dubbed Epic Hero is nullified"): the duels some fights split the party into. Null for any other.
     /// </summary>
-    public static string? HurtOnlyBy(string description)
+    public static string? HurtOnlyBy(string description) =>
+        Between(description, "damage from those who have not been dubbed ", " is nullified");
+
+    /// <summary>
+    /// The enemy a player with this status can't hurt ("Bound by wind aether and unable to deal damage to the wolf of wind"), or
+    /// the only one they can ("spurs you to fight only Garuda"): the packs and filters some fights split the party with. Null
+    /// for any other, and for one that doesn't name the enemy.
+    /// </summary>
+    public static HurtLimit? CantHurt(string description)
     {
-        const string Before = "damage from those who have not been dubbed ";
-        const string After = " is nullified";
-        var start = description.IndexOf(Before, StringComparison.OrdinalIgnoreCase);
-        if (start < 0) {
-            return null;
+        if (Between(description, "to fight only ", ".") is { } only) {
+            return new HurtLimit(only, true);
         }
 
-        start += Before.Length;
-        var end = description.IndexOf(After, start, StringComparison.OrdinalIgnoreCase);
-        return end > start ? description[start..end] : null;
+        var enemy = Between(description, "unable to deal damage to ", ".")
+            ?? Between(description, "preventing the dealing of damage to ", ".")
+            ?? Between(description, "attacks against ", " are nullified");
+        return enemy is null or "other targets" ? null : new HurtLimit(enemy, false);
     }
 
     /// <summary>
@@ -89,6 +104,24 @@ public static class StatusRules
     /// <param name="ends">When it runs out, by the last look at the player's statuses that found it.</param>
     public static bool MustStop(double time, double? ends) =>
         ends is { } end && time >= end - StopBefore && time < end + StopAfter;
+
+    /// <summary>The name between two parts of a description, without its article; null when it doesn't have both.</summary>
+    private static string? Between(string description, string before, string after)
+    {
+        var start = description.IndexOf(before, StringComparison.OrdinalIgnoreCase);
+        if (start < 0) {
+            return null;
+        }
+
+        start += before.Length;
+        var end = description.IndexOf(after, start, StringComparison.OrdinalIgnoreCase);
+        if (end <= start) {
+            return null;
+        }
+
+        var name = description[start..end];
+        return name.StartsWith("the ", StringComparison.OrdinalIgnoreCase) ? name[4..] : name;
+    }
 
     private static bool Says(string description, params string[] texts) =>
         Array.Exists(texts, t => description.Contains(t, StringComparison.OrdinalIgnoreCase));

@@ -90,6 +90,14 @@ internal sealed class GameData
     /// <summary>Statuses on an enemy that let only some players hurt it, with the statuses those players have.</summary>
     private readonly Dictionary<uint, HashSet<uint>> hurtOnlyBy;
 
+    /// <summary>Statuses on a player that keep them from hurting an enemy, or all but one.</summary>
+    private readonly Dictionary<uint, HurtLimit> hurtLimits;
+
+    /// <summary>Statuses on an enemy that say which of those it is now: Omega-M and Omega-F take each other's form.</summary>
+    private readonly Dictionary<uint, string> forms;
+
+    private readonly ConcurrentDictionary<uint, string> enemyNames = new();
+
     public GameData()
     {
         var sheet = Service.DataManager.GetExcelSheet<Status>();
@@ -111,6 +119,13 @@ internal sealed class GameData
             .Where(t => t.Needed is not null)
             .ToDictionary(t => t.Id, t => texts.Where(o => o.Name.Equals(t.Needed, StringComparison.OrdinalIgnoreCase))
                 .Select(o => o.Id).ToHashSet());
+
+        hurtLimits = texts
+            .Select(t => (t.Id, Limit: StatusRules.CantHurt(t.Description)))
+            .Where(t => t.Limit is not null)
+            .ToDictionary(t => t.Id, t => t.Limit!.Value);
+        var limited = hurtLimits.Values.Select(l => l.Enemy).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        forms = texts.Where(t => limited.Contains(t.Name)).ToDictionary(t => t.Id, t => t.Name);
     }
 
     public bool IsLockingStatus(uint statusId) => lockingStatuses.Contains(statusId);
@@ -132,6 +147,19 @@ internal sealed class GameData
     /// when anyone can.
     /// </summary>
     public IReadOnlySet<uint>? HurtOnlyBy(uint statusId) => hurtOnlyBy.GetValueOrDefault(statusId);
+
+    /// <summary>
+    /// Which enemy a player with this status can't hurt, or the only one they can (<see cref="StatusRules.CantHurt"/>); null
+    /// for any other status.
+    /// </summary>
+    public HurtLimit? LimitOf(uint statusId) => hurtLimits.TryGetValue(statusId, out var limit) ? limit : null;
+
+    /// <summary>The name of the form an enemy with this status has taken, if it is one of those limits'; else null.</summary>
+    public string? FormOf(uint statusId) => forms.GetValueOrDefault(statusId);
+
+    /// <summary>An enemy's name (BNpcName row) in English, as the statuses' texts have it; empty when it has none.</summary>
+    public string EnglishEnemyName(uint nameId) => enemyNames.GetOrAdd(nameId, static id =>
+        Service.DataManager.GetExcelSheet<BNpcName>(ClientLanguage.English).GetRowOrDefault(id)?.Singular.ExtractText() ?? "");
 
     private static HashSet<uint> Described(List<StatusText> texts, Func<string, bool> rule) =>
         texts.Where(t => rule(t.Description)).Select(t => t.Id).ToHashSet();

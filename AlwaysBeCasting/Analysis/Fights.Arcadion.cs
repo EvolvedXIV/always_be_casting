@@ -76,12 +76,21 @@ public static partial class Fights
         };
     }
 
-    /// <summary>The players call the boss's second form the second phase: the wolves of the first are part of it.</summary>
+    /// <summary>
+    /// The players call the boss's second form the second phase: the wolves of the first are part of it. A wolf that dies while
+    /// a player still has to be rid of an End debuff at its font wipes the group (guides: hold under a quarter of its HP). Which
+    /// wolf a player can't hurt is in their own status (<see cref="StatusRules.CantHurt"/>).
+    /// </summary>
     private static Fight Cruiserweight4()
     {
         const uint HowlingBladeTransformed = 0x472E;
         const uint BreaksTheArena = 0xA82D;
         const uint QuakeIII = 0xA45A;
+
+        const uint WolfOfWind = 0x472B;
+        const uint WolfOfStone = 0x4731;
+        const double LastQuarter = 0.25;
+        uint[] ends = [4391, 4392]; // Earthborne End, Windborne End
 
         return new Fight(1263, FightGroup.Arcadion, "AAC Cruiserweight M4 (Savage)")
         {
@@ -90,6 +99,12 @@ public static partial class Fights
                 new(1, "Howling Blade"),
                 new(2, "Howling Blade on the platforms",
                     Cue.GoesOff(BreaksTheArena), Cue.Appears(HowlingBladeTransformed), Cue.CastStarts(QuakeIII)),
+            ],
+            KeepAlive = [new(WolfOfWind, LastQuarter) { While = ends }, new(WolfOfStone, LastQuarter) { While = ends }],
+            Notes =
+            [
+                "A wolf under 25% HP doesn't count as an enemy to attack while a player still has Earthborne End or Windborne End, " +
+                "since killing it then wipes the group.",
             ],
         };
     }
