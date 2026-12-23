@@ -235,8 +235,14 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private void OnFightEnded(FightReport report)
+    private void OnFightEnded(FightReport report, bool keep)
     {
+        if (!keep) {
+            // Only for the overlay's Report button.
+            Reports.Unkept = report;
+            return;
+        }
+
         Reports.Add(report);
 
         if (Configuration.Reports.ChatSummary) {

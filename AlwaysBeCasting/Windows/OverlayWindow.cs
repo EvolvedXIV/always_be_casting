@@ -15,8 +15,8 @@ namespace AlwaysBeCasting.Windows;
 /// <summary>
 /// The live overlay: the last GCD that was late by the player's doing, and the time lost in the fight in progress (between
 /// pulls, the last one's). <see cref="OverlayPainter"/> draws it. Shown in the duties ticked for it, and for a while after
-/// one as a summary. Between fights, once the duty has a report, a button opens the last one (the user: to open it quickly
-/// between pulls); while the settings are open, a preview.
+/// one as a summary. Between fights a button opens the last one's report (the user: to open it quickly between pulls), and
+/// nothing says that it was the last one (the user: "crap text"); while the settings are open, a preview.
 /// </summary>
 internal sealed class OverlayWindow : Window, IDisposable
 {
@@ -30,6 +30,9 @@ internal sealed class OverlayWindow : Window, IDisposable
 
     /// <summary>The Detailed overlay's preview: the numbers of the user's drawing.</summary>
     private readonly List<GapRecord> preview = [Sample(12, 0.4, 0), Sample(28, 0.58, 0.11, 20, 23)];
+
+    /// <summary>When the preview came up; null while there is none.</summary>
+    private double? previewSince;
 
     public OverlayWindow(Plugin plugin) : base("Always Be Casting overlay###ABCOverlay", BaseFlags)
     {
@@ -67,15 +70,16 @@ internal sealed class OverlayWindow : Window, IDisposable
     }
 
     /// <summary>
-    /// The Report button: between fights once the duty has a report, and in the summary after it. Hidden during a pull,
-    /// so a locked overlay lets clicks through then.
+    /// The Report button: between fights once the duty has had one, and in the summary after it. Hidden during a pull, so a
+    /// locked overlay lets clicks through then.
     /// </summary>
     private bool ShowsReportButton(LiveView live) =>
         live.ReportId is not null && !live.Fighting && (live.InDuty || SummaryLeft(live) > 0);
 
     public override bool DrawConditions()
     {
-        if (!Settings.Enabled) {
+        // It waits for the game's fonts, a moment after the plugin has loaded.
+        if (!Settings.Enabled || !GameLetters.Ready) {
             return false;
         }
 
@@ -126,29 +130,39 @@ internal sealed class OverlayWindow : Window, IDisposable
         var live = plugin.Recorder.Live;
         var previewing = Previewing;
         var now = ImGui.GetTime();
-        var gaps = !previewing ? live.Gaps : settings.Mode == OverlayMode.Simplified ? MovingPreview(now) : preview;
+        previewSince = previewing ? previewSince ?? now : null;
+        var gaps = previewSince is not { } since ? live.Gaps
+            : settings.Mode == OverlayMode.Simplified ? MovingPreview(now - since) : preview;
         var margin = plugin.Configuration.Misses.MarginSeconds(previewing ? Role.Melee : live.Role);
-        var summaryLeft = previewing ? 0 : SummaryLeft(live);
         late.Update(previewing ? default : live.StartedUtc, gaps, margin, now);
 
         var totals = CategoryTotals.Of(gaps, margin, playerOnly: true);
         if (settings.Mode == OverlayMode.Simplified) {
             // Its total stands over the band, so what it is about comes after it.
             painter.Simplified(late.Gap, late.Age(now), margin, plugin.Data, totals.TotalTime, totals.TotalCount);
-            About(live, previewing, summaryLeft);
+            About(previewing);
         }
         else {
-            About(live, previewing, summaryLeft);
+            About(previewing);
             painter.Detailed(settings.ShowLastMiss, late.Gap, margin, plugin.Data, Counters(totals, settings));
         }
 
-        if (!previewing && !live.Fighting && (live.InDuty || summaryLeft > 0)) {
-            var reportId = ShowsReportButton(live) ? live.ReportId : null;
-            Footer(reportId is null ? null : () => plugin.OpenReport(reportId),
-                summaryLeft > 0 ? $"Last fight. Closes in {Math.Ceiling(summaryLeft):0}s." : "Last fight");
+        if (previewing) {
+            if (painter.Button("Report")) {
+                plugin.OpenReports();
+            }
+
+            painter.TextBeside("Between fights in a duty, and after it.");
         }
-        else if (previewing) {
-            Footer(plugin.OpenReports, "Between fights in a duty, and after it.");
+        else if (ShowsReportButton(live)) {
+            if (settings.Mode == OverlayMode.Simplified) {
+                // Its icons end where its content does.
+                painter.Gap();
+            }
+
+            if (painter.Button("Report")) {
+                plugin.OpenReport(live.ReportId!);
+            }
         }
 
         if (plugin.SettingsOpen && !settings.Locked) {
@@ -156,30 +170,11 @@ internal sealed class OverlayWindow : Window, IDisposable
         }
     }
 
-    /// <summary>That the numbers are samples, or the duty that has ended.</summary>
-    private void About(LiveView live, bool previewing, double summaryLeft)
+    private void About(bool previewing)
     {
         if (previewing) {
             painter.TextLine("Preview: sample numbers", ImGuiColors.DalamudViolet);
         }
-        else if (summaryLeft > 0 && !string.IsNullOrEmpty(live.Duty)) {
-            painter.TextLine(live.Duty, ImGuiColors.DalamudViolet);
-        }
-    }
-
-    /// <summary>The Report button, if any, and a line of text beside it.</summary>
-    private void Footer(Action? openReport, string text)
-    {
-        if (openReport is null) {
-            painter.TextLine(text);
-            return;
-        }
-
-        if (painter.Button("Report")) {
-            openReport();
-        }
-
-        painter.TextBeside(text);
     }
 
     /// <summary>The counters ticked in the settings, then the total.</summary>
@@ -198,14 +193,16 @@ internal sealed class OverlayWindow : Window, IDisposable
     /// The Simplified overlay's preview moves, as its number does in a fight: the samples one after the other, each later in
     /// the fight than the last, their total adding up; then again from the first.
     /// </summary>
-    private static List<GapRecord> MovingPreview(double now)
+    /// <param name="shownFor">How long it has been up (seconds).</param>
+    private static List<GapRecord> MovingPreview(double shownFor)
     {
         const double every = 3;
         (double Delay, double Lag, uint[] Weaves)[] samples = [(0.12, 0, [20]), (0.58, 0.11, [20, 23]), (0.83, 0, []), (0.37, 0.06, [23])];
-        var step = (int)(now / every);
+        var step = (int)(shownFor / every);
         var shown = step % samples.Length;
         return Enumerable.Range(step - shown, shown + 1)
-            .Select(i => Sample(i * 2 * every, samples[i % samples.Length].Delay, samples[i % samples.Length].Lag, samples[i % samples.Length].Weaves))
+            .Select(i => (Time: 28 + i * 2 * every, Sample: samples[i % samples.Length]))
+            .Select(s => Sample(s.Time, s.Sample.Delay, s.Sample.Lag, s.Sample.Weaves))
             .ToList();
     }
 

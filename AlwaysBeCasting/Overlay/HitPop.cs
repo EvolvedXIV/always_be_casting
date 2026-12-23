@@ -4,7 +4,7 @@ namespace AlwaysBeCasting.Overlay;
 
 /// <summary>
 /// How a late GCD's number comes up on the overlay, like a hit's damage (the user's design): it grows past its size,
-/// flashing, and settles. After a while without a new one it dims, so an old one isn't taken for new.
+/// flashing, and settles. It stays as bright until the next one (the user, on 0.1.10.0, which dimmed it after 4 s).
 /// </summary>
 public static class HitPop
 {
@@ -17,13 +17,6 @@ public static class HitPop
     public const double PeakAt = 0.2;
 
     public const double Settled = 0.34;
-
-    /// <summary>It stays bright this long, then dims to <see cref="DimmedTo"/> in <see cref="DimSeconds"/>.</summary>
-    public const double BrightSeconds = 4;
-
-    public const double DimSeconds = 0.8;
-
-    public const float DimmedTo = 0.45f;
 
     /// <summary>Its size, 1 once settled.</summary>
     public static float Scale(double age) => age switch
@@ -46,10 +39,6 @@ public static class HitPop
     /// How solid it is while it comes up, up to 1; 0 before. Never quite nothing, which would flicker between two numbers.
     /// </summary>
     public static float FadeIn(double age) => age < 0 ? 0 : (float)Math.Min(1, 0.4 + 0.6 * age / 0.08);
-
-    /// <summary>How bright it is by its age, from 1 down to <see cref="DimmedTo"/>.</summary>
-    public static float Brightness(double age) =>
-        1 - (1 - DimmedTo) * (float)Math.Clamp((age - BrightSeconds) / DimSeconds, 0, 1);
 
     private static float EaseOut(double t) => (float)(1 - Math.Pow(1 - Math.Clamp(t, 0, 1), 3));
 }

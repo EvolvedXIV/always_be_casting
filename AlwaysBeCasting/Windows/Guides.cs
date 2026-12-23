@@ -100,7 +100,9 @@ internal static class Guides
         TextPage.Paragraph(
             "Choose, for each type of duty, whether you get a Report and whether the Overlay shows. Both are on everywhere " +
             "at first.");
-        TextPage.Bullet(Name("Report"), ": a report after each fight, with its line in the chat log.");
+        TextPage.Bullet(Name("Report"),
+            ": keeps a report of each fight, with its line in the chat log. Without it, the Overlay's button still opens the " +
+            "last fight's.");
         TextPage.Bullet(Name("Overlay"), ": the live numbers during the fights and, after the duty, their summary.");
         TextPage.Bullet(Name("Training dummies"), ": striking dummies outside duties.");
         TextPage.Bullet(Name("Regular Duty"),
