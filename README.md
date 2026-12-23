@@ -34,11 +34,14 @@ your GCDs in duties and against training dummies ("always be casting").
   server's answer, frame by frame. A GCD that would be within your margin without its lag is marked as *late only
   because of lag*, if you acted in time at every step: each action within your margin of when you could, or, when you
   waited for the GCD, early enough that your weave (with its animation lock and the row's average lag) still fit before
-  the GCD was ready. If not, the tooltip says where you could have acted sooner. The overlay can leave those out of its
-  counts and lag out of its times; the report shows the total delay, your part and the lag side by side.
-- **A live overlay** with your last late GCD and counters (time lost and how many) per weave category. Choose which
-  counters show; move, lock, resize. Between fights in a duty it has a **Report** button to the last fight's report.
-  When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last fight, with the same button.
+  the GCD was ready. If not, the tooltip says where you could have acted sooner. The overlay leaves those out; the
+  report shows the total delay, your part and the lag side by side.
+- **A live overlay** in two modes: *Detailed*, your last late GCD beside counters (time lost and how many) per weave
+  category, and *Simplified*, the time lost in your last late GCD, big and popping in like a damage number, with the
+  total. Its times are your part of each delay; the lag is beside it, in blue. It looks like the game's party list, or
+  plain; choose the counters, move, lock, resize. Between fights in a duty it has a **Report** button to the last
+  fight's report. When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last fight, with the same
+  button.
 - **Your lag in the server info bar** (off at first; the settings' Overlay tab): "Lag 87 ms", your average lag over
   the last 15 seconds, coloured like the report's Lag column (yellow from 50 ms, red over 150 ms), grey when nothing was
   measured since. It's measured in the fights you track, or everywhere you use actions if you choose. Umbra can show it

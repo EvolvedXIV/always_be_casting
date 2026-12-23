@@ -57,8 +57,21 @@ public class RulesTests
         overlay.Sanitize();
         Assert.Equal(OverlaySettings.MaxSummarySeconds, overlay.SummarySeconds);
         Assert.Equal(30, new OverlaySettings().SummarySeconds);
-        Assert.False(new OverlaySettings().IgnoreLagInCounts);
-        Assert.False(new OverlaySettings().IgnoreLagInTimes);
+    }
+
+    [Fact]
+    public void AnUnknownOverlayModeOrLookIsTheFirstOne()
+    {
+        // As in a configuration a later version saved.
+        var overlay = new OverlaySettings { Mode = (OverlayMode)9, Look = (OverlayLook)9, BandAlpha = float.NaN };
+        overlay.Sanitize();
+        Assert.Equal(OverlayMode.Detailed, overlay.Mode);
+        Assert.Equal(OverlayLook.PartyList, overlay.Look);
+        Assert.Equal(OverlaySettings.DefaultBandAlpha, overlay.BandAlpha);
+
+        overlay = new OverlaySettings { Mode = OverlayMode.Simplified, Look = OverlayLook.Plain, BandAlpha = 2 };
+        overlay.Sanitize();
+        Assert.Equal((OverlayMode.Simplified, OverlayLook.Plain, 1f), (overlay.Mode, overlay.Look, overlay.BandAlpha));
     }
 
     [Fact]
@@ -153,7 +166,7 @@ public class RulesTests
     }
 
     [Fact]
-    public void OverlayOptionsLeaveOutLag()
+    public void TheOverlayCountsOnlyThePlayersPart()
     {
         // A: 70 ms of lag made it late (50 ms without). B: 150 ms late even without its 70 ms of lag.
         var gaps = new List<GapRecord> { Lagged(0.12, 0.07), Lagged(0.22, 0.07) };
@@ -164,17 +177,12 @@ public class RulesTests
         Assert.Equal(1, all.LagOnlyCount);
         Assert.Equal(0.14, all.Lag, 9);
 
-        var noLagCounts = CategoryTotals.Of(gaps, 0.1, skipLagOnlyCounts: true);
-        Assert.Equal(1, noLagCounts.TotalCount);
-        Assert.Equal(0.34, noLagCounts.TotalTime, 9);
-
-        var noLagTimes = CategoryTotals.Of(gaps, 0.1, takeOutLag: true);
-        Assert.Equal(2, noLagTimes.TotalCount);
-        Assert.Equal(0.15, noLagTimes.TotalTime, 9);
-
-        var both = CategoryTotals.Of(gaps, 0.1, skipLagOnlyCounts: true, takeOutLag: true);
-        Assert.Equal(1, both.Count(WeaveCategory.Pure));
-        Assert.Equal(0.15, both.Time(WeaveCategory.Pure), 9);
+        var players = CategoryTotals.Of(gaps, 0.1, playerOnly: true);
+        Assert.Equal(1, players.TotalCount);
+        Assert.Equal(1, players.Count(WeaveCategory.Pure));
+        Assert.Equal(0.15, players.Time(WeaveCategory.Pure), 9);
+        Assert.Equal(0.15, players.TotalTime, 9);
+        Assert.Equal([false, true], gaps.Select(g => g.LateByPlayer(0.1)));
     }
 
     [Fact]
@@ -199,9 +207,11 @@ public class RulesTests
         Assert.Equal(1, totals.LookAwayCount);
         Assert.Equal(1.5, totals.LookAwayTime, 9);
 
-        // The report still lists it, and the overlay's options don't bring it back.
+        // The report still lists it, and the overlay has it neither.
         Assert.True(new GapFilter(0.1).IsListed(forgiven));
-        Assert.Equal(2, CategoryTotals.Of([forgiven, tooLate, late], 0.1, skipLagOnlyCounts: true, takeOutLag: true).TotalCount);
+        Assert.Equal(2, CategoryTotals.Of([forgiven, tooLate, late], 0.1, playerOnly: true).TotalCount);
+        Assert.False(forgiven.LateByPlayer(0.1));
+        Assert.True(tooLate.LateByPlayer(0.1));
 
         var duty = CategoryTotals.Sum([totals, totals]);
         Assert.Equal(2, duty.LookAwayCount);

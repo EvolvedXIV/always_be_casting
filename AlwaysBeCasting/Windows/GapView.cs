@@ -93,12 +93,13 @@ internal static class GapView
     /// the fight did, with the Stun status's icon in the corner when it forced the player: a knockback, draw-in,
     /// interrupt or stun.
     /// </summary>
-    public static void ActionIcon(ImDrawListPtr drawList, ActionRecord action, GameData data, Vector2 min, Vector2 max)
+    public static void ActionIcon(
+        ImDrawListPtr drawList, ActionRecord action, GameData data, Vector2 min, Vector2 max, float opacity = 1)
     {
         var info = data.Action(action.Kind, action.Id);
         if (info.Icon != 0) {
             var wrap = Service.TextureProvider.GetFromGameIcon(new GameIconLookup(info.Icon)).GetWrapOrEmpty();
-            var tint = ImGui.GetColorU32(action.Cancelled ? CancelledTint : Vector4.One);
+            var tint = ImGui.GetColorU32((action.Cancelled ? CancelledTint : Vector4.One) * new Vector4(1, 1, 1, opacity));
             drawList.AddImage(wrap.Handle, min, max, Vector2.Zero, Vector2.One, tint);
         }
         else {
@@ -109,7 +110,8 @@ internal static class GapView
             return;
         }
 
-        var cross = ImGui.GetColorU32(action.CancelledByFight ? ImGuiColors.DalamudYellow : ImGuiColors.DalamudRed);
+        var crossColor = action.CancelledByFight ? ImGuiColors.DalamudYellow : ImGuiColors.DalamudRed;
+        var cross = ImGui.GetColorU32(crossColor with { W = crossColor.W * opacity });
         drawList.AddLine(min, max, cross, 2 * Widgets.Scale);
         drawList.AddLine(new Vector2(min.X, max.Y), new Vector2(max.X, min.Y), cross, 2 * Widgets.Scale);
 
@@ -120,7 +122,7 @@ internal static class GapView
             var height = (max.Y - min.Y) * 0.55f;
             var badgeMin = new Vector2(max.X - height * 0.75f, max.Y - height);
             var wrap = Service.TextureProvider.GetFromGameIcon(new GameIconLookup(stunIcon)).GetWrapOrEmpty();
-            drawList.AddImage(wrap.Handle, badgeMin, max);
+            drawList.AddImage(wrap.Handle, badgeMin, max, Vector2.Zero, Vector2.One, ImGui.GetColorU32(new Vector4(1, 1, 1, opacity)));
         }
     }
 

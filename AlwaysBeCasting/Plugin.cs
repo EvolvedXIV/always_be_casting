@@ -154,6 +154,7 @@ public sealed class Plugin : IDalamudPlugin
         Service.ChatGui.RemoveChatLinkHandler();
         Service.Framework.Update -= OnFrameworkUpdate;
         windowSystem.RemoveAllWindows();
+        overlayWindow.Dispose();
 
         configWindow.SaveIfNeeded(force: true);
         serverInfo.Dispose();
