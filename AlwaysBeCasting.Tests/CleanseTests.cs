@@ -40,7 +40,6 @@ public sealed class CleanseTests
 
         // It is shown, and no time was lost.
         Assert.Equal([InfoFlag.Cleanse], gap.InfoFlags(Margin));
-        Assert.Empty(gap.InfoFlags(Margin, mechanics: false));
         Assert.Equal(GapFlags.Cleanse, gap.FlagsAt(Margin));
         Assert.False(new GapFilter(Margin, Hidden: GapFlags.Cleanse).Shows(gap));
         var totals = CategoryTotals.Of([gap], Margin);

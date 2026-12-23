@@ -365,7 +365,7 @@ the game does.
   Its "Flag GCD timer restarts in reports" (session only, `Plugin.ShowTimerRestarts`, always off in releases; the user
   wanted it only there) lists every gap with `GapRecord.TimerRestarted`, late or not (`GapFilter.ListTimerRestarts`,
   tested), with a green history icon in the Info column saying when it restarted.
-- **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, preview while the settings are open), settings, and
+- **Windows**: report (`ReportWindow`), overlay (`OverlayWindow`, below), settings, and
   `/abc debug` (`DebugWindow`, testing builds only, `#if TESTING`). The report list, the user's design: a run per
   entry on two lines (the duty's name; then date, jobs and time lost, drawn on the draw list over a `Selectable`), a
   run with several fights opening to them (number, enemy, time lost) and to its overview (`DrawRun`: the fights'
@@ -418,8 +418,30 @@ the game does.
   (that's how it was designed). Colours (`TimelinePalette`): the dataviz skill's dark palette, checked with its
   validator as a set where every pair can touch: cast blue, animation lock teal, lag amber, delay red (the user's orange
   lag failed next to red), "Waiting CD" grey (the user's name: the GCD's cooldown); "couldn't act" ends hatched grey.
-- **Overlay options** (the overlay only; the report shows everything): leave GCDs late only because of lag out of the
-  counts (and the last late GCD), and lag out of the times (`CategoryTotals.Of`, tested). After a duty ends
+- **Overlay** (`OverlayWindow`; `OverlayPainter` draws it; the user's drawing and design, 0.1.10.0). It shows and counts
+  only the player's part of a delay (the user: "All it matters is how much time was lost that is the player to blame and if
+  part of it is lag, but using just icons"; `GapRecord.LateByPlayer`, `CategoryTotals.Of`'s `playerOnly`, tested): the lag
+  is beside it, in blue in brackets with the report's Wifi icon, and a GCD late only because of lag is neither shown nor
+  counted. Up to 0.1.9.1 that was two options; the report still has the whole delay. No "x s between GCDs", no "lag x, slow
+  x" and no flags any more (the user), so a GCD refused for range but not late isn't its last late GCD either.
+  - *Two modes* (`OverlayMode`). Detailed, in the drawing's proportions: a clock and when it was, the actions, the player's
+    part of the delay, one under the other; the counters on their right. They don't move: the left side keeps its room, and
+    more than two weaves are drawn smaller (`IconRow`, tested). Simplified (the user's pick of three layouts in a moving
+    mock-up, "in a row, where the total is outside in FFXIV gold font"): the actions, then that time, big, in the damage
+    numbers' font with a small "s" (the user), the lag beside it; the total over the band, like the party list's "SOLO". The
+    time pops in like a hit (`HitPop`, tested: grows past its size, flashes white, settles; dims after 4 s), in the colours
+    of the report's Player GCD Delay, and only when a new one comes (`LateGcdWatch`, tested): not one that was there when the
+    overlay came up, nor the one before when a cancelled cast withdraws the last.
+  - *Two looks* (`OverlayLook`). The party list's, the default: the game's text (Axis) with its blue glow, on a dark band
+    that fades out at the sides (85% black, as in the user's screenshot; its own Background setting, `BandAlpha`). Plain:
+    Dalamud's text on a flat window, the look up to 0.1.9.1.
+  - `GameFont` has Dalamud make a font of the game's at the size it is drawn at, again once the size has settled: Axis for
+    the text, MiedingerMid for the heading, JupiterNumeric for the big time. That one may have digits only: any character it
+    lacks comes from Jupiter, matched by the height of a zero (`OverlayPainter.Pieces`). Text is placed by its zero too, as
+    each font has its digits elsewhere in its line.
+  - With the settings open it is a preview: the drawing's numbers, or for the Simplified one a new sample every 3 s.
+
+  After a duty ends
   (`IDutyState.DutyCompleted`, after the fight that completed it, or leaving the duty; once per duty) it stays up
   `SummarySeconds` (30) with the last fight's numbers and a Report button, clickable even when locked. The button is
   also there between fights in the duty once one made a report (the user: to open it quickly between pulls;
@@ -505,7 +527,9 @@ Seen in game (0.1.1.0, the user on Astrologian): the answers' `AnimationLock` is
 and 0.6 s for instant actions, an instant GCD included (Fall Malefic under Lightspeed, Lightspeed, Lucid Dreaming);
 gaps cut by downtime and casts the downtime cancels.
 
-Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): 0.1.9's Duties table (a duty
+Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): 0.1.10.0's overlay (the game's
+fonts: whether they load, their sizes, which characters the damage numbers' font has; the band and the glow against the real
+party list; the number popping in, and staying still when a cast is cancelled); 0.1.9's Duties table (a duty
 with only the Report ticked, only the Overlay, neither; a tick changed during a fight); all of 0.1.8.0's (the savage
 raids' phases, the tab's sections, enemies the player's own status keeps them from hurting, ones at 1 HP or that mustn't
 die yet, Ordained Motion and the like for healers and casters; Flamethrower's buff, "CHANNEL BUFF ON" and "GONE" in the

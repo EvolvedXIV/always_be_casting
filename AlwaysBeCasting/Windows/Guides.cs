@@ -52,25 +52,31 @@ internal static class Guides
         TextPage.Bullet(Name("Show the overlay in duties"),
             ": the live numbers during fights, in the duties you tick for it (Duties tab). While the Settings are open, it " +
             "shows a preview you can move.");
-        TextPage.Bullet(Name("The last late GCD"), ": your most recent late GCD, shown like a row of the Report.");
+        TextPage.Bullet(Name("Only during fights"),
+            ": hides the Overlay between pulls. Otherwise it stays up for the whole duty, with the last fight's numbers.");
+        TextPage.Bullet(Name("Mode"), ": ", Name("Detailed"),
+            " shows your last late GCD and the time lost in each type of weave. ", Name("Simplified"),
+            " shows the time lost in your last late GCD, big and animated, and the total.");
+        TextPage.Bullet(Name("Look"), ": ", Name("Party list"),
+            " has the game's font on a dark band, like your party list. ", Name("Plain"),
+            " has Dalamud's font on a flat background.");
+        TextPage.Bullet(Name("Size"), " and ", Name("Background"),
+            ": how big the Overlay is, and how see-through its background is.");
+        TextPage.Bullet(Name("Lock in place"), ": the Overlay can't be moved, and clicks go through it.");
+        TextPage.Bullet(Name("The last late GCD"),
+            ": when it was, the GCDs and the oGCDs between them, and the time you lost, with any lag in blue.");
         TextPage.Bullet(Name("Counters"),
             ": the time lost and how many late GCDs, for each type: Pure (nothing woven between two GCDs), Single, " +
             "Double and Multi (one, two, or three or more oGCDs woven), and Over weaving (more oGCDs than fit before " +
             "the next GCD).");
         TextPage.Bullet(Name("Total of all categories"), ": all the counters added up.");
-        TextPage.Bullet(Name("Only during fights"),
-            ": hides the Overlay between pulls. Otherwise it stays up for the whole duty, with the last fight's numbers.");
-        TextPage.Bullet(Name("Don't count GCDs late only because of lag"), ": they add nothing to the counters.");
-        TextPage.Bullet(Name("Leave lag out of the times"), ": the times count only your part of each delay.");
         TextPage.Bullet(Name("Stay up as a summary"),
             ": after a duty, the Overlay stays up this long with the last fight's numbers and a button to its Report. " +
             "0 turns it off.");
-        TextPage.Bullet(Name("Lock in place"), ": the Overlay can't be moved, and clicks go through it.");
-        TextPage.Bullet(Name("Size"), " and ", Name("Background"),
-            ": how big the Overlay is, and how see-through its background is.");
         TextPage.Paragraph(
-            "A GCD is late only because of lag when it would have been on time without the lag, and you used every " +
-            "action in time. The Report shows these in blue.");
+            "The Overlay's times are your part of each delay, without the lag. A GCD late only because of lag (it would " +
+            "have been on time without it, and you used every action in time) isn't shown or counted. The Report shows " +
+            "these in blue.");
         TextPage.Bullet(Name("Show your lag in the server info bar"),
             $": your average lag over the last {LagMeter.WindowSeconds:0} s, in the bar at the top right of the screen. " +
             "Umbra can show it on its toolbar. Left click it for the Report, right click for the Settings.");

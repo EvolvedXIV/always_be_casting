@@ -825,6 +825,12 @@ public sealed class GapRecord
     public bool LateOnlyFromLag(double margin, double? stepMargin = null) =>
         IsMiss(margin) && PlayerDelay <= margin + 1e-9 && ActedInTime(stepMargin ?? margin);
 
+    /// <summary>
+    /// Late by the player's doing: not only because of lag, and not explained by the fight. What the overlay shows and
+    /// counts (the user: "all it matters is how much time was lost that is the player to blame"), from 0.1.10.0.
+    /// </summary>
+    public bool LateByPlayer(double margin) => IsMiss(margin) && !Forgiven(margin) && !LateOnlyFromLag(margin);
+
     /// <summary>The player acted in time at every step of the gap: it has no <see cref="SlowSteps"/>.</summary>
     public bool ActedInTime(double margin) => FindSlowSteps(margin, null) is null;
 
@@ -943,17 +949,14 @@ public sealed class GapRecord
     /// <summary>The icons of the report's Info column at <paramref name="margin"/>, in its order.</summary>
     /// <param name="timerRestart">A GCD timer the server restarted is flagged too (the debug window's option).</param>
     /// <param name="stepMargin">The margin from the settings, for <see cref="LateOnlyFromLag"/>.</param>
-    /// <param name="mechanics">
-    /// What the fight explains is flagged: look-aways and cleanses (not on the overlay: the user's choice).
-    /// </param>
-    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false, double? stepMargin = null, bool mechanics = true)
+    public List<InfoFlag> InfoFlags(double margin, bool timerRestart = false, double? stepMargin = null)
     {
         var flags = new List<InfoFlag>();
-        if (mechanics && LookAways.Count > 0) {
+        if (LookAways.Count > 0) {
             flags.Add(InfoFlag.LookAway);
         }
 
-        if (mechanics && ShowsCleanse(margin)) {
+        if (ShowsCleanse(margin)) {
             flags.Add(InfoFlag.Cleanse);
         }
 
@@ -1115,13 +1118,13 @@ public sealed class CategoryTotals
     public double CleanseTime { get; private set; }
 
     /// <summary>Totals of the gaps that are late at <paramref name="margin"/>.</summary>
-    /// <param name="skipLagOnlyCounts">A GCD late only because of lag isn't counted.</param>
-    /// <param name="takeOutLag">
-    /// The times leave out lag: a GCD late only because of lag adds nothing, any other its delay without the lag.
+    /// <param name="playerOnly">
+    /// Only the player's part, for the overlay: a GCD late only because of lag adds nothing, any other its delay without the
+    /// lag.
     /// </param>
     /// <param name="stepMargin">The margin from the settings, for <see cref="GapRecord.LateOnlyFromLag"/>.</param>
     public static CategoryTotals Of(
-        IEnumerable<GapRecord> gaps, double margin, bool skipLagOnlyCounts = false, bool takeOutLag = false, double? stepMargin = null)
+        IEnumerable<GapRecord> gaps, double margin, bool playerOnly = false, double? stepMargin = null)
     {
         var totals = new CategoryTotals();
         foreach (var gap in gaps) {
@@ -1155,11 +1158,14 @@ public sealed class CategoryTotals
                 totals.OutOfRangePlayerTime += gap.PlayerDelay;
             }
 
-            if (!(skipLagOnlyCounts && lagOnly)) {
+            if (!playerOnly) {
                 totals.counts[index]++;
+                totals.times[index] += gap.Delay;
             }
-
-            totals.times[index] += !takeOutLag ? gap.Delay : lagOnly ? 0 : gap.PlayerDelay;
+            else if (!lagOnly) {
+                totals.counts[index]++;
+                totals.times[index] += gap.PlayerDelay;
+            }
         }
 
         return totals;

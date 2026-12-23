@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using AlwaysBeCasting.Analysis;
+using AlwaysBeCasting.Overlay;
 using AlwaysBeCasting.Reports;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -954,7 +955,7 @@ internal sealed class ReportWindow : Window
         ]);
 
         var iconSize = 30 * scale;
-        var rowHeight = GapView.ActionsHeight(iconSize);
+        var rowHeight = IconRow.Height(iconSize);
         var openColor = ImGui.GetColorU32(ImGuiCol.Header, 0.5f);
         foreach (var gap in rows) {
             // The row's id follows its gap, not its place, which the filters and the sort change.

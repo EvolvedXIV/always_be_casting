@@ -4,35 +4,53 @@ using AlwaysBeCasting.Analysis;
 
 namespace AlwaysBeCasting.Configuration;
 
-/// <summary>The live overlay.</summary>
+/// <summary>How much the overlay shows. Saved by number: new values go at the end.</summary>
+public enum OverlayMode
+{
+    /// <summary>The last late GCD beside a counter for each weave category.</summary>
+    Detailed = 0,
+
+    /// <summary>The last late GCD, its number big and popping in, and the total.</summary>
+    Simplified = 1,
+}
+
+/// <summary>What the overlay looks like. Saved by number: new values go at the end.</summary>
+public enum OverlayLook
+{
+    /// <summary>The game's party list: its text on a dark band that fades out at the sides.</summary>
+    PartyList = 0,
+
+    /// <summary>A window like any other: Dalamud's text on a flat background (the only look up to 0.1.9.1).</summary>
+    Plain = 1,
+}
+
+/// <summary>
+/// The live overlay. It shows and counts only the player's part of a delay (<see cref="GapRecord.LateByPlayer"/>); up to
+/// 0.1.9.1 that was two options here.
+/// </summary>
 [Serializable]
 public sealed class OverlaySettings
 {
     public const int DefaultSummarySeconds = 30;
     public const int MaxSummarySeconds = 300;
 
+    /// <summary>How dark the party list's own band is behind its text, measured in the user's screenshot.</summary>
+    public const float DefaultBandAlpha = 0.85f;
+
     public bool Enabled = true;
 
-    /// <summary>The last late GCD, drawn like a row of the report.</summary>
+    public OverlayMode Mode = OverlayMode.Detailed;
+
+    public OverlayLook Look = OverlayLook.PartyList;
+
+    /// <summary>The last late GCD (the Simplified overlay always has it).</summary>
     public bool ShowLastMiss = true;
 
-    /// <summary>Which weave categories get a counter.</summary>
+    /// <summary>Which weave categories get a counter, on the Detailed overlay.</summary>
     public CategorySet Counters = CategorySet.All;
 
-    /// <summary>A line with every category together.</summary>
+    /// <summary>A line with every category together (the Simplified overlay always has it).</summary>
     public bool ShowTotal = true;
-
-    /// <summary>
-    /// A GCD late only because of lag (within the margin without its lag) adds nothing to the counts. The overlay's
-    /// last late GCD skips it too. The report shows it either way.
-    /// </summary>
-    public bool IgnoreLagInCounts;
-
-    /// <summary>
-    /// The times leave out lag: a GCD late only because of lag adds nothing, any other its delay without the lag.
-    /// The report shows the whole delay either way.
-    /// </summary>
-    public bool IgnoreLagInTimes;
 
     /// <summary>
     /// Seconds the overlay stays up after a duty ends (completed, or left), with the last fight's numbers and a button
@@ -48,7 +66,11 @@ public sealed class OverlaySettings
 
     public float Scale = 1f;
 
+    /// <summary>The background of the <see cref="OverlayLook.Plain"/> look, and of the party list's.</summary>
     public float BackgroundAlpha = 0.6f;
+
+    /// <inheritdoc cref="BackgroundAlpha"/>
+    public float BandAlpha = DefaultBandAlpha;
 
     /// <summary>
     /// The lag in Dalamud's server info bar, which Umbra's toolbar can show too (the user's request, 0.1.5.0). Off at
@@ -64,16 +86,19 @@ public sealed class OverlaySettings
 
     public void Sanitize()
     {
+        Mode = Enum.IsDefined(Mode) ? Mode : OverlayMode.Detailed;
+        Look = Enum.IsDefined(Look) ? Look : OverlayLook.PartyList;
         Counters &= CategorySet.All;
         SummarySeconds = Math.Clamp(SummarySeconds, 0, MaxSummarySeconds);
         Scale = float.IsFinite(Scale) ? Math.Clamp(Scale, 0.5f, 3f) : 1f;
         BackgroundAlpha = float.IsFinite(BackgroundAlpha) ? Math.Clamp(BackgroundAlpha, 0f, 1f) : 0.6f;
+        BandAlpha = float.IsFinite(BandAlpha) ? Math.Clamp(BandAlpha, 0f, 1f) : DefaultBandAlpha;
     }
 }
 
 /// <summary>
 /// How late a GCD must be to count as late, per role, in milliseconds. Lag is part of the delay: a GCD late only
-/// because of lag is marked as such (and the overlay can leave it out).
+/// because of lag is marked as such (and the overlay leaves it out).
 /// </summary>
 [Serializable]
 public sealed class MissSettings

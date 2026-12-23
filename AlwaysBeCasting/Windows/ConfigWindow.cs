@@ -127,61 +127,40 @@ internal sealed class ConfigWindow : Window
         var o = config.Overlay;
         var changed = ImGui.Checkbox("Show the overlay in duties", ref o.Enabled);
         Widgets.HelpMarker(
-            "Live numbers for the fight in progress, in the duties you tick for it (Duties tab). While this window is open it " +
-            "shows a preview you can move.");
+            "Live numbers for the fight in progress, in the duties you tick for it (Duties tab). The times are your part of " +
+            "each delay: lag is left out. While this window is open it shows a preview you can move.");
 
         using (ImRaii.Disabled(!o.Enabled)) {
-            Widgets.SectionHeader("What it shows");
-            changed |= ImGui.Checkbox("The last late GCD", ref o.ShowLastMiss);
-            Widgets.HelpMarker("Like a row of the report: when it was, the time lost, the GCDs and the oGCDs between them.");
-
-            ImGui.TextUnformatted("Counters (time lost and how many):");
-            Widgets.HelpMarker(
-                "Pure: two GCDs with nothing between. Single, double, multi: one, two, or three or more oGCDs woven " +
-                "between, where they fit. Over weaving: more oGCDs than fit before the next GCD even with no lag (the " +
-                "GCD's cast and every animation lock take longer than its recast). After a hardcast that can be one " +
-                "oGCD; after an instant cast (Swiftcast, Lightspeed) two fit.");
-            var first = true;
-            foreach (var category in Categories.All) {
-                if (!first) {
-                    ImGui.SameLine();
-                }
-
-                first = false;
-                var on = o.Counters.Contains(category);
-                if (ImGui.Checkbox(Categories.ShortName(category) + "##counter", ref on)) {
-                    o.Counters = on ? o.Counters | Categories.ToSet(category) : o.Counters & ~Categories.ToSet(category);
-                    changed = true;
-                }
-            }
-
-            changed |= ImGui.Checkbox("Total of all categories", ref o.ShowTotal);
             changed |= ImGui.Checkbox("Only during fights", ref o.OnlyInCombat);
             Widgets.HelpMarker("Otherwise it stays up for the whole duty, with the last fight's numbers between pulls.");
 
-            Widgets.SectionHeader("Lag (the overlay only; the report shows everything)");
-            changed |= ImGui.Checkbox("Don't count GCDs late only because of lag", ref o.IgnoreLagInCounts);
+            Widgets.SectionHeader("Design");
+            changed |= Choice("Mode", ref o.Mode, [("Detailed", OverlayMode.Detailed), ("Simplified", OverlayMode.Simplified)]);
             Widgets.HelpMarker(
-                "A GCD is late only because of lag when it would be within your margin without its lag: for example " +
-                "70 ms of lag and 50 ms more, with a 100 ms margin. You must also have acted in time: each action within " +
-                "your margin of when you could, or early enough for your weaves to fit before the GCD was ready (with " +
-                "their animation locks and the usual lag). It adds nothing to the counts, and the last late GCD skips it. " +
-                "A GCD late anyway (70 ms of lag and 150 ms more) still counts.");
-            changed |= ImGui.Checkbox("Leave lag out of the times", ref o.IgnoreLagInTimes);
+                "Detailed: your last late GCD, and the time lost in each type of weave.\n" +
+                "Simplified: the time lost in your last late GCD, big and animated, and the total.");
+            changed |= Choice("Look", ref o.Look, [("Party list", OverlayLook.PartyList), ("Plain", OverlayLook.Plain)]);
             Widgets.HelpMarker(
-                "The times add each late GCD's delay without its lag (150 ms rather than 220 ms in the example above), " +
-                "and nothing for one late only because of lag.");
+                "Party list: the game's font on a dark band that fades out at the sides, like your party list.\n" +
+                "Plain: Dalamud's font on a flat background.");
+            changed |= Widgets.Slider("Size", ref o.Scale, 0.5f, 3f, "%.2fx");
+            changed |= Widgets.Slider(
+                "Background", ref o.Look == OverlayLook.PartyList ? ref o.BandAlpha : ref o.BackgroundAlpha, 0f, 1f, "%.2f");
+            changed |= ImGui.Checkbox("Lock in place (clicks go through it)", ref o.Locked);
+
+            // The Simplified overlay always shows the same things.
+            if (o.Mode == OverlayMode.Detailed) {
+                Widgets.SectionHeader("What it shows");
+                changed |= ImGui.Checkbox("The last late GCD", ref o.ShowLastMiss);
+                Widgets.HelpMarker("When it was, the GCDs and the oGCDs between them, and the time you lost, with any lag in blue.");
+                changed |= DrawCounters(o);
+            }
 
             Widgets.SectionHeader("After a duty");
             changed |= Widgets.SliderInt("Stay up as a summary", ref o.SummarySeconds, 0, OverlaySettings.MaxSummarySeconds, "%d s");
             Widgets.HelpMarker(
                 "When a duty is completed, or you leave it, the overlay stays up this long with the last fight's " +
                 "numbers and a button to its report (in the duty, the button is there between fights). 0 turns it off.");
-
-            Widgets.SectionHeader("Look");
-            changed |= ImGui.Checkbox("Lock in place (clicks go through it)", ref o.Locked);
-            changed |= Widgets.Slider("Size", ref o.Scale, 0.5f, 3f, "%.2fx");
-            changed |= Widgets.Slider("Background", ref o.BackgroundAlpha, 0f, 1f, "%.2f");
         }
 
         Widgets.SectionHeader("Server info bar");
@@ -200,6 +179,51 @@ internal sealed class ConfigWindow : Window
         return changed;
     }
 
+    /// <summary>Which weave categories the Detailed overlay counts, and the total.</summary>
+    private static bool DrawCounters(OverlaySettings o)
+    {
+        var changed = false;
+        ImGui.TextUnformatted("Counters (time lost and how many):");
+        Widgets.HelpMarker(
+            "Pure: two GCDs with nothing between. Single, double, multi: one, two, or three or more oGCDs woven " +
+            "between, where they fit. Over weaving: more oGCDs than fit before the next GCD even with no lag (the " +
+            "GCD's cast and every animation lock take longer than its recast). After a hardcast that can be one " +
+            "oGCD; after an instant cast (Swiftcast, Lightspeed) two fit.");
+        var first = true;
+        foreach (var category in Categories.All) {
+            if (!first) {
+                ImGui.SameLine();
+            }
+
+            first = false;
+            var on = o.Counters.Contains(category);
+            if (ImGui.Checkbox(Categories.ShortName(category) + "##counter", ref on)) {
+                o.Counters = on ? o.Counters | Categories.ToSet(category) : o.Counters & ~Categories.ToSet(category);
+                changed = true;
+            }
+        }
+
+        return changed | ImGui.Checkbox("Total of all categories", ref o.ShowTotal);
+    }
+
+    /// <summary>A setting with a few values, as buttons on one line after its name.</summary>
+    private static bool Choice<T>(string name, ref T value, (string Name, T Value)[] options) where T : struct, Enum
+    {
+        var changed = false;
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(name);
+        for (var i = 0; i < options.Length; i++) {
+            ImGui.SameLine(i == 0 ? 60 * Widgets.Scale : 0);
+            var chosen = EqualityComparer<T>.Default.Equals(value, options[i].Value);
+            if (ImGui.RadioButton($"{options[i].Name}##{name}", chosen) && !chosen) {
+                value = options[i].Value;
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
     private bool DrawMissesTab()
     {
         var m = config.Misses;
@@ -209,7 +233,7 @@ internal sealed class ConfigWindow : Window
             "more than the margin for your role. Time you couldn't act isn't measured: a gap stops there (late if the " +
             "GCD had been ready), and after it you have a second to target and start a GCD. Your lag is measured from the " +
             "server's answers: a GCD that would be within the margin without its lag is marked as late only because " +
-            "of lag, and the overlay can leave those out (Overlay tab).");
+            "of lag, and the overlay leaves those out.");
         ImGui.PopTextWrapPos();
 
         Widgets.SectionHeader("Margin per role");
