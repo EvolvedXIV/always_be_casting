@@ -81,6 +81,12 @@ public sealed record Fight(uint TerritoryId, FightGroup Group, string Name)
 
     public IReadOnlyList<StopMechanic> Stops { get; init; } = [];
 
+    /// <summary>
+    /// Debuffs that kill quickly unless they are cleansed (Status rows): a healer may hold a GCD for them
+    /// (<see cref="Cleansing"/>). Any other can wait, so a GCD held for it is time lost (the user's rule).
+    /// </summary>
+    public IReadOnlyList<uint> MustCleanse { get; init; } = [];
+
     /// <summary>What the plugin takes into account, for the tab's (?).</summary>
     public string About { get; init; } = "";
 
@@ -209,9 +215,9 @@ public static class Fights
     }
 
     /// <summary>
+    /// Throttle lands on six players at once in the first phase, three for each healer to cleanse before it kills them.
     /// Alexander can't be targeted from Inception Formation until Inception is over (about 59 s), and the True Heart, which
-    /// takes no damage, can for about 26 s of it (the user lost "12.6s" there). Throttle, which the healers wait to cleanse
-    /// in the first phase, needs nothing here: <see cref="Cleansing"/> covers it in any fight.
+    /// takes no damage, can for about 26 s of it (the user lost "12.6s" there).
     /// </summary>
     private static Fight TheEpicOfAlexander()
     {
@@ -229,6 +235,8 @@ public static class Fights
         const uint StoodStill = 19040;
         const uint Moved = 18561;
 
+        const uint Throttle = 700;
+
         return new Fight(887, FightGroup.Ultimate, "The Epic of Alexander (Ultimate)")
         {
             Phases =
@@ -241,7 +249,10 @@ public static class Fights
             ],
             Pointless = [TrueHeart],
             Stops = [new("Ordained Stillness", OrdainedStillness, StoodStill, Moved)],
+            MustCleanse = [Throttle],
             About = "The report shows the phase of each GCD, P1 to P4.\n" +
+                "Healers: a GCD held to cleanse Throttle isn't counted as lost, if no other GCD would have fit before it and " +
+                "you cleanse within a second.\n" +
                 "The True Heart takes no damage, so it doesn't count as an enemy to attack.\n" +
                 "The end of Ordained Stillness isn't measured, since you must not act.",
         }.Ready();

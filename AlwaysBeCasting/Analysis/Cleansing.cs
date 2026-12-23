@@ -5,7 +5,8 @@ namespace AlwaysBeCasting.Analysis;
 /// <summary>
 /// Holding a GCD for a cleanse (the user's rule, 0.1.6.0): a healer who sees debuffs coming, and whose GCD is ready too
 /// late to use another one first, waits so that the first Esuna goes off as soon as they land. The Esuna itself is what
-/// shows it, so it needs nothing about the fight.
+/// shows it. Only for the debuffs a fight says must be cleansed at once (<see cref="Fight.MustCleanse"/>, from 0.1.7.1):
+/// the user's reason was Throttle, which "doesn't allow a lot of margin, otherwise people die", and most others can wait.
 /// </summary>
 public static class Cleansing
 {
@@ -32,7 +33,7 @@ public static class Cleansing
     public static bool IsCleanse(ActionRecord action) => action.Kind == 1 && Array.IndexOf(Actions, action.Id) >= 0;
 }
 
-/// <summary>A debuff a cleanse takes off landed on the party, and the gap's next GCD was that cleanse.</summary>
+/// <summary>A debuff to cleanse at once landed on the party, and the gap's next GCD was a cleanse.</summary>
 public sealed class CleanseFlag
 {
     /// <summary>When the debuffs landed, in seconds from the fight's start.</summary>

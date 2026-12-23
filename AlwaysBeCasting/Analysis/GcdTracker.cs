@@ -89,7 +89,7 @@ public sealed class GcdTracker
     /// <summary>The fight's look-aways, in the order they came; times from the fight's start.</summary>
     private readonly List<LookAwayFlag> lookAways = [];
 
-    /// <summary>The debuffs a cleanse takes off that landed on the party, in time order; times from the fight's start.</summary>
+    /// <summary>The debuffs to cleanse at once that landed on the party, in time order; times from the fight's start.</summary>
     private readonly List<CleanseFlag> debuffs = [];
 
     /// <summary>When each phase of a known fight started, in time order; times from the fight's start.</summary>
@@ -475,9 +475,9 @@ public sealed class GcdTracker
     }
 
     /// <summary>
-    /// A debuff a cleanse takes off landed on someone in the party. The GCD held for it may be the open gap's, or one just
-    /// closed: the cleanse can start before them, its cast ending as they land, and the party's debuffs are looked at a few
-    /// times a second (<see cref="Cleansing.SeenLate"/>).
+    /// A debuff to cleanse at once (<see cref="Fight.MustCleanse"/>) landed on someone in the party. The GCD held for it may be
+    /// the open gap's, or one just closed: the cleanse can start before them, its cast ending as they land, and the party's
+    /// debuffs are looked at a few times a second (<see cref="Cleansing.SeenLate"/>).
     /// </summary>
     public void DebuffLanded(double time, uint statusId)
     {
@@ -488,7 +488,7 @@ public sealed class GcdTracker
     }
 
     /// <summary>
-    /// Flags a gap whose next GCD was a cleanse, when debuffs it takes off landed shortly before it or during its cast
+    /// Flags a gap whose next GCD was a cleanse, when debuffs to cleanse landed shortly before it or during its cast
     /// (<see cref="GapRecord.CleanseForgiven"/> says whether that forgives it): the GCD was held for them, or was ready just
     /// after them, while the player reacted. An older debuff was no reason to be late.
     /// </summary>

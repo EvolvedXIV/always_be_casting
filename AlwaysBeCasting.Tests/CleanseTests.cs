@@ -154,16 +154,26 @@ public sealed class CleanseTests
     }
 
     [Fact]
-    public void OnlyAHealersReportHasAnyUseForCleanses()
+    public void OnlyAHealersReportOfSuchAFightHasAnyUseForCleanses()
     {
-        // The user: on a DPS or a tank the filter would be "unnecessary clutter".
-        Assert.True(new FightReport { Role = Role.Healer }.ShowsCleanses);
-        Role[] others = [Role.Unknown, Role.Tank, Role.Melee, Role.PhysicalRanged, Role.MagicalRanged];
-        var plain = new GapRecord();
-        Assert.All(others, r => Assert.False(new FightReport { Role = r, Gaps = [plain] }.ShowsCleanses));
+        // The user: on a DPS or a tank the filter would be "unnecessary clutter", and so it is where every cleanse can wait.
+        static FightReport Report(Role role, uint fight, bool followed = true, params GapRecord[] gaps) => new()
+        {
+            Role = role, TerritoryId = fight, Phases = followed ? [new ReachedPhase { Number = 1 }] : null, Gaps = [.. gaps],
+        };
 
-        // Except where there is one: the blue mage has a cleanse too.
-        Assert.True(new FightReport { Role = Role.MagicalRanged, Gaps = [plain, Held(landed: 4.1, next: 4.65)] }.ShowsCleanses);
+        var plain = new GapRecord();
+        Assert.True(Report(Role.Healer, 887, gaps: plain).ShowsCleanses); // The Epic of Alexander
+        Assert.False(Report(Role.Healer, 733, gaps: plain).ShowsCleanses); // the Unending Coil of Bahamut
+        Assert.False(Report(Role.Healer, 1044, followed: false, plain).ShowsCleanses); // a dungeon
+        Assert.False(Report(Role.Healer, 887, followed: false, plain).ShowsCleanses); // Fight Aware off for it
+        Role[] others = [Role.Unknown, Role.Tank, Role.Melee, Role.PhysicalRanged, Role.MagicalRanged];
+        Assert.All(others, r => Assert.False(Report(r, 887, gaps: plain).ShowsCleanses));
+
+        // Except where there is one: the blue mage has a cleanse too, and 0.1.6.0 and 0.1.7.0 flagged them in any fight.
+        var held = Held(landed: 4.1, next: 4.65);
+        Assert.True(Report(Role.MagicalRanged, 887, followed: true, plain, held).ShowsCleanses);
+        Assert.True(Report(Role.Healer, 1044, followed: false, plain, held).ShowsCleanses);
     }
 
     [Fact]
