@@ -48,8 +48,9 @@ public sealed class GcdTracker
     private const double SameLookAway = 2.0;
 
     /// <summary>
-    /// A cast still going when downtime starts may be cancelled by it (the target went away): the game's cancel comes
-    /// up to this long after the downtime is seen.
+    /// A cast still going when downtime starts may be cancelled by it (the target went away): a cancel up to this long after
+    /// the downtime was seen is taken as its doing. When the target says so itself (<see cref="CastTarget"/>), any before the
+    /// cast's end is: the server cancels such a cast only when it would have gone off.
     /// </summary>
     private const double CancelAfterDowntime = 0.5;
 
@@ -180,8 +181,9 @@ public sealed class GcdTracker
             recentActions.RemoveAt(0);
         }
 
-        // Nothing can be used while casting: an action before the cast's end means the cast was cancelled.
-        if (open is { Leading: { CastTime: > 0, Cancelled: false } cast } current
+        // Nothing can be used while casting: an action before the cast's end means the cast was cancelled. Not one only the
+        // server knows of: the game lets the player act during it.
+        if (open is { Leading: { CastTime: > 0, Cancelled: false, CastByServerOnly: false } cast } current
             && time < current.LeadingTime + cast.CastTime - CancelSlack) {
             CastCancelled(time);
         }
@@ -262,7 +264,7 @@ public sealed class GcdTracker
     /// <summary>The cast of the last GCD was cancelled: the game gave the GCD back.</summary>
     public void CastCancelled(double time)
     {
-        if (open is null && interrupted is { } stopped) {
+        if (open is null && interrupted is { } stopped && time <= stopped.SeenAt + CancelAfterDowntime) {
             interrupted = null;
             CancelledByDowntime(stopped, time);
             return;
@@ -284,15 +286,33 @@ public sealed class GcdTracker
 
     /// <summary>
     /// The server's message that the player's cast started: its reply to the request sent at the use. Goes to the last
-    /// cast with that action (or spell) id.
+    /// cast with that action (or spell) id, or to the last such action the game used as an instant and the server casts
+    /// (<see cref="ActionRecord.CastByServerOnly"/>), which is a cast from then on.
     /// </summary>
-    public void CastConfirmed(double time, uint actionId, uint spellId)
+    /// <param name="castTime">The cast time in the message (seconds).</param>
+    /// <returns>The action, when it was thought an instant until then.</returns>
+    public ActionRecord? CastConfirmed(double time, uint actionId, uint spellId, double castTime = 0)
     {
-        if (Latest(time, r => r.CastTime > 0 && r.CastConfirmedAt is null && (r.Id == actionId || r.Id == spellId))
-            is { } cast) {
-            cast.CastConfirmedAt = time - origin;
-            Version++;
+        if (Latest(time, r => r.CastConfirmedAt is null && (r.Id == actionId || r.Id == spellId)
+            && (r.CastTime > 0 || (castTime > 0 && r is { AnsweredAt: null, Cancelled: false }))) is not { } cast) {
+            return null;
         }
+
+        cast.CastConfirmedAt = time - origin;
+        Version++;
+        if (cast.CastTime > 0) {
+            return null;
+        }
+
+        cast.CastTime = Math.Round(castTime, 3);
+        cast.CastByServerOnly = true;
+        if (open is { } current && ReferenceEquals(current.Leading, cast)) {
+            // The next GCD waits for its cast too, where that's longer than its recast, and most likely has one itself.
+            current.Available = Math.Max(current.Available, current.LeadingTime + Expected(cast.Recast ?? 0, cast.CastTime));
+            lastGcdCast = cast.CastTime;
+        }
+
+        return cast;
     }
 
     /// <summary>
@@ -328,7 +348,8 @@ public sealed class GcdTracker
     /// The server cancelled the player's cast of this action (an interrupt, the target gone, or the player's own
     /// cancel): the cast didn't happen, even when the client hadn't noticed.
     /// </summary>
-    public void ServerCancelledCast(double time, uint actionId)
+    /// <param name="cause">What the cast's target says about it (<see cref="CastTarget"/>), if nothing forced the player.</param>
+    public void ServerCancelledCast(double time, uint actionId, CancelCause cause = CancelCause.None)
     {
         if (Latest(time, r => r.CastTime > 0 && r.Id == actionId && r.AnsweredAt is null && r.RejectedAt is null)
             is not { } cast) {
@@ -339,7 +360,8 @@ public sealed class GcdTracker
             if (open is { } current && ReferenceEquals(current.Leading, cast)) {
                 Withdraw(current, cast, time);
             }
-            else if (open is null && interrupted is { } stopped && ReferenceEquals(stopped.Cast.Leading, cast)) {
+            else if (open is null && interrupted is { } stopped && ReferenceEquals(stopped.Cast.Leading, cast)
+                && (cause != CancelCause.None || time <= stopped.SeenAt + CancelAfterDowntime)) {
                 interrupted = null;
                 CancelledByDowntime(stopped, time);
             }
@@ -347,6 +369,10 @@ public sealed class GcdTracker
 
         if (cast.Cancelled && cast.ServerCancelledAt is null) {
             cast.ServerCancelledAt = time - origin;
+            if (cause != CancelCause.None && cast.CancelCause is CancelCause.None or CancelCause.Downtime) {
+                cast.CancelCause = cause;
+            }
+
             Version++;
         }
     }
@@ -394,6 +420,7 @@ public sealed class GcdTracker
         }
 
         previous.Flags.AddRange(current.Flags);
+        previous.OtherRecastEnds = gcd.RecastRanUntil + origin ?? previous.OtherRecastEnds;
         open = previous;
         pending = null;
     }
@@ -461,9 +488,9 @@ public sealed class GcdTracker
     }
 
     /// <summary>
-    /// Flags a gap whose next GCD was a cleanse, when the debuffs it was held for landed after the GCD was ready
-    /// (<see cref="GapRecord.CleanseForgiven"/> says whether that forgives it). The debuffs are the ones that landed
-    /// shortly before the cleanse, or during its cast: an older one was no reason to wait.
+    /// Flags a gap whose next GCD was a cleanse, when debuffs it takes off landed shortly before it or during its cast
+    /// (<see cref="GapRecord.CleanseForgiven"/> says whether that forgives it): the GCD was held for them, or was ready just
+    /// after them, while the player reacted. An older debuff was no reason to be late.
     /// </summary>
     private void FlagCleanse(GapRecord gap)
     {
@@ -474,7 +501,7 @@ public sealed class GcdTracker
         var used = gap.Time + gap.Between;
         var first = debuffs.Find(d => d.Time >= used - Cleansing.ReactionSeconds - Cleansing.SeenLate - 1e-9
             && d.Time <= used + cleanse.CastTime + Cleansing.SeenLate + 1e-9);
-        if (first is not null && first.Time > gap.Time + gap.Expected) {
+        if (first is not null) {
             gap.Cleanse = new CleanseFlag { Time = first.Time, StatusId = first.StatusId };
             Version++;
         }
@@ -519,7 +546,7 @@ public sealed class GcdTracker
     /// </summary>
     public double GcdRecast(double time, double elapsed, double total)
     {
-        if (open is not { Leading: not null } chain || total <= 0) {
+        if (open is not { Leading: not null, OtherRecastEnds: null } chain || total <= 0) {
             return 0;
         }
 
@@ -583,7 +610,7 @@ public sealed class GcdTracker
             pending = null;
         }
 
-        if (interrupted is { } stopped && time > stopped.SeenAt + CancelAfterDowntime) {
+        if (interrupted is { Cast: { Leading: { } cut } } stopped && time > stopped.Cast.LeadingTime + cut.CastTime) {
             interrupted = null;
         }
 
@@ -654,7 +681,7 @@ public sealed class GcdTracker
             return;
         }
 
-        resumeAvailable = chain.Available;
+        resumeAvailable = chain.ReadyAgain;
         open = null;
         Version++;
         var cut = Cut(chain, since);
@@ -686,8 +713,7 @@ public sealed class GcdTracker
     private void CancelledByDowntime(Interruption stopped, double time)
     {
         var cast = stopped.Cast.Leading!;
-        if (time > stopped.SeenAt + CancelAfterDowntime || cast.Response is not null
-            || time >= stopped.Cast.LeadingTime + cast.CastTime - CancelSlack) {
+        if (cast.Response is not null || time >= stopped.Cast.LeadingTime + cast.CastTime - CancelSlack) {
             return;
         }
 
@@ -708,7 +734,8 @@ public sealed class GcdTracker
 
         previous.Between.Add(cast);
         previous.Flags.AddRange(stopped.Cast.Flags);
-        resumeAvailable = previous.Available;
+        previous.OtherRecastEnds = cast.RecastRanUntil + origin ?? previous.OtherRecastEnds;
+        resumeAvailable = previous.ReadyAgain;
         Cut(previous, stopped.Since);
     }
 
@@ -749,7 +776,7 @@ public sealed class GcdTracker
         }
 
         var available = Math.Max(time + ReturnGrace,
-            Math.Max(resume ?? double.NegativeInfinity, open?.Available ?? double.NegativeInfinity));
+            Math.Max(resume ?? double.NegativeInfinity, open?.ReadyAgain ?? double.NegativeInfinity));
         open = new Chain(null, time, available) { AfterDowntime = true, LastActionTime = double.NegativeInfinity };
         pending = null;
         Version++;
@@ -880,6 +907,15 @@ public sealed class GcdTracker
         /// <summary>The game's GCD recast's elapsed time at the last frame that read it (null before the first).</summary>
         public double? RecastElapsed { get; set; }
 
+        /// <summary>
+        /// The game's GCD recast is no longer the leading GCD's: it runs on until then for one after it that was cancelled
+        /// (<see cref="ActionRecord.RecastRanUntil"/>).
+        /// </summary>
+        public double? OtherRecastEnds { get; set; }
+
+        /// <summary>When a GCD could go again: <see cref="Available"/>, or when that recast ends.</summary>
+        public double ReadyAgain => Math.Max(Available, OtherRecastEnds ?? Available);
+
         /// <summary>How far after the leading GCD's use the first reading put the recast's start.</summary>
         public double RecastOffset { get; set; }
 
@@ -907,7 +943,7 @@ public sealed class GcdTracker
 
     }
 
-    /// <summary>A cast GCD still going when downtime started.</summary>
+    /// <summary>A cast GCD still going when downtime started, kept until the cast's end.</summary>
     /// <param name="Cast">Its chain: the one downtime cut.</param>
     /// <param name="Previous">The chain before it, which the cast closed.</param>
     /// <param name="Since">When the downtime started.</param>

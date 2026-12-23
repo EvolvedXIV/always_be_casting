@@ -20,9 +20,10 @@ namespace AlwaysBeCasting.Game;
 /// <param name="Buffs">The player's statuses then that can change a cast or recast (<see cref="TimingBuffs"/>).</param>
 /// <param name="PressedAt">When the player pressed the button that used it, if seen.</param>
 /// <param name="Press">How that press went.</param>
+/// <param name="TargetId">What it was used on (a game object id), for the testing builds' logs.</param>
 internal sealed record ActionUsedEvent(
     double Time, byte Kind, uint Id, ushort Sequence, bool GcdActive, float GcdElapsed, float GcdTotal, float CastTime,
-    uint CastActionId, float CastElapsed, float CastTotal, uint[] Buffs, double? PressedAt, PressKind Press)
+    uint CastActionId, float CastElapsed, float CastTotal, uint[] Buffs, double? PressedAt, PressKind Press, ulong TargetId)
     : GameEvent(Time);
 
 /// <summary>The server's answer to one of the player's actions: its result.</summary>
@@ -31,8 +32,9 @@ internal sealed record AnswerEvent(
     double Time, ushort Sequence, uint ActionId, byte ActionType, float AnimationLock, float LockAfter) : GameEvent(Time);
 
 /// <summary>The server's message that the player's cast started: its reply to the request.</summary>
-internal sealed record CastConfirmedEvent(double Time, uint ActionId, uint SpellId, byte ActionType, float CastTime)
-    : GameEvent(Time);
+/// <param name="TargetId">What it is cast on (an entity id).</param>
+internal sealed record CastConfirmedEvent(
+    double Time, uint ActionId, uint SpellId, byte ActionType, float CastTime, uint TargetId) : GameEvent(Time);
 
 /// <summary>The server refused one of the player's actions (ActorControlSelf, category 0x2BC).</summary>
 /// <param name="Args">The message's numbers, for the debug window.</param>
@@ -40,7 +42,9 @@ internal sealed record RejectedEvent(double Time, uint ActionId, ushort Sequence
 
 /// <summary>The server cancelled the player's cast (ActorControl, category 0x0F).</summary>
 /// <param name="Args">The message's numbers, for the debug window.</param>
-internal sealed record CastCancelledByServerEvent(double Time, uint ActionId, uint[] Args) : GameEvent(Time);
+/// <param name="Cause">What the cast's target says about it (<see cref="CastWatch"/>), filled in as the message is read.</param>
+internal sealed record CastCancelledByServerEvent(double Time, uint ActionId, uint[] Args, CancelCause Cause = CancelCause.None)
+    : GameEvent(Time);
 
 /// <summary>
 /// Something in the fight forced the player: an action's effect on them knocked them back, drew them in or
@@ -380,7 +384,8 @@ internal sealed unsafe class ActionHooks : IDisposable
             var local = LocalEntityId;
             if (packet != null && local != 0 && entityId == local) {
                 Events.Enqueue(new CastConfirmedEvent(
-                    clock.Elapsed.TotalSeconds, packet->ActionId, packet->SpellId, packet->ActionType, packet->CastTime));
+                    clock.Elapsed.TotalSeconds, packet->ActionId, packet->SpellId, packet->ActionType, packet->CastTime,
+                    packet->TargetEntityId));
             }
         }
         catch (Exception e) {
@@ -432,7 +437,7 @@ internal sealed unsafe class ActionHooks : IDisposable
         var result = useActionLocationHook.Original(manager, actionType, actionId, targetId, location, extraParam, a7);
         try {
             if (result && manager != null) {
-                Record(manager, actionType, actionId);
+                Record(manager, actionType, actionId, targetId);
             }
         }
         catch (Exception e) {
@@ -445,7 +450,7 @@ internal sealed unsafe class ActionHooks : IDisposable
         return result;
     }
 
-    private void Record(ActionManager* manager, ActionType actionType, uint actionId)
+    private void Record(ActionManager* manager, ActionType actionType, uint actionId, ulong targetId)
     {
         var time = clock.Elapsed.TotalSeconds;
         var (pressedAt, press) = PressFor(actionType, actionId, time);
@@ -460,7 +465,7 @@ internal sealed unsafe class ActionHooks : IDisposable
 
         Events.Enqueue(new ActionUsedEvent(
             time, (byte)actionType, actionId, manager->LastUsedActionSequence, gcd.IsActive, gcd.Elapsed, gcd.Total,
-            startedCast ? castTotal : 0, castId, castElapsed, castTotal, TimingStatuses(), pressedAt, press));
+            startedCast ? castTotal : 0, castId, castElapsed, castTotal, TimingStatuses(), pressedAt, press, targetId));
     }
 
     /// <summary>

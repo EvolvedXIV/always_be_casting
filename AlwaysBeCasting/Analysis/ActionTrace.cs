@@ -57,7 +57,8 @@ public static class ActionTrace
             events.Add(new TraceEvent(TraceKind.Answered, answered));
         }
 
-        if (action.CastTime > 0 && !action.Cancelled) {
+        // Not of a cast only the server knew of: the game never started a cast bar for it.
+        if (action is { CastTime: > 0, Cancelled: false, CastByServerOnly: false }) {
             events.Add(new TraceEvent(TraceKind.CastEnded, action.WaitStart));
         }
 

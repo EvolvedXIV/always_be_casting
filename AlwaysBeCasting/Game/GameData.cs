@@ -21,6 +21,9 @@ internal sealed class GameData
     /// <summary>The GCD's cooldown group in the Action sheet (the ActionManager counts from 0: 57).</summary>
     private const byte GcdCooldownGroup = 58;
 
+    /// <summary>The Action sheet's DeadTargetBehaviour of the raises, and of no other player action (checked in the sheet).</summary>
+    private const sbyte RaisesTheDead = 1;
+
     /// <summary>BNpcName rows of the training dummies: "striking dummy" and "timeworn striking dummy".</summary>
     public static readonly HashSet<uint> DummyNameIds = [541, 13078];
 
@@ -271,7 +274,8 @@ internal sealed class GameData
                     action.Icon,
                     action.CooldownGroup == GcdCooldownGroup || action.AdditionalCooldownGroup == GcdCooldownGroup,
                     category is 9 or 15,
-                    action.Cast100ms / 10.0);
+                    action.Cast100ms / 10.0,
+                    action.DeadTargetBehaviour == RaisesTheDead);
 
             case KindItem:
                 // High-quality items come as id + 1,000,000; the icon is the same.
@@ -293,6 +297,8 @@ internal sealed class GameData
 /// <param name="Gcd">Shares the GCD's cooldown group (main or additional).</param>
 /// <param name="LimitBreak">A limit break: its long lock is left out like downtime.</param>
 /// <param name="BaseCast">The cast time in the Action sheet (seconds), before speed, haste and procs.</param>
-internal sealed record ActionInfo(string Name, uint Icon, bool Gcd, bool LimitBreak, double BaseCast = 0);
+/// <param name="Raise">It is used on the dead.</param>
+internal sealed record ActionInfo(
+    string Name, uint Icon, bool Gcd, bool LimitBreak, double BaseCast = 0, bool Raise = false);
 
 internal sealed record StatusInfo(string Name, uint Icon);

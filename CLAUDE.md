@@ -134,12 +134,18 @@ the game does.
     resets the chain;
   - a cancelled cast's cause (`ActionRecord.CancelCause`, from 0.1.3.0; None means the player's doing): the fight's
     when it forced the player (`GcdTracker.Forced`: a knockback, draw-in or interrupt from the hooks, a stun when
-    `CantAct` downtime starts) up to 1 s before the cancel or 0.5 s after it (`ForcedBefore`/`ForcedAfter`), or
-    `Downtime` when downtime is seen up to 0.5 s after it or the cancel came after the downtime (`Interruption`); not
-    when the player dies. A refused action has none. The user's design: a cast the fight cancelled has a yellow X (the
-    player's own, red), and for a knockback, draw-in, interrupt or stun the Stun status's icon (Status row 2, icon
-    215004, 3:4) small in the bottom right corner (`GapView.ActionIcon`); the Info flag is yellow when every cancel in
-    the gap was the fight's;
+    `CantAct` downtime starts) up to 1 s before the cancel or 0.5 s after it (`ForcedBefore`/`ForcedAfter`),
+    `TargetDied` or `TargetLeft` when the cast's target was dead, gone or untargetable as the server's cancel came
+    (0.1.7.0, `CastWatch`, `CastTarget`, tested), or `Downtime` when downtime is seen up to 0.5 s after it or the cancel
+    came after the downtime (`Interruption`); not when the player dies. A refused action has none. The user's design: a
+    cast the fight cancelled has a yellow X (the player's own, red), and for a knockback, draw-in, interrupt or stun the
+    Stun status's icon (Status row 2, icon 215004, 3:4) small in the bottom right corner (`GapView.ActionIcon`); the Info
+    flag is yellow when every cancel in the gap was the fight's;
+  - a GCD used as an instant that the server casts (`ActionRecord.CastByServerOnly`, 0.1.7.0; seen with Lightspeed,
+    which ran out on the server as the GCD was used): the game shows an instant (cast time 0) and the server's cast start
+    message comes. `CastConfirmed` then gives it its cast time and takes back what was worked out from the instant. When
+    that cast is cancelled the game does not give the GCD back, as it does for a cast of its own: the next one waits for
+    the recast (`RecastRanUntil`), and the time is lost;
   - `Timeline` (tested) lays a gap out for the report's timeline, in seconds from its start: each action's cast, then
     its animation lock and lag as the game counted them (`LockedUntil`: the lock up to `LockOrDefault`, lag for the
     rest; nothing after a cast whose lock ended before its cast bar), in older reports the lock then the response time,
@@ -166,11 +172,16 @@ the game does.
     action's press is the one that set `AreaTargetingActionId` (read before and after the call, the only read before
     an original). Stale presses are dropped each frame (`ActionHooks.Frame`) and after 5 s;
   - `PacketDispatcher.HandleActorCastPacket`: the server's message that the player's cast started (XivAlexander
-    handles it for the player's own casts), the cast's round trip;
+    handles it for the player's own casts), the cast's round trip, its cast time and its target (`TargetEntityId`);
   - `PacketDispatcher.HandleActorControlPacket`: 0x2BC (ActorControlSelf, the action refused: arg 3 the action, arg 6
     the request's sequence, sometimes 0) and 0x0F (ActorControl, a cast cancelled: arg 3), from xivres'
     `network.h` (used by XivAlexander). Hooked with the plugin's own delegate, its last argument (a bool in
     ClientStructs' delegate) a byte, so it goes back to the game unchanged whatever the marshalling.
+
+  The message of a cancelled cast is the same (538) whether the player moved or its target died, so `CastWatch` keeps the
+  target of the cast the server started and looks at it in the object table as the cancel comes: dead, gone or no longer
+  targetable, the fight cancelled it. Not for a target that wasn't there when the cast started, for the player, nor for
+  a raise (`DeadTargetBehaviour` 1), whose target is dead.
 
   The statuses kept are those that change a cast or recast (`TimingBuffs`, tested; ids checked against the Status
   sheet by name and description: the Action sheet's `StatusGainSelf` is 0 for these actions); `FightRecorder` keeps on
@@ -223,9 +234,11 @@ the game does.
     - a GCD held for a cleanse (`Cleansing`, `GcdTracker.FlagCleanse`, `GapRecord.CleanseForgiven`, tested; the user,
       a healer, waits so that the first Esuna goes off as the debuffs land): the next GCD is a cleanse, and starts at
       most 1 s after the first debuff it could take off (the Status sheet's `CanDispel`) was seen on the party, or before
-      it with the cast still going as it lands; the debuff came after the GCD was ready. It is forgiven like a look-away
-      (`GapRecord.Forgiven`: green, no total counts it) when the debuff came less than a GCD after that, so another one
-      wouldn't have fit; else only flagged, and it counts. The overlay shows no flag, as for look-aways;
+      it with the cast still going as it lands. It is forgiven like a look-away (`GapRecord.Forgiven`: green, no total
+      counts it) when the debuff came less than a GCD after the GCD was ready, so another one wouldn't have fit, or
+      before it was (0.1.7.0, the user agreed: the same reaction was forgiven with the GCD held and counted with the GCD
+      ready just after the debuffs); else only flagged, and it counts. A row that wasn't late isn't flagged unless the
+      GCD was held. The overlay shows no flag, as for look-aways;
     - Pyretic (`StatusRules.PunishesActing`) is downtime. So is the end of a debuff that punishes acting as it runs out
       (0.1.7.0, `StatusRules.PunishesActingAtEnd`: Acceleration Bomb, Extreme Caution, Boiling, which turns into Pyretic),
       from 1 s before, as for a fight's stops, until it is gone;
@@ -265,8 +278,9 @@ the game does.
     counts, the debuffs landing, the phases and stops, and every stretch of 4 s or more in which no player hurt an
     enemy (the whole group stopping may have a reason the plugin doesn't know). Checked on 14 of the user's pulls
     (0.1.5.0's logs fed back through `GcdTracker` in a scratch app, the True Heart and Throttle's landing worked out from
-    the casts): each matches its report to 0.6 s with the rules off, and 905 s lost became 796 s with them on (0.1.6.0
-    and 0.1.7.0 alike).
+    the casts): each matches its report to 0.6 s with the rules off, and 905 s lost became 796 s with them on (0.1.6.0).
+    0.1.7.0's corrections changed two rows in them: a cast lost at a gone target (1.1 s less) and a server's cast of an
+    instant, cancelled (2.4 s more).
 - **Reports** (`Reports/`), grouped by duty run (the user: a dungeon or an alliance raid made so many reports that they
   pushed the others out, and were hard to follow). A run (`FightReport.RunId`, given by `DutyRuns`, tested) is every
   fight from entering a duty to leaving it (wipes included; between areas, as on a duty's floors, doesn't end it), or
@@ -278,8 +292,10 @@ the game does.
   `IChatGui.AddChatLinkHandler` with one command id per report (ids start at the load time in Unix seconds, so links
   from before a reload never open another report; the last 50 work).
 - **Debug logs** (testing builds only): `EventText` writes each event as a line with names (USE, ANSWER, CAST STARTED,
-  REFUSED, KNOCKED BACK, LOOK AWAY...); `FightRecorder` adds its own notes (fight start and end, downtime, cast
-  stopped, gaps closed or withdrawn, every enemy cast, the enemies there, debuffs landing, phases) through
+  REFUSED, KNOCKED BACK, LOOK AWAY...), from 0.1.7.0 with the target and the player's MP on a use and what the target
+  says about a cancelled cast; a player is only "self", "a party member" or "a player", never named. `FightRecorder` adds
+  its own notes (fight start and end, downtime, cast stopped, gaps closed or withdrawn, every enemy cast, the enemies
+  there, debuffs landing, phases, and from 0.1.7.0 any message the game gave a press it refused, once a second) through
   `[Conditional("TESTING")]` helpers, so release builds have no call. The debug window shows the last 300
   (`DebugLog`), and each fight keeps all of its own (`FightLog`, times from the fight's start), saved in its report
   (`FightReport.DebugLog`; null in releases). The report's "Debug log" button opens them in `ReportLogWindow` (a
@@ -400,21 +416,22 @@ Seen in the user's debug logs (0.1.6.0, 16 pulls of The Epic of Alexander on Ast
   0.12 s, so another plugin shortens the lock (0.72 s without one). The lock read after the answer says 0.600 or 0.535 s
   by which plugin hooked last: don't conclude anything from that one.
 - Fed back through `Analysis/`, the pulls give what was saved (992 s against 990 s); without Fight Aware 1,147 s, most of
-  the difference (129 s) in Inception Formation. 0.1.7.0's `FightState` finds the same phases and stops in all of them.
+  the difference (129 s) in Inception Formation. 0.1.7.0's `FightState` finds the same phases and stops in all of them,
+  and its corrections (below) change only the rows they are about: four quick cleanses forgiven (1.7 s), the GCD that
+  never went off counted (2.4 s).
 
-What the report still gets wrong in those logs (told to the user, who decides what is measured):
-- a cast lost because its target died with another enemy still up counts as the player's (2 late GCDs, 1.0 to 1.4 s
-  each). The game cancels it only when its answer would have come (0.99 to 1.07 s into Malefic's 1.44 s, 13 casts,
-  whenever the target died), with the message of a cast the player cancels (538). The moment alone doesn't tell: moving
-  just before the last 0.5 s of a cast is cancelled as late, so a fix needs the cast's target (the hooks have it);
-- the first Esuna counts when the GCD came ready just after the debuffs landed (4 pulls, 0.3 to 0.6 s): held before them,
-  the same reaction is forgiven;
-- the other way round, a GCD that never went off counts as used: as Lightspeed runs out the game shows an instant (cast
-  0) while the server casts it (its cast start message comes: 3 times in each evening's logs), and moving then cancels it
-  (once in each). `ServerCancelledCast` only looks for records with a cast time. Every other GCD of the 3,361 in both
-  evenings has its answer, cancel or refusal.
-What those logs can't tell: whether a GCD that didn't come was pressed and refused (only range refusals are logged), and
-the player's MP. One pull has 27 s with nothing used while Alexander Prime could be hurt (9:30 of the one 15:20 long).
+What 0.1.6.0's report got wrong in those logs, corrected in 0.1.7.0 (the user agreed to each):
+- a cast lost because its target died with another enemy still up counted as the player's (2 late GCDs, 1.0 to 1.4 s
+  each). The server cancels it only when its answer would have come (0.99 to 1.07 s into Malefic's 1.44 s, 13 casts,
+  whenever the target died; so up to 0.83 s after a downtime the target's death starts), with the message of a cast the
+  player cancels (538). The moment alone doesn't tell: moving just before the last 0.5 s of a cast is cancelled as late;
+- the first Esuna counted when the GCD came ready just after the debuffs landed (4 pulls, 0.3 to 0.6 s);
+- the other way round, a GCD that never went off counted as used: as Lightspeed runs out the server casts what the game
+  shows as an instant (3 times in each evening's logs), and moving then cancels it (once in each). Every other GCD of the
+  3,361 in both evenings has its answer, cancel or refusal.
+What those logs couldn't tell is in 0.1.7.0's: the messages to refused presses, the targets, the player's MP. One pull
+has 27 s with nothing used while Alexander Prime could be hurt (9:30 of the one 15:20 long): the group had stopped to
+wait for its cooldowns (the user), which the report counts as lost.
 
 To tell a loss the fight forces from one that is the player's, compare the same moment over many pulls: where one pull gets
 through it with little lost, the fight didn't force it.
@@ -431,7 +448,8 @@ gaps cut by downtime and casts the downtime cancels.
 Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): from 0.1.6.0's Fight Aware,
 Pyretic, whether enemies were found immune by their hits, and its tab and flags in the report; all of 0.1.7.0's (the six
 other ultimates, the debuffs that punish acting as they end, enemies only others can hurt, the shrieks, whether the
-Fragment of Fate is hostile at all), the effects' numbers since patch 7.1 cancelling a cast (a knockback, 31, was logged 12
+Fragment of Fate is hostile at all; a cast's target from the server's message and what it says of a cancel; the debug
+log's MP, targets and messages), the effects' numbers since patch 7.1 cancelling a cast (a knockback, 31, was logged 12
 times in those pulls; no cast was cancelled by one); from 0.1.3.0,
 fights against a training dummy (the enmity list read, the dummy's `NameId`, the end after 10 s without an action),
 whether the duty flags hold across a duty's areas, a stun cancelling a cast, and the Stun icon in the corner; from

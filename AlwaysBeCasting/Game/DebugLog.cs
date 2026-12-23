@@ -5,15 +5,21 @@ using System.Globalization;
 using System.Linq;
 using AlwaysBeCasting.Analysis;
 using AlwaysBeCasting.Windows;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
 
 namespace AlwaysBeCasting.Game;
 
 /// <summary>
-/// Readable text for what the hooks saw, for the testing builds' logs: action and status names, and how long after
-/// its use each of the server's messages came.
+/// Readable text for what the hooks saw, for the testing builds' logs: action and status names, what the actions were used
+/// on, and how long after its use each of the server's messages came.
 /// </summary>
 internal sealed class EventText(GameData data)
 {
+    /// <summary>The game object id that stands for no target.</summary>
+    private const ulong NoTarget = 0xE0000000;
+
     private readonly Dictionary<ushort, (double Time, string Name)> bySequence = [];
     private (double Time, string Name)? lastUse;
 
@@ -30,19 +36,25 @@ internal sealed class EventText(GameData data)
                     : "press not seen";
                 var statuses = u.Buffs.Length > 0 ? " | statuses " + string.Join(", ", u.Buffs.Select(id => data.Status(id).Name)) : "";
                 return string.Create(c,
-                    $"USE {info.Name} ({(info.Gcd ? "GCD" : "oGCD")}, type {u.Kind} id {u.Id}) seq {u.Sequence} | {press} | cast {u.CastTime:0.000}s | GCD recast {(u.GcdActive ? $"{u.GcdElapsed:0.000}/{u.GcdTotal:0.000}" : "off")}{statuses}");
+                    $"USE {info.Name} ({(info.Gcd ? "GCD" : "oGCD")}, type {u.Kind} id {u.Id}) seq {u.Sequence} | {press} | cast {u.CastTime:0.000}s | GCD recast {(u.GcdActive ? $"{u.GcdElapsed:0.000}/{u.GcdTotal:0.000}" : "off")} | on {Target(u.TargetId)} | MP {Service.ObjectTable.LocalPlayer?.CurrentMp}{statuses}");
             case AnswerEvent a:
                 return string.Create(c,
                     $"ANSWER {Name(a.ActionType, a.ActionId)} seq {a.Sequence} | {SinceUse(a.Sequence, a.Time)} | lock {a.AnimationLock:0.000}s, the game's lock after it {a.LockAfter:0.000}s");
             case CastConfirmedEvent cast:
                 return string.Create(c,
-                    $"CAST STARTED (server) {Name(cast.ActionType, cast.ActionId)}, cast {cast.CastTime:0.000}s | {SinceLastUse(cast.Time)}");
+                    $"CAST STARTED (server) {Name(cast.ActionType, cast.ActionId)}, cast {cast.CastTime:0.000}s | {SinceLastUse(cast.Time)} | on {Target(cast.TargetId)}");
             case RejectedEvent r:
                 return string.Create(c,
                     $"REFUSED (server) {Name(GameData.KindAction, r.ActionId)} seq {r.Sequence} | {SinceUse(r.Sequence, r.Time)} | args {string.Join(",", r.Args)}");
             case CastCancelledByServerEvent x:
+                var why = x.Cause switch
+                {
+                    CancelCause.TargetDied => " | its target is dead",
+                    CancelCause.TargetLeft => " | its target is gone or can't be targeted",
+                    _ => "",
+                };
                 return string.Create(c,
-                    $"CAST CANCELLED (server) {Name(GameData.KindAction, x.ActionId)} | {SinceLastUse(x.Time)} | args {string.Join(",", x.Args)}");
+                    $"CAST CANCELLED (server) {Name(GameData.KindAction, x.ActionId)} | {SinceLastUse(x.Time)} | args {string.Join(",", x.Args)}{why}");
             case ForcedEvent f:
                 var what = f.Cause switch
                 {
@@ -64,14 +76,35 @@ internal sealed class EventText(GameData data)
                 return string.Create(c, $"SERVER ActorControl 0x{m.Category:X} | {SinceLastUse(m.Time)} | args {string.Join(",", m.Args)}");
             case LogMessageEvent m:
                 var about = m.PressId != 0 ? $" | the press of {Name(m.PressType, m.PressId)}" : "";
-                var verdict = m.Counted ? "flagged" : "no refused press with it: not flagged";
-                return $"MESSAGE {m.MessageId}: {data.Message(m.MessageId)}{about} | {verdict}";
+                var verdict = !RangeMessages.All.Contains(m.MessageId) ? ""
+                    : m.Counted ? " | flagged"
+                    : " | no refused press with it: not flagged";
+                return $"MESSAGE {m.MessageId}: {data.Message(m.MessageId)}{about}{verdict}";
             default:
                 return null;
         }
     }
 
     private string Name(byte type, uint id) => data.Action(type, id).Name;
+
+    /// <summary>What an action was used on: an enemy by its name and entity id, a player never by name.</summary>
+    /// <param name="id">A game object id: an entity id, for all that has one.</param>
+    private static string Target(ulong id)
+    {
+        if (id is 0 or NoTarget) {
+            return "nothing";
+        }
+
+        var target = Service.ObjectTable.SearchById(id);
+        return target switch
+        {
+            null => $"something not there ({id:X})",
+            IPlayerCharacter player when player.EntityId == Service.ObjectTable.LocalPlayer?.EntityId => "self",
+            IPlayerCharacter player => (player.StatusFlags & StatusFlags.PartyMember) != 0 ? "a party member" : "a player",
+            IBattleNpc { BattleNpcKind: BattleNpcSubKind.Pet or BattleNpcSubKind.Buddy } => "a pet or companion",
+            _ => $"{target.Name.TextValue} ({id:X})",
+        };
+    }
 
     private string SinceUse(ushort sequence, double time) =>
         sequence != 0 && bySequence.TryGetValue(sequence, out var use) ? $"{Ms(time - use.Time)} after its use" : "its use not seen";

@@ -68,8 +68,10 @@ public sealed class LagMeter
     /// <param name="measuring">Whether its lag counts if it becomes known while not measuring.</param>
     public void ActionUsed(double time, uint id, ushort sequence, double castTime, bool measuring)
     {
-        // Nothing can be used while casting: an action before the cast's end means the cast was cancelled.
-        if (locker is { Record: { CastTime: > 0, Cancelled: false } cast } && time < cast.Time + cast.CastTime - CancelSlack) {
+        // Nothing can be used while casting: an action before the cast's end means the cast was cancelled. Not one only the
+        // server knows of (as in GcdTracker).
+        if (locker is { Record: { CastTime: > 0, Cancelled: false, CastByServerOnly: false } cast }
+            && time < cast.Time + cast.CastTime - CancelSlack) {
             cast.Cancelled = true;
         }
 
@@ -81,6 +83,19 @@ public sealed class LagMeter
         }
 
         locker = entry;
+    }
+
+    /// <summary>
+    /// The server's message that a cast started. When the game used that action as an instant, it is a cast from then on
+    /// (<see cref="ActionRecord.CastByServerOnly"/>): its answer comes with the cast's end, which isn't lag.
+    /// </summary>
+    public void CastConfirmed(double time, uint actionId, uint spellId, double castTime)
+    {
+        if (castTime > 0 && Latest(time, r => (r.Id == actionId || r.Id == spellId) && r is { AnsweredAt: null, Cancelled: false })
+            is { CastTime: <= 0 } record) {
+            record.CastTime = castTime;
+            record.CastByServerOnly = true;
+        }
     }
 
     /// <summary>The server answered the action with this sequence number (or, when that is 0 or unknown, this id).</summary>

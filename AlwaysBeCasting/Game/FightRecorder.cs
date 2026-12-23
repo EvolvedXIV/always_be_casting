@@ -92,6 +92,9 @@ internal sealed class FightRecorder : IDisposable
 #if TESTING
     /// <summary>The logs note when no player hurt an enemy for this long or more (seconds).</summary>
     private const double NobodyAttacksSeconds = 4;
+
+    /// <summary>A press within this long of the last one, of the same action and with the same message, isn't noted again.</summary>
+    private const double SamePressSeconds = 1;
 #endif
 
     private static readonly IReadOnlySet<uint> NoActions = new HashSet<uint>();
@@ -109,6 +112,7 @@ internal sealed class FightRecorder : IDisposable
     private readonly Func<uint, bool> fightAware;
     private readonly GameReader reader;
     private readonly ActionHooks hooks;
+    private readonly CastWatch castWatch;
     private readonly Queue<(GameEvent Event, string? Text)> recent = new();
 
     private GcdTracker? tracker;
@@ -168,6 +172,7 @@ internal sealed class FightRecorder : IDisposable
         this.lagEverywhere = lagEverywhere;
         this.fightAware = fightAware;
         reader = new GameReader(data);
+        castWatch = new CastWatch(data);
         hooks = new ActionHooks(clock, data.IsLookAway);
 #if TESTING
         eventText = new EventText(data);
@@ -205,6 +210,9 @@ internal sealed class FightRecorder : IDisposable
 
     /// <summary>When a player's attack last hurt an enemy.</summary>
     private double lastHurtAt;
+
+    /// <summary>The last message about a press, and when (<see cref="NotePressMessage"/>).</summary>
+    private (double Time, uint Message, (byte Type, uint Id) Press)? lastPressMessage;
     private FightLog? fightLog;
 
     /// <summary>The last events, for the debug window.</summary>
@@ -272,9 +280,17 @@ internal sealed class FightRecorder : IDisposable
                 continue;
             }
 
-            if (e is ActionUsedEvent) {
-                lastActionAt = e.Time;
-                dummyIdle = false;
+            switch (e) {
+                case ActionUsedEvent:
+                    lastActionAt = e.Time;
+                    dummyIdle = false;
+                    break;
+                case CastConfirmedEvent cast:
+                    castWatch.Started(cast, snapshot.EntityId);
+                    break;
+                case CastCancelledByServerEvent cancel:
+                    e = castWatch.Cancelled(cancel);
+                    break;
             }
 
             ApplyToLag(e, measuring);
@@ -539,6 +555,9 @@ internal sealed class FightRecorder : IDisposable
             case ActionUsedEvent used when used.Kind is GameData.KindAction or GameData.KindItem or GameData.KindGeneral:
                 Lag.ActionUsed(used.Time, used.Id, used.Sequence, used.CastTime, measuring);
                 break;
+            case CastConfirmedEvent confirmed:
+                Lag.CastConfirmed(confirmed.Time, confirmed.ActionId, confirmed.SpellId, confirmed.CastTime);
+                break;
             case AnswerEvent answer:
                 Lag.Answered(answer.Time, answer.Sequence, answer.AnimationLock, answer.ActionId);
                 break;
@@ -575,7 +594,11 @@ internal sealed class FightRecorder : IDisposable
                 break;
 
             case CastConfirmedEvent confirmed:
-                target.CastConfirmed(confirmed.Time, confirmed.ActionId, confirmed.SpellId);
+                if (target.CastConfirmed(confirmed.Time, confirmed.ActionId, confirmed.SpellId, confirmed.CastTime) is { Buffs: { } statuses } cast) {
+                    // Not an instant after all: the buff that would have made it one had run out.
+                    cast.Buffs = TimingBuffs.Of(data.Action(cast.Kind, cast.Id).BaseCast, cast.CastTime, statuses);
+                }
+
                 break;
 
             case RejectedEvent rejected:
@@ -583,7 +606,7 @@ internal sealed class FightRecorder : IDisposable
                 break;
 
             case CastCancelledByServerEvent cancelled:
-                target.ServerCancelledCast(cancelled.Time, cancelled.ActionId);
+                target.ServerCancelledCast(cancelled.Time, cancelled.ActionId, cancelled.Cause);
                 break;
 
             case LogMessageEvent message when message.Counted:
@@ -857,18 +880,42 @@ internal sealed class FightRecorder : IDisposable
 
     /// <summary>
     /// The log message hook (Dalamud's <c>IChatGui.LogMessage</c>): only the id is read. A range message is flagged when
-    /// it is about a press the game refused, or a cast cancelled for range (<see cref="RangeMessages.Counts"/>).
+    /// it is about a press the game refused, or a cast cancelled for range (<see cref="RangeMessages.Counts"/>). Any other
+    /// about a press (not enough MP, not ready yet...) only goes to the testing builds' logs.
     /// </summary>
     public void OnLogMessage(uint messageId)
     {
+        var press = hooks.PressBehindMessage();
         if (!RangeMessages.All.Contains(messageId)) {
+            NotePressMessage(messageId, press);
             return;
         }
 
-        var press = hooks.PressBehindMessage();
         var counted = RangeMessages.Counts(messageId, hooks.HasPressHook, press is not null);
         hooks.Events.Enqueue(new LogMessageEvent(
             clock.Elapsed.TotalSeconds, messageId, counted, press?.Type ?? 0, press?.Id ?? 0));
+    }
+
+    /// <summary>
+    /// What the game said to a press, as it says why it refused one (testing builds only): what kept the player from acting.
+    /// Pressing the same action again at once and getting the same message is left out.
+    /// </summary>
+    [Conditional("TESTING")]
+    private void NotePressMessage(uint messageId, (byte Type, uint Id)? press)
+    {
+#if TESTING
+        if (press is not { } pressed) {
+            return;
+        }
+
+        var now = clock.Elapsed.TotalSeconds;
+        var again = lastPressMessage is { } last && last.Message == messageId && last.Press == pressed
+            && now - last.Time < SamePressSeconds;
+        lastPressMessage = (now, messageId, pressed);
+        if (!again) {
+            hooks.Events.Enqueue(new LogMessageEvent(now, messageId, Counted: false, pressed.Type, pressed.Id));
+        }
+#endif
     }
 
     private void Publish(GameSnapshot snapshot)

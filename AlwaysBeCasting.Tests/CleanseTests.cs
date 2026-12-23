@@ -73,9 +73,37 @@ public sealed class CleanseTests
         Assert.NotNull(Held(landed: 4.1, next: 4.65, nextId: 18318).Cleanse); // the blue mage's
     }
 
+    [Theory]
+    [InlineData(2.4, 3.3)] // the GCD ready 0.1 s after they landed
+    [InlineData(1.9, 2.95)]
+    public void AGcdThatCameReadyJustAfterTheDebuffsIsForgivenToo(double landed, double next)
+    {
+        // The user's 0.3 to 0.6 s each time: the same reaction as when the GCD was ready just before.
+        var gap = Held(landed, next);
+        Assert.Equal((landed, Throttle), (gap.Cleanse!.Time, gap.Cleanse.StatusId));
+        Assert.Equal(0, gap.HeldForCleanse);
+        Assert.Equal(next - 2.5, gap.Delay, 6);
+        Assert.True(gap.CleanseForgiven(Margin));
+        Assert.Equal([InfoFlag.Cleanse], gap.InfoFlags(Margin));
+        Assert.Equal((0, 1), (CategoryTotals.Of([gap], Margin).TotalCount, CategoryTotals.Of([gap], Margin).CleanseCount));
+    }
+
     [Fact]
-    public void DebuffsThatWereThereBeforeTheGcdWasReadyAreNoReasonToWait() =>
-        Assert.Null(Held(landed: 2.4, next: 3.3).Cleanse);
+    public void ACleanseOnTimeHasNothingToExplain()
+    {
+        // The debuffs landed while the GCD's recast ran, and the cleanse was queued for its end.
+        var gap = Held(landed: 1.8, next: 2.51);
+        Assert.Empty(gap.InfoFlags(Margin));
+        Assert.Equal(GapFlags.None, gap.FlagsAt(Margin));
+        Assert.Equal((0, 0), (CategoryTotals.Of([gap], Margin).TotalCount, CategoryTotals.Of([gap], Margin).CleanseCount));
+    }
+
+    [Fact]
+    public void OlderDebuffsAreNoReasonToBeLate()
+    {
+        Assert.Null(Held(landed: 1.5, next: 3.3).Cleanse);
+        Assert.Null(Held(landed: 2.4, next: 3.6).Cleanse); // 1.2 s after they landed
+    }
 
     [Fact]
     public void ADebuffSeenJustAfterTheCleanseStillCounts()

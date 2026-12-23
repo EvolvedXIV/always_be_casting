@@ -75,6 +75,7 @@ public sealed class ReportStoreTests : IDisposable
         report.Gaps[0].Actions[1].RejectedAt = 12.9;
         report.Gaps[0].Actions[1].ServerCancelledAt = 12.95;
         report.Gaps[0].Actions[1].CancelCause = CancelCause.Knockback;
+        report.Gaps[0].Actions[1].CastByServerOnly = true;
         report.DebugLog = ["0:12.000  USE Glare III", "0:12.050  ANSWER Glare III"];
         report.RunId = "20261207-100000-abcdef";
         report.Enemy = "Scathach";
@@ -112,6 +113,8 @@ public sealed class ReportStoreTests : IDisposable
         Assert.Equal(PressKind.None, gap.Actions[1].Press);
         Assert.Equal(CancelCause.Knockback, gap.Actions[1].CancelCause);
         Assert.Equal(CancelCause.None, gap.Actions[0].CancelCause);
+        Assert.True(gap.Actions[1].CastByServerOnly);
+        Assert.False(gap.Actions[0].CastByServerOnly);
         Assert.Equal("20261207-100000-abcdef", saved.RunId);
         Assert.Equal("Scathach", saved.Enemy);
 
