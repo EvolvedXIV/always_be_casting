@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using AlwaysBeCasting.Analysis;
 
@@ -23,9 +24,22 @@ internal sealed class ReportService
     /// <summary>Read from any thread; change through this service.</summary>
     public ReportStore Store { get; }
 
+    /// <summary>
+    /// The last fight in a kind of duty with no Report tick: not in the list nor on the disk, but there for the overlay's
+    /// Report button until the next one.
+    /// </summary>
+    public FightReport? Unkept { get; set; }
+
     public void Add(FightReport report) => Enqueue("save the fight's report", () => Store.Add(report));
 
     public void SaveRun(string runKey) => Enqueue("keep the duty's reports", () => Store.SaveRun(runKey));
+
+    /// <summary>Keeps the <see cref="Unkept"/> fight for good after all; once, however often its button is clicked.</summary>
+    public void SaveUnkept(FightReport report) => Enqueue("save the fight's report", () => {
+        if (Store.Saved.All(r => r.Report.Id != report.Id)) {
+            Store.Add(report, keep: true);
+        }
+    });
 
     public void Delete(string id) => Enqueue("delete the report", () => Store.Delete(id));
 

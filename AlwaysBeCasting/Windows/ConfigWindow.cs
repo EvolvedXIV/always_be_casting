@@ -306,7 +306,7 @@ internal sealed class ConfigWindow : Window
                 ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
                 ImGui.TableSetColumnIndex(1);
                 CenteredText("Report");
-                Widgets.Tooltip("A report after each fight, with its line in the chat log.");
+                Widgets.Tooltip("Keeps a report of each fight, with its line in the chat log.");
                 ImGui.TableSetColumnIndex(2);
                 CenteredText("Overlay");
                 Widgets.Tooltip("The overlay during the fights and, after the duty, its summary.");

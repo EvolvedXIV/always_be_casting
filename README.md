@@ -39,9 +39,8 @@ your GCDs in duties and against training dummies ("always be casting").
 - **A live overlay** in two modes: *Detailed*, your last late GCD beside counters (time lost and how many) per weave
   category, and *Simplified*, the time lost in your last late GCD, big and popping in like a damage number, with the
   total. Its times are your part of each delay; the lag is beside it, in blue. It looks like the game's party list, or
-  plain; choose the counters, move, lock, resize. Between fights in a duty it has a **Report** button to the last
-  fight's report. When a duty ends it stays up for 30 seconds (adjustable) as a summary of the last fight, with the same
-  button.
+  plain; choose the counters, move, lock, resize. Between fights in a duty, and for 30 seconds after it (adjustable), it
+  keeps the last fight's numbers, with a **Report** button to that fight's report.
 - **Your lag in the server info bar** (off at first; the settings' Overlay tab): "Lag 87 ms", your average lag over
   the last 15 seconds, coloured like the report's Lag column (yellow from 50 ms, red over 150 ms), grey when nothing was
   measured since. It's measured in the fights you track, or everywhere you use actions if you choose. Umbra can show it
@@ -80,7 +79,8 @@ your GCDs in duties and against training dummies ("always be casting").
   and criterion dungeons that aren't savage, field operations, treasure dungeons, quest battles, the Masked
   Carnivale...); High-end Duty (every savage raid, the older ones too, extreme and unreal trials, chaotic alliance
   raids, ultimate raids, and other duties: savage criterion dungeons). Everything is ticked at first. With only the
-  Overlay, nothing is kept and there's no line in the chat log. PvP is never tracked.
+  Overlay, nothing is kept and there's no line in the chat log, but the overlay's button still opens the last fight's
+  report. PvP is never tracked.
 - **A welcome window** the first time, with links to the settings and the reports, and a **?** at the top of the
   report and the settings that opens a guide to each.
 

@@ -138,13 +138,14 @@ public sealed class ReportStore
     /// Writes a new fight: with the saved ones when its run was saved, else with the recent ones, deleting the oldest
     /// runs beyond the limit. Its debug log goes to a file of its own.
     /// </summary>
-    public void Add(FightReport report)
+    /// <param name="keep">Straight to the saved ones.</param>
+    public void Add(FightReport report, bool keep = false)
     {
         if (string.IsNullOrEmpty(report.Id)) {
             report.Id = FightReport.NewId(report.StartedUtc);
         }
 
-        var toSaved = !string.IsNullOrEmpty(report.RunId) && Saved.Any(r => r.Report.RunKey == report.RunKey);
+        var toSaved = keep || (!string.IsNullOrEmpty(report.RunId) && Saved.Any(r => r.Report.RunKey == report.RunKey));
         var dir = toSaved ? savedDir : recentDir;
         Directory.CreateDirectory(dir);
         if (report.DebugLog is { Count: > 0 } log) {

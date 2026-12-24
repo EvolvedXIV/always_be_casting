@@ -30,8 +30,8 @@
         <Compile Include="../AlwaysBeCasting/Analysis/Fights.cs" Link="Plugin/Fights.cs" />
         <Compile Include="../AlwaysBeCasting/Analysis/Fights.*.cs" LinkBase="Plugin" />
         <Compile Include="../AlwaysBeCasting/Analysis/FightState.cs" Link="Plugin/FightState.cs" />
-        <Compile Include="../AlwaysBeCasting/Overlay/FontSizes.cs" Link="Plugin/FontSizes.cs" />
         <Compile Include="../AlwaysBeCasting/Overlay/LateGcdWatch.cs" Link="Plugin/LateGcdWatch.cs" />
+        <Compile Include="../AlwaysBeCasting/Overlay/Letters.cs" Link="Plugin/Letters.cs" />
         <Compile Include="../AlwaysBeCasting/Overlay/HitPop.cs" Link="Plugin/HitPop.cs" />
         <Compile Include="../AlwaysBeCasting/Overlay/IconRow.cs" Link="Plugin/IconRow.cs" />
         <Compile Include="../AlwaysBeCasting/Configuration/Settings.cs" Link="Plugin/Settings.cs" />

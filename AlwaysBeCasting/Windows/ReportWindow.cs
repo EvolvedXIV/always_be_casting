@@ -129,9 +129,10 @@ internal sealed class ReportWindow : Window
         var saved = store.Saved;
         var recentRuns = store.RecentRuns;
         var savedRuns = store.SavedRuns;
+        var unkept = plugin.Reports.Unkept;
 
         if (wantedId is not null) {
-            if (Find(wantedId, live, recent, saved) is { } wanted) {
+            if (Find(wantedId, live, recent, saved, unkept) is { } wanted) {
                 Select(wantedId);
                 expandedRun = wanted.Report.RunKey;
                 wantedId = null;
@@ -144,17 +145,17 @@ internal sealed class ReportWindow : Window
 
         // The selected duty or fight, or the newest.
         var run = FindRun(selectedId, recentRuns, savedRuns);
-        var report = run is null ? Find(selectedId, live, recent, saved) : null;
+        var report = run is null ? Find(selectedId, live, recent, saved, unkept) : null;
         if (run is null && report is null) {
             selectedId = null;
             if (live.Fighting) {
                 selectedId = LiveId;
-                report = Find(LiveId, live, recent, saved);
+                report = Find(LiveId, live, recent, saved, unkept);
             }
             else if ((recentRuns.FirstOrDefault() ?? savedRuns.FirstOrDefault()) is { } newest) {
                 OpenRun(newest);
                 run = FindRun(selectedId, recentRuns, savedRuns);
-                report = run is null ? Find(selectedId, live, recent, saved) : null;
+                report = run is null ? Find(selectedId, live, recent, saved, unkept) : null;
             }
         }
 
@@ -181,25 +182,37 @@ internal sealed class ReportWindow : Window
                         "raids; not PvP) and at training dummies, grouped by duty.");
                 }
                 else {
-                    DrawReport(report.Value.Report, report.Value.Saved, report.Value.Live);
+                    DrawReport(report.Value.Report, report.Value.State);
                 }
             }
         }
     }
 
-    private static (FightReport Report, bool Saved, bool Live)? Find(
-        string? id, Game.LiveView live, IReadOnlyList<StoredReport> recent, IReadOnlyList<StoredReport> saved)
+    /// <summary>What a report is: the fight in progress, one of the last duties', a saved one, or one that isn't kept.</summary>
+    private enum ReportState
+    {
+        Live,
+        Recent,
+        Saved,
+        Unkept,
+    }
+
+    private static (FightReport Report, ReportState State)? Find(
+        string? id, Game.LiveView live, IReadOnlyList<StoredReport> recent, IReadOnlyList<StoredReport> saved, FightReport? unkept)
     {
         if (id is null) {
             return null;
         }
 
         if (id == LiveId) {
-            return live.Fighting ? (LiveReport(live), false, true) : null;
+            return live.Fighting ? (LiveReport(live), ReportState.Live) : null;
         }
 
-        var stored = recent.FirstOrDefault(r => r.Report.Id == id) ?? saved.FirstOrDefault(r => r.Report.Id == id);
-        return stored is null ? null : (stored.Report, stored.Saved, false);
+        if ((recent.FirstOrDefault(r => r.Report.Id == id) ?? saved.FirstOrDefault(r => r.Report.Id == id)) is { } stored) {
+            return (stored.Report, stored.Saved ? ReportState.Saved : ReportState.Recent);
+        }
+
+        return unkept?.Id == id ? (unkept!, ReportState.Unkept) : null;
     }
 
     private static ReportRun? FindRun(string? id, IReadOnlyList<ReportRun> recentRuns, IReadOnlyList<ReportRun> savedRuns)
@@ -506,8 +519,9 @@ internal sealed class ReportWindow : Window
         }
     }
 
-    private void DrawReport(FightReport report, bool saved, bool live)
+    private void DrawReport(FightReport report, ReportState state)
     {
+        var live = state == ReportState.Live;
         if (report.Id != openRowsReport) {
             openRows.Clear();
             openRowsReport = report.Id;
@@ -538,13 +552,16 @@ internal sealed class ReportWindow : Window
 
 #if TESTING
         // Testing builds: everything the plugin saw in this fight.
-        if (live || report.HasDebugLog) {
+        if (live || report.HasDebugLog || report.DebugLog is not null) {
             if (title.Button("Debug log")) {
                 var logTitle = $"{(string.IsNullOrEmpty(report.Duty) ? "Fight" : report.Duty)}  {FightName(report)}  {Who(report)}  " +
                     $"{report.StartedUtc.ToLocalTime():f}";
                 if (live) {
                     var log = plugin.Recorder.FightLog;
                     plugin.ShowLog(logTitle, () => log?.Lines ?? []);
+                }
+                else if (report.DebugLog is { } unwritten) {
+                    plugin.ShowLog(logTitle, () => unwritten);
                 }
                 else {
                     // Read from its file; null while it loads.
@@ -558,16 +575,25 @@ internal sealed class ReportWindow : Window
         }
 #endif
 
-        if (!live) {
-            if (!saved) {
-                if (title.Button("Save duty")) {
-                    plugin.Reports.SaveRun(report.RunKey);
-                }
-
-                Widgets.Tooltip("Keep this fight's duty, all its fights, for good. Saved duties don't count toward the last " +
-                    $"{ReportStore.RecentLimit}.");
+        if (state == ReportState.Recent) {
+            if (title.Button("Save duty")) {
+                plugin.Reports.SaveRun(report.RunKey);
             }
 
+            Widgets.Tooltip("Keep this fight's duty, all its fights, for good. Saved duties don't count toward the last " +
+                $"{ReportStore.RecentLimit}.");
+        }
+
+        if (state == ReportState.Unkept) {
+            if (title.Button("Save")) {
+                plugin.Reports.SaveUnkept(report);
+            }
+
+            Widgets.Tooltip("Keep this fight for good. Otherwise your next one replaces it, as Report is off for this type of duty " +
+                "(in the settings: Duties tab).");
+        }
+
+        if (state is ReportState.Recent or ReportState.Saved) {
             if (title.Button("Delete", enabled: ImGui.GetIO().KeyCtrl)) {
                 plugin.Reports.Delete(report.Id);
                 selectedId = null;

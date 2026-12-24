@@ -57,6 +57,30 @@ public sealed class ReportStoreTests : IDisposable
     }
 
     [Fact]
+    public void AReportCanGoStraightToTheSavedOnes()
+    {
+        // A fight in a kind of duty with no Report tick, saved from the overlay's button: no recent one makes room for it.
+        var store = new ReportStore(root);
+        for (var i = 0; i < 20; i++) {
+            store.Add(Report(i, "run" + i));
+        }
+
+        var fight = Report(20, "unkept");
+        fight.DebugLog = ["a line"];
+        store.Add(fight, keep: true);
+        Assert.Equal(20, store.Recent.Count);
+        Assert.Equal(fight.Id, Assert.Single(store.Saved).Report.Id);
+        Assert.Equal(["a line"], store.ReadLog(fight.Id));
+
+        // The next fight of that duty goes with it, as with any saved duty.
+        store.Add(Report(21, "unkept"));
+        Assert.Equal(2, store.Saved.Count);
+        var reloaded = new ReportStore(root);
+        reloaded.Load();
+        Assert.Equal((20, 2), (reloaded.Recent.Count, reloaded.Saved.Count));
+    }
+
+    [Fact]
     public void ReloadsWhatWasWritten()
     {
         var store = new ReportStore(root);

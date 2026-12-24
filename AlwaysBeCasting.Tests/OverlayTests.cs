@@ -126,16 +126,6 @@ public sealed class OverlayTests
     }
 
     [Fact]
-    public void AnOldNumberDims()
-    {
-        Assert.Equal(1, HitPop.Brightness(0));
-        Assert.Equal(1, HitPop.Brightness(HitPop.BrightSeconds));
-        Assert.InRange(HitPop.Brightness(HitPop.BrightSeconds + HitPop.DimSeconds / 2), HitPop.DimmedTo + 0.1f, 0.9f);
-        Assert.Equal(HitPop.DimmedTo, HitPop.Brightness(HitPop.BrightSeconds + HitPop.DimSeconds), 5);
-        Assert.Equal(HitPop.DimmedTo, HitPop.Brightness(double.PositiveInfinity), 5);
-    }
-
-    [Fact]
     public void WeavesStandSmallerAndHigherBetweenTheGcds()
     {
         var (icons, width, size) = IconRow.Place([true, false, false, true], 100, 10);
@@ -161,42 +151,5 @@ public sealed class OverlayTests
         // One that fits is left alone, and an empty one takes no room.
         Assert.Equal(100, IconRow.Place([true, false, true], 100, 10, room: 300).Size);
         Assert.Equal(0, IconRow.Place([], 100, 10).Width);
-    }
-
-    /// <summary>The game's text font: 9.6, 12, 14, 18 and 36 points, so 12.8, 16, 18.67, 24 and 48 pixels.</summary>
-    private static readonly float[] Axis = [9.6f, 12, 14, 18, 36];
-
-    [Theory]
-    [InlineData(16, 16)] // the overlay at 1.00x
-    [InlineData(23.2, 24)] // at 1.45x
-    [InlineData(24, 24)] // at 1.50x
-    [InlineData(19.2, 18.667)] // at 1.20x: the closer of two
-    [InlineData(12, 12.8)]
-    [InlineData(20.9, 18.667)] // between two, both near: the closer one
-    [InlineData(21.4, 24)]
-    [InlineData(27.5, 24)] // as far as it goes
-    [InlineData(42, 48)]
-    public void TextIsDrawnAtASizeItsFontWasMadeIn(float asked, float drawn) =>
-        Assert.Equal(drawn, FontSizes.Sharp(asked, Axis), 0.01);
-
-    [Theory]
-    [InlineData(28)]
-    [InlineData(32)] // the overlay at 2.00x: 24 would be a quarter smaller, 48 half as big again
-    [InlineData(41)]
-    [InlineData(9)]
-    [InlineData(60)]
-    public void TextFarFromEveryMadeSizeKeepsItsOwn(float asked) => Assert.Equal(asked, FontSizes.Sharp(asked, Axis));
-
-    [Fact]
-    public void EverySizeOfTheOverlayUpToOneAndASevenTenthsIsSharp()
-    {
-        for (var scale = 0.75f; scale <= 1.7f; scale += 0.01f) {
-            var drawn = FontSizes.Sharp(16 * scale, Axis);
-            Assert.Contains(Axis, points => Math.Abs(points * 4 / 3 - drawn) < 0.01);
-            Assert.InRange(drawn / (16 * scale), 1 / 1.151f, 1.151f);
-        }
-
-        // A font drawn from outlines has no sizes of its own.
-        Assert.Equal(23.2f, FontSizes.Sharp(23.2f, []));
     }
 }

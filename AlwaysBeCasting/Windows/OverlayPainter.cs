@@ -14,37 +14,41 @@ using Dalamud.Interface.Utility.Raii;
 
 namespace AlwaysBeCasting.Windows;
 
-/// <summary>The overlay's texts, by their size: in the game's font on the party list look, in Dalamud's on the plain one.</summary>
-internal enum OverlayFace
-{
-    Text,
-
-    /// <summary>The last late GCD's time, on the Detailed overlay.</summary>
-    Delay,
-
-    /// <summary>The lag beside the Simplified overlay's number.</summary>
-    Small,
-}
-
 /// <summary>
 /// Draws the overlay's parts in its look: the party list's (the game's own text with its blue glow, on a dark band that
-/// fades out at the sides; measured in the user's screenshot) or the plain one. Every size follows the text's.
+/// fades out at the sides; measured in the user's screenshot) or the plain one. Every measure here is in pixels at a size
+/// of 1, and grows smoothly with it.
 /// </summary>
 internal sealed class OverlayPainter : IDisposable
 {
-    /// <summary>The game's text, at a size of 1: the interface's own 12 pt.</summary>
-    private const float GameTextPx = 16;
+    /// <summary>The text's size: the interface's own 12 pt.</summary>
+    private const float TextSize = 16;
 
-    /// <summary>How big the actions are, in both modes (the user, on 0.1.10.0, whose Simplified overlay had them at 28).</summary>
+    /// <summary>The actions', in both modes (the user: "match the skill size").</summary>
     private const float ActionSize = 42;
 
-    /// <summary>
-    /// The Simplified overlay is drawn this much bigger than its measures here, which are 0.1.10.0's, with actions of 28:
-    /// "match the skill size on the Simplified and scale the rest around it to their respective proportions".
-    /// </summary>
-    private const float SimplifiedZoom = ActionSize / 28;
+    /// <summary>The time lost on the Detailed overlay.</summary>
+    private const float DelaySize = 24;
+
+    // On the Simplified one: what 0.1.10.1 drew (the game's fonts at 20, 14 and 18 pt), by as much as the user asked for.
+    /// <summary>The time lost.</summary>
+    private const float HitSize = 1.4f * 26.67f;
+
+    /// <summary>The lag beside it.</summary>
+    private const float HitLagSize = 1.2f * 18.67f;
+
+    /// <summary>The total. The band starts under it, this far down.</summary>
+    private const float HeadingSize = 0.76f * 24;
+
+    private const float HeadingRoom = 14.5f;
+
+    /// <summary>The Simplified overlay has this much more room around it, as when the user had it grow with its actions.</summary>
+    private const float SimplifiedRoom = 1.5f;
 
     private const string None = "No late GCDs yet.";
+
+    /// <summary>The Wifi icon's width by its height.</summary>
+    private const float WifiWidth = 10 / 7f;
 
     private static readonly Vector4 White = Vector4.One;
     private static readonly Vector4 Grey = new(0.6f, 0.62f, 0.65f, 1);
@@ -52,58 +56,40 @@ internal sealed class OverlayPainter : IDisposable
     private static readonly Vector4 GoldGlow = new(0.5f, 0.35f, 0.13f, 1);
     private static readonly Vector4 DarkGlow = new(0, 0, 0, 1);
 
-    /// <summary>A glow: the text drawn faintly around itself, at these distances (in pixels at a size of 1).</summary>
-    private static readonly (float Distance, float Alpha)[] GlowRings = [(2.2f, 0.16f), (1.1f, 0.5f)];
-
-    /// <summary>Around the Simplified overlay's number: its own colour far out, dark near it.</summary>
-    private static readonly (float Distance, float Alpha, bool Own)[] HitRings =
-        [(5.2f, 0.022f, true), (3.8f, 0.03f, true), (2.6f, 0.04f, true), (2, 0.35f, false), (1, 0.8f, false)];
-
-    private static readonly Vector2[] Around = Directions(8);
-    private static readonly Vector2[] AllAround = Directions(16);
+    /// <summary>A text's glow: the text drawn faintly around itself, for text of the interface's size.</summary>
+    private static readonly GlowRing[] TextGlow = [new(2.2f, 0.16f), new(1.1f, 0.5f)];
 
     /// <summary>
-    /// About how high the digits of the Simplified overlay's number are, in its own measures: as high as 0.1.10.0 drew them
-    /// (the user's pick over twice as high, which their first preview had).
+    /// The Simplified overlay's time lost: its own colour far out, dark near it. The far ones in twice as many directions, or
+    /// they show as copies of the number.
     /// </summary>
-    private const float HitDigit = 10.5f;
+    private static readonly GlowRing[] HitGlow =
+        [new(7.8f, 0.022f, true), new(5.7f, 0.03f, true), new(3.9f, 0.04f, true), new(3, 0.35f), new(1.5f, 0.8f)];
 
-    /// <summary>The same of its total; the band starts under it, this far down.</summary>
-    private const float HeadingDigit = 8;
+    private readonly TextFonts gameTexts = new(() => OverlayFont.Game(GameFontFamily.Axis));
+    private readonly TextFonts plainTexts = new(OverlayFont.Dalamuds);
 
-    private const float HeadingRoom = 12.5f;
-
-    /// <summary>Each text's font (<see cref="OverlayFace"/>): the game's, and Dalamud's.</summary>
-    private readonly SharpFont[] gameTexts = [Axis(), Axis(), Axis()];
-    private readonly SharpFont[] plainTexts = [SharpFont.Dalamuds(), SharpFont.Dalamuds(), SharpFont.Dalamuds()];
-
-    /// <summary>
-    /// The damage numbers' font, in its smaller sizes (JupiterNumeric is the same at 45 and 90 pt). A small "s" is the user's
-    /// wish.
-    /// </summary>
-    private readonly TimeFonts hit = new(SharpFont.Game(GameFontFamily.Jupiter), SharpFont.Game(GameFontFamily.Jupiter), 0.57f);
+    /// <summary>The damage numbers' font. A small "s" is the user's wish.</summary>
+    private readonly TimeFont hit = new(GameFontFamily.Jupiter, 0.57f);
 
     /// <summary>
     /// The party list's "SOLO" and "LIGHT PARTY". Its "s" is a capital, as high as the digits: at their size "0.12s" reads as
     /// 0.125.
     /// </summary>
-    private readonly TimeFonts heading = new(SharpFont.Game(GameFontFamily.MiedingerMid), SharpFont.Game(GameFontFamily.MiedingerMid), 0.72f);
-
-    private readonly SharpFont icons = SharpFont.Icons();
+    private readonly TimeFont heading = new(GameFontFamily.MiedingerMid, 0.72f);
 
     private ImDrawListPtr drawList;
     private bool simplified;
     private bool partyList;
     private Vector2 tooltipPadding;
 
-    /// <summary>A pixel at a size of 1, for lines of text of 16 px.</summary>
-    private float textUnit = 1;
-
-    /// <summary>The same for the overlay in its mode: every distance is in these.</summary>
-    private float Unit { get; set; } = 1;
+    /// <summary>A pixel at a size of 1: every measure is in these.</summary>
+    private float unit = 1;
 
     /// <summary>The height of a line of text.</summary>
-    private float Line => 21 * textUnit;
+    private float Line => 21 * unit;
+
+    private TextFonts Texts => partyList ? gameTexts : plainTexts;
 
     /// <summary>Sets the mode, the look and the size for what is drawn next. Before the window's own padding is set.</summary>
     public void Begin(OverlayMode mode, OverlayLook look, float scale)
@@ -111,21 +97,31 @@ internal sealed class OverlayPainter : IDisposable
         tooltipPadding = ImGui.GetStyle().WindowPadding;
         simplified = mode == OverlayMode.Simplified;
         partyList = look == OverlayLook.PartyList;
-        textUnit = (partyList ? GameTextPx * Widgets.Scale : ImGui.GetFontSize()) * scale / 16;
-        Unit = textUnit * (simplified ? SimplifiedZoom : 1);
-    }
+        unit = (partyList ? TextSize * Widgets.Scale : ImGui.GetFontSize()) * scale / TextSize;
 
-    /// <summary>The room around the content: at the sides, the band fades out in it.</summary>
-    public Vector2 Padding => (partyList ? new Vector2(32, 9) : new Vector2(9, 7)) * Unit;
-
-    public void Dispose()
-    {
-        foreach (var font in (SharpFont[])[.. gameTexts, .. plainTexts, hit.Digits, hit.Unit, heading.Digits, heading.Unit, icons]) {
-            font.Dispose();
+        Texts.Text.Use(TextSize * unit);
+        if (simplified) {
+            Texts.Lag.Use(HitLagSize * unit);
+            hit.Use(HitSize * unit);
+            heading.Use(HeadingSize * unit);
+        }
+        else {
+            Texts.Delay.Use(DelaySize * unit);
         }
     }
 
-    private static SharpFont Axis() => SharpFont.Game(GameFontFamily.Axis);
+    /// <summary>The room around the content: at the sides, the band fades out in it.</summary>
+    public Vector2 Padding => (partyList ? new Vector2(32, 9) : new Vector2(9, 7)) * Room * unit;
+
+    private float Room => simplified ? SimplifiedRoom : 1;
+
+    public void Dispose()
+    {
+        gameTexts.Dispose();
+        plainTexts.Dispose();
+        hit.Dispose();
+        heading.Dispose();
+    }
 
     /// <summary>
     /// The window's background, in the look set: the party list's band, or a flat one like ImGui's. The Simplified overlay's
@@ -138,7 +134,7 @@ internal sealed class OverlayPainter : IDisposable
         drawList = ImGui.GetWindowDrawList();
         drawList.PushClipRect(min, max, false);
         if (simplified) {
-            min.Y += HeadingRoom * Unit;
+            min.Y += HeadingRoom * unit;
         }
 
         if (partyList) {
@@ -158,8 +154,8 @@ internal sealed class OverlayPainter : IDisposable
     private void Band(Vector2 min, Vector2 max, float alpha)
     {
         const int steps = 8;
-        var side = MathF.Min(54 * Unit, (max.X - min.X) / 2);
-        var edge = MathF.Min(5 * Unit, (max.Y - min.Y) / 2);
+        var side = MathF.Min(54 * Room * unit, (max.X - min.X) / 2);
+        var edge = MathF.Min(5 * Room * unit, (max.Y - min.Y) / 2);
 
         // Down one side, across the middle and up the other; how dark it is at each place.
         (float X, float Dark) Column(int i) => i <= steps
@@ -183,20 +179,24 @@ internal sealed class OverlayPainter : IDisposable
     {
         drawList = ImGui.GetWindowDrawList();
         var at = ImGui.GetCursorScreenPos();
-        ImGui.Dummy(new Vector2(Width(OverlayFace.Text, words), Line));
-        Text(OverlayFace.Text, new Vector2(at.X, at.Y + Line / 2), words, color ?? Grey);
+        ImGui.Dummy(new Vector2(Texts.Text.Width(words), Line));
+        Text(Texts.Text, new Vector2(at.X, at.Y + Line / 2), words, color ?? Grey);
     }
+
+    /// <summary>Some more room before the next line.</summary>
+    public void Gap() => ImGui.Dummy(new Vector2(0, 2 * unit));
 
     /// <summary>A button with the overlay's text on it.</summary>
     public bool Button(string words)
     {
-        using var font = Push(OverlayFace.Text);
-        if (!font.IsPushed) {
-            ImGui.SetWindowFontScale(SizeOf(OverlayFace.Text) / ImGui.GetFontSize());
-        }
-
-        var clicked = ImGui.Button(words);
-        ImGui.SetWindowFontScale(1);
+        drawList = ImGui.GetWindowDrawList();
+        var font = Texts.Text;
+        var padding = ImGui.GetStyle().FramePadding;
+        var at = ImGui.GetCursorScreenPos();
+        var size = new Vector2(font.Width(words), TextSize * unit) + 2 * padding;
+        var clicked = ImGui.Button("##" + words, size);
+        var start = new Vector2(at.X + padding.X, at.Y + (size.Y + font.DigitHeight) / 2);
+        font.Draw(drawList, words, Whole(start), ImGui.GetColorU32(ImGuiCol.Text), GlowRing.None, 1, 1);
         return clicked;
     }
 
@@ -204,10 +204,10 @@ internal sealed class OverlayPainter : IDisposable
     public void TextBeside(string words)
     {
         var height = ImGui.GetItemRectSize().Y;
-        ImGui.SameLine(0, 8 * textUnit);
+        ImGui.SameLine(0, 8 * unit);
         var at = ImGui.GetCursorScreenPos();
-        ImGui.Dummy(new Vector2(Width(OverlayFace.Text, words), height));
-        Text(OverlayFace.Text, new Vector2(at.X, at.Y + height / 2), words, Grey);
+        ImGui.Dummy(new Vector2(Texts.Text.Width(words), height));
+        Text(Texts.Text, new Vector2(at.X, at.Y + height / 2), words, Grey);
     }
 
     /// <summary>
@@ -220,22 +220,23 @@ internal sealed class OverlayPainter : IDisposable
         bool showLast, GapRecord? last, double margin, GameData data, IReadOnlyList<(string Name, double Time, int Count)> counters)
     {
         drawList = ImGui.GetWindowDrawList();
+        var font = Texts.Text;
 
         // Room for two weaves and for "+0.00s (0.00s lag)", kept whatever is shown, so the counters don't move: more weaves
         // are drawn smaller.
-        var iconSize = ActionSize * Unit;
-        var iconGap = 3 * Unit;
+        var actionSize = ActionSize * unit;
+        var actionGap = 3 * unit;
         var leftWidth = !showLast ? 0
-            : MathF.Max(iconSize * (2 + 2 * IconRow.WeaveSize) + 3 * iconGap, DelayWidth(0.44, 0.44));
-        var leftHeight = !showLast ? 0 : 2 * Line + IconRow.Height(iconSize) + 14 * Unit;
+            : MathF.Max(actionSize * (2 + 2 * IconRow.WeaveSize) + 3 * actionGap, DelayWidth(0.44, 0.44));
+        var leftHeight = !showLast ? 0 : 2 * Line + IconRow.Height(actionSize) + 14 * unit;
 
-        var names = counters.Count == 0 ? 0 : counters.Max(c => Width(OverlayFace.Text, c.Name));
-        var times = counters.Count == 0 ? 0 : counters.Max(c => Width(OverlayFace.Text, Widgets.Seconds(c.Time)));
-        var counts = counters.Count == 0 ? 0 : counters.Max(c => Width(OverlayFace.Text, $"({c.Count})"));
-        var columnGap = 12 * Unit;
+        var names = counters.Count == 0 ? 0 : counters.Max(c => font.Width(c.Name));
+        var times = counters.Count == 0 ? 0 : counters.Max(c => font.Width(Widgets.Seconds(c.Time)));
+        var counts = counters.Count == 0 ? 0 : counters.Max(c => font.Width($"({c.Count})"));
+        var columnGap = 12 * unit;
         var rightWidth = counters.Count == 0 ? 0 : names + times + counts + 2 * columnGap;
         var rightHeight = counters.Count * Line;
-        var middle = showLast && counters.Count > 0 ? 18 * Unit : 0;
+        var middle = showLast && counters.Count > 0 ? 18 * unit : 0;
 
         var size = new Vector2(leftWidth + middle + rightWidth, MathF.Max(leftHeight, rightHeight));
         var at = ImGui.GetCursorScreenPos();
@@ -244,33 +245,32 @@ internal sealed class OverlayPainter : IDisposable
         if (showLast) {
             var top = at.Y + (size.Y - leftHeight) / 2;
             if (last is null) {
-                Text(OverlayFace.Text, new Vector2(at.X, at.Y + size.Y / 2), None, Grey);
+                Text(font, new Vector2(at.X, at.Y + size.Y / 2), None, Grey);
             }
             else {
-                var clock = Clock(new Vector2(at.X, top + Line / 2));
-                Text(OverlayFace.Text, new Vector2(at.X + clock + 6 * Unit, top + Line / 2), Widgets.Clock(last.Time), White);
-                Icons(last, data, new Vector2(at.X, top + Line + 3 * Unit), iconSize, iconGap, leftWidth);
-                Delay(new Vector2(at.X, top + leftHeight - Line / 2 - 3 * Unit), last, margin);
+                When(new Vector2(at.X, top), last);
+                Icons(last, data, new Vector2(at.X, top + Line + 3 * unit), actionSize, actionGap, leftWidth);
+                Delay(new Vector2(at.X, top + leftHeight - Line / 2 - 3 * unit), last, margin);
             }
         }
 
         var x = at.X + leftWidth + middle;
         var y = at.Y + (size.Y - rightHeight) / 2 + Line / 2;
         foreach (var (name, time, count) in counters) {
-            Text(OverlayFace.Text, new Vector2(x, y), name, White);
+            Text(font, new Vector2(x, y), name, White);
             var seconds = Widgets.Seconds(time);
-            Text(OverlayFace.Text, new Vector2(x + names + columnGap + times - Width(OverlayFace.Text, seconds), y), seconds,
-                count > 0 ? Widgets.LateColor : Grey);
+            Text(font, new Vector2(x + names + columnGap + times - font.Width(seconds), y), seconds, count > 0 ? Widgets.LateColor : Grey);
             var many = $"({count})";
-            Text(OverlayFace.Text, new Vector2(at.X + size.X - Width(OverlayFace.Text, many), y), many, Grey);
+            Text(font, new Vector2(at.X + size.X - font.Width(many), y), many, Grey);
             y += Line;
         }
     }
 
     /// <summary>
-    /// The Simplified overlay (the user's design, and their pick of three layouts): the last late GCD's actions and, on their
-    /// right, the player's part of its delay, big, popping in like a hit's damage (<see cref="HitPop"/>), always in the same
-    /// place, with its lag beside it; the total over the band, like the party list's heading.
+    /// The Simplified overlay (the user's design, and their pick of three layouts): when the last late GCD was, at the top left
+    /// as on the Detailed one, then its actions and, on their right, the player's part of its delay, big, popping in like a
+    /// hit's damage (<see cref="HitPop"/>), always in the same place, with its lag beside it; the total over the band, like the
+    /// party list's heading.
     /// </summary>
     /// <param name="last">The last late GCD; null when there is none yet.</param>
     /// <param name="age">How long it has been up (<see cref="LateGcdWatch.Age"/>).</param>
@@ -279,59 +279,72 @@ internal sealed class OverlayPainter : IDisposable
         drawList = ImGui.GetWindowDrawList();
 
         // Room for the icons of two weaves (more are drawn smaller), then the number: neither moves, whatever is shown.
-        var iconSize = ActionSize / SimplifiedZoom * Unit;
-        var iconGap = 3 * Unit;
-        var iconRoom = iconSize * (2 + 2 * IconRow.WeaveSize) + 3 * iconGap;
-        var numberLeft = iconRoom + 9 * Unit;
-        var number = Number(last?.PlayerDelay ?? 0);
-        var lagGap = 6 * Unit;
+        var actionSize = ActionSize * unit;
+        var actionGap = 4.5f * unit;
+        var actionRoom = actionSize * (2 + 2 * IconRow.WeaveSize) + 3 * actionGap;
+        var numberLeft = actionRoom + 13.5f * unit;
+        var number = hit.Of("+" + Widgets.Seconds(last?.PlayerDelay ?? 0));
+        var lagGap = 9 * unit;
+        var rowTop = Line + 3 * unit;
         var size = new Vector2(
-            numberLeft + MathF.Max(number.Width, Number(0).Width) + lagGap + LagWidth(0.44, OverlayFace.Small),
-            IconRow.Height(iconSize));
+            numberLeft + MathF.Max(number.Width, hit.Of("+0.00s").Width) + lagGap + LagWidth(Texts.Lag, 0.44),
+            rowTop + IconRow.Height(actionSize));
 
         // The total in the window's padding, over the band; the rest in the band, as far from its top as from its bottom.
         var at = ImGui.GetCursorScreenPos();
-        Heading(new Vector2(at.X, at.Y - Padding.Y + 6.5f * Unit), $"TOTAL {Widgets.Seconds(totalTime)} ({totalCount})");
-        var top = HeadingRoom * Unit;
-        ImGui.Dummy(size with { Y = top + size.Y });
-        var middle = at.Y + top + size.Y / 2;
+        var bandTop = at.Y + HeadingRoom * unit;
+        ImGui.Dummy(size with { Y = HeadingRoom * unit + size.Y });
+        Heading(new Vector2(at.X, at.Y - Padding.Y + HeadingRoom / 2 * unit), $"TOTAL {Widgets.Seconds(totalTime)} ({totalCount})");
         if (last is null) {
-            Text(OverlayFace.Small, new Vector2(at.X + (size.X - Width(OverlayFace.Small, None)) / 2, middle), None, Grey);
+            Text(Texts.Text, new Vector2(at.X + (size.X - Texts.Text.Width(None)) / 2, bandTop + size.Y / 2), None, Grey);
             return;
         }
 
-        var bright = HitPop.Brightness(age);
-        var (_, width, _) = IconRow.Place(last.Actions.Select(a => a.Gcd).ToList(), iconSize, iconGap, iconRoom);
-        var icons = new Vector2(at.X + iconRoom - width, middle - IconRow.Height(iconSize) / 2);
-        Icons(last, data, icons, iconSize, iconGap, iconRoom, bright * HitPop.FadeIn(age));
+        When(new Vector2(at.X, bandTop), last);
 
-        var lag = new Vector2(at.X + numberLeft + number.Width + lagGap, middle + 0.2f * number.Digit);
-        Lag(lag, last.Lag, OverlayFace.Small, bright * HitPop.FadeIn(age - HitPop.PeakAt));
+        var shown = HitPop.FadeIn(age);
+        var middle = bandTop + rowTop + IconRow.Height(actionSize) / 2;
+        var (_, width, _) = IconRow.Place(last.Actions.Select(a => a.Gcd).ToList(), actionSize, actionGap, actionRoom);
+        Icons(last, data, new Vector2(at.X + actionRoom - width, bandTop + rowTop), actionSize, actionGap, actionRoom, shown);
+        Lag(Texts.Lag, new Vector2(at.X + numberLeft + number.Width + lagGap, middle), last.Lag, HitPop.FadeIn(age - HitPop.PeakAt));
 
         // The number may grow past the overlay's edge while it pops in.
         var color = Vector4.Lerp(DelayColor(last, margin), White, HitPop.Flash(age));
         drawList.PushClipRectFullScreen();
-        Hit(new Vector2(at.X + numberLeft, middle), number, HitPop.Scale(age), color with { W = bright * HitPop.FadeIn(age) });
+        Hit(new Vector2(at.X + numberLeft, middle), number, HitPop.Scale(age), color with { W = shown });
         drawList.PopClipRect();
+    }
+
+    /// <summary>A line with a clock and when a late GCD was, in the fight.</summary>
+    /// <param name="at">The line's top left.</param>
+    private void When(Vector2 at, GapRecord gap)
+    {
+        var middle = at.Y + Line / 2;
+        var clock = Clock(new Vector2(at.X, middle));
+        Text(Texts.Text, new Vector2(at.X + clock + 6 * unit, middle), Widgets.Clock(gap.Time), White);
     }
 
     /// <summary>The player's part of a delay, in the report's colour for it, and its lag beside it, if any.</summary>
     private void Delay(Vector2 at, GapRecord gap, double margin)
     {
         var words = "+" + Widgets.Seconds(gap.PlayerDelay);
-        Text(OverlayFace.Delay, at, words, DelayColor(gap, margin));
-        Lag(new Vector2(at.X + Width(OverlayFace.Delay, words) + 7 * Unit, at.Y), gap.Lag);
+        Text(Texts.Delay, at, words, DelayColor(gap, margin));
+        Lag(Texts.Text, new Vector2(at.X + Texts.Delay.Width(words) + 7 * unit, at.Y), gap.Lag);
     }
 
     private float DelayWidth(double playerDelay, double lag) =>
-        Width(OverlayFace.Delay, "+" + Widgets.Seconds(playerDelay)) + 7 * Unit + LagWidth(lag, OverlayFace.Text);
+        Texts.Delay.Width("+" + Widgets.Seconds(playerDelay)) + 7 * unit + LagWidth(Texts.Text, lag);
 
     /// <summary>The report's Player GCD Delay colours: white, yellow or red by how bad it is.</summary>
     private static Vector4 DelayColor(GapRecord gap, double margin) =>
         Widgets.SeverityColor(Severities.OfPlayerDelay(gap.PlayerDelay, margin)) ?? White;
 
-    /// <summary>"(0.11s" and the Wifi icon the report has for lag, all in blue. Nothing when there is none to speak of.</summary>
-    private void Lag(Vector2 at, double lag, OverlayFace face = OverlayFace.Text, float opacity = 1)
+    /// <summary>
+    /// "(0.11s" and the Wifi icon the report has for lag, as high as the digits (the user), all in blue. Nothing when there is
+    /// none to speak of.
+    /// </summary>
+    /// <param name="at">Its left side, at the middle of its digits.</param>
+    private void Lag(OverlayFont font, Vector2 at, double lag, float opacity = 1)
     {
         if (lag < 0.005) {
             return;
@@ -339,26 +352,23 @@ internal sealed class OverlayPainter : IDisposable
 
         var color = Widgets.LagColor with { W = opacity };
         var start = "(" + Widgets.Seconds(lag);
-        Text(face, at, start, color);
-        var size = SizeOf(face);
-        var x = at.X + Width(face, start) + size * 0.25f;
-        x += Icon(new Vector2(x, at.Y), FontAwesomeIcon.Wifi, size * 0.94f, color) + size * 0.13f;
-        Text(face, new Vector2(x, at.Y), ")", color);
+        Text(font, at, start, color);
+        var x = at.X + font.Width(start) + 0.4f * font.DigitHeight;
+        Wifi(at with { X = x }, font.DigitHeight, color);
+        Text(font, at with { X = x + (WifiWidth + 0.2f) * font.DigitHeight }, ")", color);
     }
 
-    private float LagWidth(double lag, OverlayFace face) =>
-        lag < 0.005 ? 0
-            : Width(face, "(" + Widgets.Seconds(lag)) + SizeOf(face) * 0.38f + IconWidth(FontAwesomeIcon.Wifi, SizeOf(face) * 0.94f)
-                + Width(face, ")");
+    private static float LagWidth(OverlayFont font, double lag) =>
+        lag < 0.005 ? 0 : font.Width("(" + Widgets.Seconds(lag)) + (0.4f + WifiWidth + 0.2f) * font.DigitHeight + font.Width(")");
 
     /// <summary>A gap's icons (<see cref="IconRow"/>); hovering one tells about the action, as in the report.</summary>
     private void Icons(GapRecord gap, GameData data, Vector2 at, float size, float spacing, float room, float opacity = 1)
     {
-        var (icons, _, _) = IconRow.Place(gap.Actions.Select(a => a.Gcd).ToList(), size, spacing, room);
-        for (var i = 0; i < icons.Count; i++) {
+        var (row, _, _) = IconRow.Place(gap.Actions.Select(a => a.Gcd).ToList(), size, spacing, room);
+        for (var i = 0; i < row.Count; i++) {
             // On whole pixels, so they stay sharp.
-            var min = new Vector2(MathF.Round(at.X + icons[i].X), MathF.Round(at.Y + icons[i].Y));
-            var max = min + new Vector2(MathF.Round(icons[i].Side));
+            var min = Whole(at + new Vector2(row[i].X, row[i].Y));
+            var max = min + new Vector2(MathF.Round(row[i].Side));
             GapView.ActionIcon(drawList, gap.Actions[i], data, min, max, opacity);
             if (ImGui.IsMouseHoveringRect(min, max)) {
                 // The overlay's own padding, where its band fades out, isn't the tooltip's.
@@ -372,241 +382,195 @@ internal sealed class OverlayPainter : IDisposable
     /// <param name="at">The middle of its left side.</param>
     private float Clock(Vector2 at)
     {
-        var radius = 7.5f * Unit;
+        var radius = 7.5f * unit;
         var center = new Vector2(at.X + radius, at.Y);
         if (partyList) {
-            Face(center, radius, 4.6f * Unit, BlueGlow with { W = 0.35f });
+            Face(center, radius, 4.6f * unit, BlueGlow with { W = 0.35f });
         }
 
-        Face(center, radius, 1.6f * Unit, White);
+        Face(center, radius, 1.6f * unit, White);
         return 2 * radius;
 
         void Face(Vector2 middle, float r, float thickness, Vector4 color)
         {
             var ink = ImGui.GetColorU32(color);
-            drawList.AddCircle(middle, r - 0.8f * Unit, ink, 32, thickness);
+            drawList.AddCircle(middle, r - 0.8f * unit, ink, 32, thickness);
             drawList.AddLine(middle, middle - new Vector2(0, r * 0.55f), ink, thickness);
             drawList.AddLine(middle, middle + new Vector2(r * 0.42f, 0), ink, thickness);
         }
     }
 
-    /// <summary>A FontAwesome icon beside text; its width.</summary>
-    /// <param name="at">Its left side, at the middle of the text's digits.</param>
-    private float Icon(Vector2 at, FontAwesomeIcon icon, float size, Vector4 color)
+    /// <summary>
+    /// The report's Wifi icon beside text, drawn to its measures rather than written in its font, so that it is as high as the
+    /// text's digits at any size.
+    /// </summary>
+    /// <param name="at">The middle of its left side.</param>
+    private void Wifi(Vector2 at, float height, Vector4 color)
     {
-        using var font = PushIcons(size);
-        var glyph = icon.ToIconString();
-        var box = Glyph(glyph[0], size);
-        Glowing(ImGui.GetFont(), size, new Vector2(at.X, at.Y - (box.Top + box.Bottom) / 2), glyph, color, DarkGlow);
-        return box.Width;
-    }
+        // It is 7 parts high and 10 wide: two bows a part thick around its foot, and a dot as wide as two on it.
+        var part = height / 7;
+        var foot = new Vector2(at.X + 5 * part, MathF.Round(at.Y + height / 2));
+        if (partyList) {
+            foreach (var ring in TextGlow) {
+                Shape(part + 2 * ring.Distance * unit, DarkGlow with { W = ring.Alpha * color.W });
+            }
+        }
 
-    private float IconWidth(FontAwesomeIcon icon, float size)
-    {
-        using var font = PushIcons(size);
-        return Glyph(icon.ToIconString()[0], size).Width;
-    }
+        Shape(part, color);
 
-    private Pushed PushIcons(float size) => new(icons.For(size));
+        void Shape(float thickness, Vector4 shade)
+        {
+            var ink = ImGui.GetColorU32(shade);
+            ReadOnlySpan<(float Radius, float Side)> bows = [(6.5f, 0.765f), (4, 0.72f)];
+            foreach (var (radius, side) in bows) {
+                drawList.PathArcTo(foot, radius * part, -MathF.PI / 2 - side, -MathF.PI / 2 + side, 24);
+                drawList.PathStroke(ink, ImDrawFlags.None, thickness);
+                if (thickness == part) {
+                    // Round ends.
+                    foreach (var angle in (ReadOnlySpan<float>)[-side, side]) {
+                        drawList.AddCircleFilled(
+                            foot + radius * part * new Vector2(MathF.Sin(angle), -MathF.Cos(angle)), thickness / 2, ink, 12);
+                    }
+                }
+            }
+
+            drawList.AddCircleFilled(foot - new Vector2(0, part), (part + thickness) / 2, ink, 16);
+        }
+    }
 
     /// <summary>Text, white with the party list's blue glow or coloured with a dark one (none on the plain look).</summary>
-    /// <param name="at">Its left side, at the middle of its digits: fonts have their lines in different places.</param>
-    private void Text(OverlayFace face, Vector2 at, string words, Vector4 color)
+    /// <param name="at">Its left side, at the middle of its digits.</param>
+    private void Text(OverlayFont font, Vector2 at, string words, Vector4 color)
     {
-        using var font = Push(face);
-        var size = SizeOf(face);
-        var zero = Glyph('0', size);
-        Glowing(ImGui.GetFont(), size, new Vector2(at.X, at.Y - (zero.Top + zero.Bottom) / 2), words, color,
-            color with { W = 1 } == White ? BlueGlow : DarkGlow);
-    }
-
-    private float Width(OverlayFace face, string words)
-    {
-        using var font = Push(face);
-        return ImGui.CalcTextSize(words).X * SizeOf(face) / ImGui.GetFontSize();
-    }
-
-    private void Glowing(ImFontPtr font, float size, Vector2 at, string words, Vector4 color, Vector4 glow, bool glows = false)
-    {
-        at = new Vector2(MathF.Round(at.X), MathF.Round(at.Y));
-        if (partyList || glows) {
-            foreach (var (distance, alpha) in GlowRings) {
-                Halo(font, size, at, words, glow with { W = glow.W * alpha * color.W }, distance, Around);
+        var start = Whole(new Vector2(at.X, at.Y + font.DigitHeight / 2));
+        if (partyList) {
+            var glow = color with { W = 1 } == White ? BlueGlow : DarkGlow;
+            foreach (var ring in TextGlow) {
+                font.Draw(drawList, words, start, ImGui.GetColorU32(glow with { W = ring.Alpha * color.W }), ring.Offsets, unit, 1);
             }
         }
 
-        drawList.AddText(font, size, at, ImGui.GetColorU32(color), words);
+        font.Draw(drawList, words, start, ImGui.GetColorU32(color), GlowRing.None, 1, 1);
     }
-
-    /// <summary>Text all around where it goes. On whole pixels, as ImGui puts text: else one side would come out thicker.</summary>
-    private void Halo(ImFontPtr font, float size, Vector2 at, string words, Vector4 color, float distance, Vector2[] directions)
-    {
-        var ink = ImGui.GetColorU32(color);
-        foreach (var direction in directions) {
-            var offset = direction * distance * Unit;
-            drawList.AddText(font, size, at + new Vector2(MathF.Round(offset.X), MathF.Round(offset.Y)), ink, words);
-        }
-    }
-
-    /// <summary>
-    /// A number in the damage numbers' font, dark around it and glowing in its own colour, on either look.
-    /// </summary>
-    /// <param name="at">Its left side, at the middle of its digits, once it has settled.</param>
-    /// <param name="scale">How big it is now: it grows around a point near its left, away from the icons.</param>
-    private void Hit(Vector2 at, BigTime number, float scale, Vector4 color)
-    {
-        var left = at.X + 0.3f * number.Width * (1 - scale);
-        var baseline = at.Y + number.Digit * scale / 2;
-        var dark = new Vector4(color.X * 0.12f, color.Y * 0.08f, 0.02f, 1);
-
-        // Every glow under every character: one piece's would dim the end of the piece before.
-        foreach (var glows in (ReadOnlySpan<bool>)[true, false]) {
-            var x = left;
-            foreach (var piece in number.Pieces) {
-                using var pushed = piece.Push();
-                var font = ImGui.GetFont();
-                var corner = new Vector2(MathF.Round(x), MathF.Round(baseline - piece.Baseline * scale));
-                x += piece.Width * scale;
-                if (!glows) {
-                    drawList.AddText(font, piece.Size * scale, corner, ImGui.GetColorU32(color), piece.Words);
-                    continue;
-                }
-
-                foreach (var (distance, alpha, own) in HitRings) {
-                    // The far ones in twice as many directions, or they show as copies of the number.
-                    Halo(font, piece.Size * scale, corner, piece.Words, (own ? color : dark) with { W = alpha * color.W }, distance,
-                        own ? AllAround : Around);
-                }
-            }
-        }
-    }
-
-    /// <summary>The Simplified overlay's number, at its settled size.</summary>
-    private BigTime Number(double seconds) => BigTime.Of(hit, "+" + Widgets.Seconds(seconds), HitDigit * Unit);
 
     /// <summary>The party list's heading: its wide font, white with a gold glow, on either look.</summary>
     /// <param name="at">Its left side, at the middle of its digits.</param>
     private void Heading(Vector2 at, string words)
     {
-        var time = BigTime.Of(heading, words, HeadingDigit * Unit);
-        var x = at.X;
-        foreach (var piece in time.Pieces) {
-            using var pushed = piece.Push();
-            var corner = new Vector2(x, at.Y + time.Digit / 2 - piece.Baseline);
-            Glowing(ImGui.GetFont(), piece.Size, corner, piece.Words, White, GoldGlow, glows: true);
-            x += piece.Width;
+        var start = Whole(new Vector2(at.X, at.Y + heading.DigitHeight / 2));
+        var total = heading.Of(words);
+        foreach (var ring in TextGlow) {
+            total.Draw(drawList, start, ImGui.GetColorU32(GoldGlow with { W = ring.Alpha }), ring.Offsets, unit, 1);
         }
-    }
 
-    /// <summary>The fonts of a time drawn big. Each is made at the size it is drawn at, so its smaller "s" has its own.</summary>
-    /// <param name="Digits">For all but the "s".</param>
-    /// <param name="Unit">For the "s".</param>
-    /// <param name="UnitSize">About how big the "s" is against the digits.</param>
-    private sealed record TimeFonts(SharpFont Digits, SharpFont Unit, float UnitSize);
+        total.Draw(drawList, start, ImGui.GetColorU32(White), GlowRing.None, 1, 1);
+    }
 
     /// <summary>
-    /// Words with a time in them, laid out in pieces, one for each change of font (or to Dalamud's, for a character the font
-    /// hasn't), all on one line: fonts differ in how big they are for their size and in where their line is.
+    /// A time in the damage numbers' font, dark around it and glowing in its own colour, on either look.
     /// </summary>
-    /// <param name="Digit">How high its digits are.</param>
-    private readonly record struct BigTime(List<Piece> Pieces, float Digit, float Width)
+    /// <param name="at">Its left side, at the middle of its zeros, once it has settled.</param>
+    /// <param name="scale">How big it is now: it grows around a point near its left, away from the icons.</param>
+    private void Hit(Vector2 at, TimeWords time, float scale, Vector4 color)
     {
-        /// <param name="digit">About how high its digits should be: as high as their font draws them sharp.</param>
-        public static BigTime Of(TimeFonts fonts, string words, float digit)
-        {
-            digit = fonts.Digits.DigitHeight(fonts.Digits.SizeForDigits(digit));
-            List<Piece> pieces = [];
-            var width = 0f;
-            for (var start = 0; start < words.Length;) {
-                // As far as the same font has the characters; an "s" is a piece of its own.
-                var (font, height) = FontFor(words[start]);
-                var end = start + 1;
-                while (end < words.Length && words[start] != 's' && words[end] != 's' && FontFor(words[end]).Font == font) {
-                    end++;
-                }
-
-                pieces.Add(Piece.Of(font, words[start..end], height));
-                width += pieces[^1].Width;
-                start = end;
-            }
-
-            return new BigTime(pieces, digit, width);
-
-            (SharpFont? Font, float Height) FontFor(char character)
-            {
-                var (font, height) = character == 's' ? (fonts.Unit, digit * fonts.UnitSize) : (fonts.Digits, digit);
-                using var pushed = new Pushed(font.For(font.SizeForDigits(height)));
-                return (pushed.IsPushed && Has(character) ? font : null, height);
-            }
-        }
-    }
-
-    /// <summary>Words in one font (null: Dalamud's): the size to draw them with, how far down their baseline is, how wide they are.</summary>
-    private readonly record struct Piece(SharpFont? Font, string Words, float Size, float Baseline, float Width)
-    {
-        /// <param name="digit">About how high digits are in it.</param>
-        public static Piece Of(SharpFont? font, string words, float digit)
-        {
-            var size = font?.SizeForDigits(digit) ?? 0;
-            using var pushed = new Pushed(font?.For(size));
-            var made = ImGui.GetFont();
-            var (height, baseline) = font?.DigitIn(made) ?? SharpFont.DigitInAny(made);
-            if (font is null) {
-                size = made.FontSize * digit / Math.Max(1, height);
-            }
-
-            return new Piece(font, words, size, baseline * size / made.FontSize, ImGui.CalcTextSize(words).X * size / ImGui.GetFontSize());
+        // On whole pixels only once it has settled: it would grow in jerks.
+        var start = new Vector2(at.X + 0.3f * time.Width * (1 - scale), at.Y + hit.DigitHeight * scale / 2);
+        if (scale == 1) {
+            start = Whole(start);
         }
 
-        public Pushed Push() => new(Font?.For(Size));
-    }
-
-    private SharpFont FontOf(OverlayFace face) => (partyList ? gameTexts : plainTexts)[(int)face];
-
-    /// <summary>How big a text is drawn: about this big, at a size its font is sharp at.</summary>
-    private float SizeOf(OverlayFace face) => FontOf(face).SizeFor(face switch
-    {
-        OverlayFace.Delay => 23 * Unit,
-        OverlayFace.Small => 12.44f * Unit,
-        _ => 16 * textUnit,
-    });
-
-    /// <summary>Makes a text's font ImGui's until disposed; Dalamud's own stays while it isn't ready.</summary>
-    private Pushed Push(OverlayFace face) => new(FontOf(face).For(SizeOf(face)));
-
-    private static Vector2[] Directions(int count) => Enumerable.Range(0, count)
-        .Select(i => new Vector2(MathF.Cos(i * MathF.Tau / count), MathF.Sin(i * MathF.Tau / count))).ToArray();
-
-    /// <summary>Whether the current font has a character.</summary>
-    private static unsafe bool Has(char character) => ImGui.GetFont().FindGlyphNoFallback(character) is not null;
-
-    /// <summary>Where a character of the current font is drawn at a size: its top, bottom and width.</summary>
-    private static unsafe (float Top, float Bottom, float Width) Glyph(char character, float size)
-    {
-        var font = ImGui.GetFont();
-        var glyph = font.FindGlyphNoFallback(character);
-        var scale = size / font.FontSize;
-        return glyph is null ? (0, size, 0) : (glyph->Y0 * scale, glyph->Y1 * scale, glyph->AdvanceX * scale);
-    }
-
-    /// <summary>A font pushed until disposed, or none.</summary>
-    private readonly struct Pushed : IDisposable
-    {
-        public Pushed(ImFontPtr? font)
-        {
-            IsPushed = font is not null;
-            if (font is { } f) {
-                ImGui.PushFont(f);
-            }
+        var dark = new Vector4(color.X * 0.12f, color.Y * 0.08f, 0.02f, 1);
+        foreach (var ring in HitGlow) {
+            var glow = (ring.Far ? color : dark) with { W = ring.Alpha * color.W };
+            time.Draw(drawList, start, ImGui.GetColorU32(glow), ring.Offsets, unit, scale);
         }
 
-        public bool IsPushed { get; }
+        time.Draw(drawList, start, ImGui.GetColorU32(color), GlowRing.None, 1, scale);
+    }
+
+    /// <summary>On a whole pixel, where text and icons are sharpest.</summary>
+    private static Vector2 Whole(Vector2 at) => new(MathF.Round(at.X), MathF.Round(at.Y));
+
+    /// <summary>The fonts of the texts in one look.</summary>
+    private sealed class TextFonts(Func<OverlayFont> make) : IDisposable
+    {
+        public OverlayFont Text { get; } = make();
+
+        /// <summary>The time lost, on the Detailed overlay.</summary>
+        public OverlayFont Delay { get; } = make();
+
+        /// <summary>The lag beside the Simplified overlay's time lost.</summary>
+        public OverlayFont Lag { get; } = make();
 
         public void Dispose()
         {
-            if (IsPushed) {
-                ImGui.PopFont();
+            Text.Dispose();
+            Delay.Dispose();
+            Lag.Dispose();
+        }
+    }
+
+    /// <summary>One of the game's fonts for words with a time in them, whose "s" is smaller than the rest.</summary>
+    /// <param name="unitSize">How big the "s" is against the rest.</param>
+    private sealed class TimeFont(GameFontFamily family, float unitSize) : IDisposable
+    {
+        private readonly OverlayFont words = OverlayFont.Game(family);
+        private readonly OverlayFont unit = OverlayFont.Game(family);
+
+        public float DigitHeight => words.DigitHeight;
+
+        public void Use(float size)
+        {
+            words.Use(size);
+            unit.Use(size * unitSize);
+        }
+
+        public TimeWords Of(string text)
+        {
+            var end = text.IndexOf('s');
+            (OverlayFont Font, string Words)[] parts =
+                end < 0 ? [(words, text)] : [(words, text[..end]), (unit, "s"), (words, text[(end + 1)..])];
+            var placed = new (OverlayFont, string, float)[parts.Length];
+            var width = 0f;
+            for (var i = 0; i < parts.Length; i++) {
+                // Each on a whole pixel, or it would be blurred.
+                placed[i] = (parts[i].Font, parts[i].Words, MathF.Round(width));
+                width += parts[i].Font.Width(parts[i].Words);
+            }
+
+            return new TimeWords(placed, width);
+        }
+
+        public void Dispose()
+        {
+            words.Dispose();
+            unit.Dispose();
+        }
+    }
+
+    /// <summary>Words with a time, in parts of one size each: where each starts, and how wide they are together.</summary>
+    private sealed record TimeWords((OverlayFont Font, string Words, float X)[] Parts, float Width)
+    {
+        /// <inheritdoc cref="OverlayFont.Draw"/>
+        public void Draw(ImDrawListPtr drawList, Vector2 at, uint ink, ReadOnlySpan<Vector2> around, float apart, float stretch)
+        {
+            foreach (var (font, words, x) in Parts) {
+                font.Draw(drawList, words, at with { X = at.X + x * stretch }, ink, around, apart, stretch);
             }
         }
+    }
+
+    /// <summary>Part of a glow: the text drawn faintly all around itself, at a distance.</summary>
+    /// <param name="Far">In the text's own colour, where that glows.</param>
+    private sealed record GlowRing(float Distance, float Alpha, bool Far = false)
+    {
+        /// <summary>No glow: the text itself, where it goes.</summary>
+        public static readonly Vector2[] None = [Vector2.Zero];
+
+        /// <summary>
+        /// On whole pixels at a size of 1; at others they grow with it, or the glow would jump by whole pixels.
+        /// </summary>
+        public Vector2[] Offsets { get; } = Enumerable.Range(0, Far ? 16 : 8).Select(i => i * MathF.Tau / (Far ? 16 : 8))
+            .Select(angle => Whole(Distance * new Vector2(MathF.Cos(angle), MathF.Sin(angle)))).ToArray();
     }
 }

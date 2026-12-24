@@ -227,8 +227,8 @@ the game does.
   (ContentType 30) whose English name has "(Savage)" is High-end Other (three: they alone need a full party of four
   with set roles); anything else is Other. Whether a fight is tracked is checked when it would start. *Report*
   (`Duties`, the name the one switch had, so its choices are kept) is looked at as the fight ends: without it nothing is
-  saved, there is no line in the chat log, no Report button on the overlay (`lastReportId`), and the report window has no
-  current fight. *Overlay* (`OverlayDuties`, filled in from `Duties` in an older configuration by `Sanitize`; checked with
+  saved, there is no line in the chat log, and the report window has no current fight; only the overlay's button opens the
+  last one. *Overlay* (`OverlayDuties`, filled in from `Duties` in an older configuration by `Sanitize`; checked with
   Dalamud's serializer settings in a scratch app) is looked at every frame (`OverlayWindow.HasNumbers`, by the fight's
   `LiveView.Kind`); its column is greyed out while the overlay is off in the Overlay tab (`ShowsOverlayIn`). With the
   settings open where it isn't ticked, the overlay shows its preview. Dummy fights
@@ -427,39 +427,49 @@ the game does.
   - *Two modes* (`OverlayMode`). Detailed, in the drawing's proportions: a clock and when it was, the actions, the player's
     part of the delay, one under the other; the counters on their right. They don't move: the left side keeps its room, and
     more than two weaves are drawn smaller (`IconRow`, tested). Simplified (the user's pick of three layouts in a moving
-    mock-up, "in a row, where the total is outside in FFXIV gold font"): the actions, then that time, big, in the damage
-    numbers' font with a small "s" (the user), the lag beside it; the total over the band, like the party list's "SOLO". The
-    time pops in like a hit (`HitPop`, tested: grows past its size, flashes white, settles; dims after 4 s), in the colours
-    of the report's Player GCD Delay, and only when a new one comes (`LateGcdWatch`, tested): not one that was there when the
-    overlay came up, nor the one before when a cancelled cast withdraws the last.
+    mock-up, "in a row, where the total is outside in FFXIV gold font"): the clock line at the top left as on the Detailed
+    one (0.1.10.2, the user), then the actions and that time, big, in the damage numbers' font with a small "s" (the user),
+    the lag beside it; the total over the band, like the party list's "SOLO". The time pops in like a hit (`HitPop`, tested:
+    grows past its size, flashes white, settles), in the colours of the report's Player GCD Delay, and only when a new one
+    comes (`LateGcdWatch`, tested): not one that was there when the overlay came up, nor the one before when a cancelled cast
+    withdraws the last. It stays as bright until the next one: up to 0.1.10.1 it dimmed after 4 s ("I don't want this thing to
+    be fading out after it happens").
 
     Both have the actions at the same size, 42 (the user, on 0.1.10.0, where the Simplified one had them at 28: "match the
-    skill size on the Simplified and scale the rest around it to their respective proportions"; 0.1.10.1). `SimplifiedZoom`
-    does that to all of it but the lines below (the preview's, the Report button's), which are the size of any text.
+    skill size on the Simplified"). The Simplified one's texts have the sizes the user worked out from 0.1.10.1's: the time
+    1.4 times as big, the lag 1.2 times, the total 0.76 times. The Wifi icon is as high as the digits beside it (the user;
+    drawn by hand in both modes, `OverlayPainter.Wifi`, as the clock is).
   - *Two looks* (`OverlayLook`). The party list's, the default: the game's text (Axis) with its blue glow, on a dark band
     that fades out at the sides (85% black, as in the user's screenshot; its own Background setting, `BandAlpha`). Plain:
     Dalamud's text on a flat window, the look up to 0.1.9.1.
-  - *Fonts*: `SharpFont` has Dalamud make each text's font at the size it is drawn at, again once the size has settled: Axis
-    (or Dalamud's own) for the text, MiedingerMid for the heading, Jupiter for the big time (the damage numbers' font; theirs,
-    JupiterNumeric, has only digits, at 45 and 90 pt). A time's small "s" is a font of its own on the same line
-    (`OverlayPainter.BigTime`). Text is placed by its zero, as each font has its digits elsewhere in its line.
-    - The game's fonts are pictures made at a few sizes, and Dalamud stretches one to any other size: "scaling outside of
-      1.00x is causing blurry text in general" (the user, on 0.1.10.0). So text is drawn at the closest size its font has
-      when that is within 15% (`FontSizes`, tested): it grows in steps while the icons grow with the slider. Further off, a
-      bigger one is shrunk, which hardly shows. Each text needs a `SharpFont` of its own: one can only be made at one size.
-    - Their characters' boxes are as high as the line, the digits about half of that (`SharpFont.DigitPlace`, measured in the
-      user's screenshots). 0.1.10.0 took the box for the digit, so the big time was drawn at half the size of the preview the
-      user had approved, and the total at half too. Shown the number at both sizes, the user picked the one from the game,
-      grown with the rest (0.1.10.1); the total has the size of the party list's "SOLO" beside its icons.
+  - *Text* is drawn from the game's own letters, sharp at any size and growing evenly with the Size slider. `GameLetters` reads
+    them once from the player's install, in the background (the overlay waits for it): Axis for the text, Jupiter for the big
+    time (the damage numbers' font), MiedingerMid for the total. `LetterSheet` (`Overlay/Letters.cs`, tested) makes the
+    characters needed for the size drawn, and `OverlayFont` puts them on a texture and lays words out, once for each.
+    - Why not Dalamud's fonts: the game's are pictures at a few sizes. Dalamud stretches one to any other size, "causing blurry
+      text in general" (the user, 0.1.10.0); keeping to the closest of those sizes made text sharp but "jumping in font size,
+      not smooth increase or decrease" (0.1.10.1: the total went 132, 168, 196, 253 px wide as the size went from 0.7 to 1.3).
+    - Pictures come from the font's biggest size (Lanczos, a little contrast), at four places between two pixels, so letters
+      stay evenly apart. At exactly one of its own sizes the font's pictures are used as they are (1.00x is the game's own
+      text). Spacing is taken between the font's sizes on either side, or words would jump at those: each has its own, in whole
+      pixels.
+    - Text is placed by its zero, measured in its picture: Jupiter's digits are old-style figures (0, 1 and 2 low, the others
+      higher or below the line).
+    - A Dalamud font that isn't the game's (plain look) goes through ImGui instead (`SharpFont`: made again at each new size).
+    - Measured in the offscreen preview: 0.03 to 0.05 ms a frame (0.1.10.1: 0.05 to 0.10); 4 ms when the size changes.
   - ImGui cuts what a window draws at half its padding on the left and the right, which cut the band off before it had faded
     out (seen in the same screenshots): `Background` draws it with a clip rectangle of its own.
-  - With the settings open it is a preview: the drawing's numbers, or for the Simplified one a new sample every 3 s.
+  - With the settings open it is a preview: the drawing's numbers, or for the Simplified one a new sample every 3 s, each later
+    in the fight.
 
   After a duty ends
   (`IDutyState.DutyCompleted`, after the fight that completed it, or leaving the duty; once per duty) it stays up
   `SummarySeconds` (30) with the last fight's numbers and a Report button, clickable even when locked. The button is
-  also there between fights in the duty once one made a report (the user: to open it quickly between pulls;
-  `OverlayWindow.ShowsReportButton`), not during a pull, so a locked overlay still lets clicks through then.
+  also there between fights in the duty (the user: to open it quickly between pulls; `OverlayWindow.ShowsReportButton`), not
+  during a pull, so a locked overlay still lets clicks through then. Nothing says that it was the last fight, nor which duty
+  (0.1.10.2; the user: "crap text", "no point"). Where *Report* isn't ticked the button was missing (the user, after a
+  dungeon): `ReportService.Unkept` now holds that last fight in memory for it, off the list and the disk, and the report has a
+  Save button instead of Save duty and Delete.
 - **Lag in the server info bar** (the user's design, 0.1.5.0, for Umbra's toolbar): `ServerInfoEntry` adds the entry
   "Always Be Casting" to Dalamud's server info bar (`IDtrBar`; Umbra shows it with its *Single Server Info Bar Entry*
   widget, or with the others in its *Server Info Bar* widget). It reads "Lag 87 ms": the average lag of the last 15 s
@@ -544,9 +554,13 @@ gaps cut by downtime and casts the downtime cancels.
 Seen in game (0.1.10.0, the user's screenshots of both previews): the game's fonts load and draw every character the overlay
 uses (the digits from JupiterNumeric then; "+", "." and "s" from Jupiter), the glow, the band, the icons.
 
-Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): 0.1.10.1's sizes, its text at
-other sizes than 1.00x, and the band's sides; from 0.1.10.0, the number popping in during a fight, and staying still when a
-cast is cancelled; 0.1.9's Duties table (a duty
+Seen in game (0.1.10.1, the user's screenshots): the actions the same size in both modes, the band fading out at its sides, the
+overlay through a whole dungeon (0.1.10.0).
+
+Not yet seen in game (check with `/abc debug` or a report's Debug log in a testing build): all of 0.1.10.2's (the game's
+letters read from its files, checked so far on files made in their format, through Dalamud's and Lumina's readers; the text
+growing with the Size slider; the new sizes; the clock on the Simplified overlay; the Report button and its Save where Report
+isn't ticked); from 0.1.10.0, the number popping in during a fight, and staying still when a cast is cancelled; 0.1.9's Duties table (a duty
 with only the Report ticked, only the Overlay, neither; a tick changed during a fight); all of 0.1.8.0's (the savage
 raids' phases, the tab's sections, enemies the player's own status keeps them from hurting, ones at 1 HP or that mustn't
 die yet, Ordained Motion and the like for healers and casters; Flamethrower's buff, "CHANNEL BUFF ON" and "GONE" in the

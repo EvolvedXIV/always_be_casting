@@ -193,8 +193,10 @@ internal sealed class FightRecorder : IDisposable
         Service.DutyState.DutyCompleted += OnDutyCompleted;
     }
 
-    /// <summary>A fight with at least one gap between GCDs ended, where the settings want a report.</summary>
-    public event Action<FightReport>? FightEnded;
+    /// <summary>
+    /// A fight with at least one gap between GCDs has ended: its report, and whether to keep it (<see cref="reports"/>).
+    /// </summary>
+    public event Action<FightReport, bool>? FightEnded;
 
     /// <summary>The latest view; replaced, never changed.</summary>
     public LiveView Live { get; private set; } = LiveView.Empty;
@@ -559,13 +561,10 @@ internal sealed class FightRecorder : IDisposable
         report.DebugLog = fightLog?.Lines;
         fightLog = null;
 #endif
-        // The overlay's Report button opens the last fight that made a report: with none wanted here, there is none to open.
-        if (!reports(fightKind)) {
-            lastReportId = null;
-        }
-        else if (report.Gaps.Count > 0) {
+        // The overlay's Report button opens the last fight's, kept or not (the user missed it after a dungeon).
+        if (report.Gaps.Count > 0) {
             lastReportId = report.Id;
-            FightEnded?.Invoke(report);
+            FightEnded?.Invoke(report, reports(fightKind));
         }
     }
 
